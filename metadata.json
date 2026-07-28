@@ -1,0 +1,6 @@
+{
+  "name": "NakulaGarage",
+  "description": "Platform e-commerce suku cadang mobil klasik dan retro Toyota dengan fitur pembayaran otomatis, pelacakan pengiriman real-time, dashboard admin, dan AI asisten restorasi.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,67 @@
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model Product {
+  id              String   @id @default(uuid())
+  name            String
+  price           Float
+  description     String   @db.Text
+  image           String   @db.VarChar(500) // Tepat: Menyimpan URL tunggal Cloudflare R2 secara efisien
+  images          String   @db.Text          // Tepat: Menyimpan JSON array URL-URL gambar R2
+  category        String
+  partNumber      String
+  compatibility   String
+  stock           Int
+  weight          Int      // dalam Gram
+  length          Int      @default(0) // Panjang dalam CM
+  width           Int      @default(0) // Lebar dalam CM
+  height          Int      @default(0) // Tinggi dalam CM
+  condition       String   @default("New") // 'New' | 'Used' | 'NOS' (New Old Stock)
+  discountPercent Int      @default(0)      // 0-100. Kalau > 0, otomatis tampil di "Special Deals Parts"
+  createdAt       DateTime @default(now())
+}
+
+model User {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  password  String   // Akan di-hash dengan bcrypt di backend
+  name      String
+  phone     String?
+  address   String?  @db.Text
+  createdAt DateTime @default(now())
+  orders    Order[]  // Relasi: Satu user bisa memiliki banyak order
+}
+
+model Order {
+  id                  String   @id
+  customerName        String
+  customerEmail       String
+  customerPhone       String
+  customerAddress     String   @db.Text
+  destinationCityId   String?  // Kota tujuan pengiriman (ID dari RajaOngkir)
+  destinationCityName String?  // Nama kota tujuan
+  destinationProvince String?  // Provinsi tujuan
+  selectedService     String?  // Layanan kurir (REG, OKE, YES, dll)
+  selectedServiceEtd  String?  // Estimasi pengiriman (hari)
+  items               String   @db.Text    // Dioptimalkan: Berubah dari LongText ke Text karena data belanjaan sudah disanitasi (ringan)
+  subtotal            Float
+  shippingFee         Float
+  total               Float
+  status              String   @default("Pending")
+  paymentMethod       String
+  paymentDetails      String   @db.Text 
+  shippingCourier     String
+  trackingNumber      String   @default("")
+  trackingHistory     String   @db.Text    // Dioptimalkan: Berubah dari LongText ke Text karena riwayat tracking berukuran kecil
+  createdAt           DateTime @default(now())
+
+  // RELASI OPSIONAL KE USER (userId & user dibuat nullable menggunakan '?')
+  userId          String?
+  user            User?    @relation(fields: [userId], references: [id])
+}
