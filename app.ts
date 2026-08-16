@@ -802,7 +802,7 @@ app.post('/api/orders', strictLimiter, async (req, res) => {
         subtotal,
         shippingFee,
         total: subtotal + shippingFee,
-        status: 'Pending',
+        status: 'Belum Dibayar',
         paymentMethod,
         paymentDetails: JSON.stringify(paymentDetails),
         shippingCourier,

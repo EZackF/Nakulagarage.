@@ -8,26 +8,11 @@ generator client {
   binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
 }
 
-// ============= ENUMS =============
-enum OrderStatus {
-  PENDING
-  PROCESSING
-  SHIPPED
-  COMPLETED
-  CANCELLED
-}
-
-enum ProductCondition {
-  NEW
-  USED
-  NOS // New Old Stock
-}
-
 // ============= MODELS =============
 model Product {
   id              String   @id @default(uuid())
   name            String   @db.VarChar(255)
-  price           Decimal  @db.Decimal(10, 2)
+  price           Float
   description     String   @db.Text
   image           String   @db.VarChar(500)
   images          String   @db.Text
@@ -40,7 +25,7 @@ model Product {
   length          Int      @default(0)
   width           Int      @default(0)
   height          Int      @default(0)
-  condition       ProductCondition @default(NEW)
+  condition       String   @default("New")
   discountPercent Int      @default(0)
   isFeatured      Boolean  @default(false)
   createdAt       DateTime @default(now())
@@ -50,6 +35,7 @@ model Product {
   @@index([category, stock])
   @@index([partNumber])
   @@index([discountPercent])
+  @@index([isFeatured, discountPercent])
   @@fulltext([name, description, partNumber, compatibility])
 }
 
@@ -63,35 +49,35 @@ model User {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  orders    Order[]
+  orders    Order[]  @relation("UserOrders")
 }
 
 model Order {
-  id                   String      @id @default(uuid())
-  customerName         String      @db.VarChar(255)
-  customerEmail        String      @db.VarChar(255)
-  customerPhone        String      @db.VarChar(20)
-  customerAddress      String      @db.Text
-  destinationCityId    String?     @db.VarChar(10)
-  destinationCityName  String?     @db.VarChar(255)
-  destinationProvince  String?     @db.VarChar(255)
-  selectedService      String?     @db.VarChar(50)
-  selectedServiceEtd   String?     @db.VarChar(50)
-  items                String      @db.Text
-  subtotal             Decimal     @db.Decimal(10, 2)
-  shippingFee          Decimal?    @db.Decimal(10, 2)
-  total                Decimal     @db.Decimal(10, 2)
-  status               OrderStatus @default(PENDING)
-  paymentMethod        String      @db.VarChar(50)
-  paymentDetails       String      @db.Text
-  shippingCourier      String      @db.VarChar(50)
-  trackingNumber       String      @db.VarChar(100) @default("")
-  trackingHistory      String      @db.Text
-  createdAt            DateTime    @default(now())
-  updatedAt            DateTime    @updatedAt
+  id                   String   @id @default(uuid())
+  customerName         String   @db.VarChar(255)
+  customerEmail        String   @db.VarChar(255)
+  customerPhone        String   @db.VarChar(20)
+  customerAddress      String   @db.Text
+  destinationCityId    String?  @db.VarChar(10)
+  destinationCityName  String?  @db.VarChar(255)
+  destinationProvince  String?  @db.VarChar(255)
+  selectedService      String?  @db.VarChar(50)
+  selectedServiceEtd   String?  @db.VarChar(50)
+  items                String   @db.Text
+  subtotal             Float
+  shippingFee          Float?
+  total                Float
+  status               String   @default("Pending")
+  paymentMethod        String   @db.VarChar(50)
+  paymentDetails       String   @db.Text
+  shippingCourier      String   @db.VarChar(50)
+  trackingNumber       String   @db.VarChar(100) @default("")
+  trackingHistory      String   @db.Text
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
 
   userId               String?
-  user                 User?       @relation(fields: [userId], references: [id])
+  user                 User?      @relation("UserOrders", fields: [userId], references: [id])
 
   @@index([status])
   @@index([createdAt(sort: Desc)])

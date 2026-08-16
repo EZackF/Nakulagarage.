@@ -363,6 +363,44 @@ export default function App() {
         const prodRes = await fetch('/api/products');
         const updatedProds = await prodRes.json();
         setProducts(updatedProds);
+
+        // Redirect ke WhatsApp dengan data form + order setelah berhasil disimpan ke DB
+        const cartItemsText = cart.map((item: CartItem) =>
+          `${item.quantity}x ${item.product.name} (Rp ${Math.round(item.product.price).toLocaleString('id-ID')})`
+        ).join('%0A');
+
+        const waMessage = [
+          '*🔔 PESANAN BARU dari NakulaGarage*',
+          '',
+          `*ID Pesanan: ${newOrder.id || '-'}*`,
+          '*Status: Menunggu Pembayaran*',
+          '',
+          '*🧾 Detail Pesan:*',
+          `Nama: ${customerName}`,
+          `Email: ${customerEmail}`,
+          `Telepon: ${customerPhone}`,
+          `Alamat: ${customerAddress}`,
+          `Kota: ${destinationCityName || '-'}, ${destinationProvince || '-'}`,
+          '',
+          '*🛒 Barang yang Dipesan:*',
+          cartItemsText,
+          '',
+          `Subtotal: Rp ${Math.round(cartSubtotal).toLocaleString('id-ID')}`,
+          `Ongkir: Rp ${Math.round(realShippingCost ?? calculatedShippingFee).toLocaleString('id-ID')}`,
+          `*Total: Rp ${Math.round(cartTotal).toLocaleString('id-ID')}*`,
+          '',
+          `Metode Bayar: ${paymentMethod}${paymentMethod === 'Virtual Account' ? ` (${bankCode})` : ''}`,
+          `Kurir: ${shippingCourier}`,
+          '',
+          'Saya sudah melakukan pembayaran via WhatsApp ini.',
+        ].join('%0A');
+
+        const waUrl = `https://wa.me/6282112770776?text=${encodeURIComponent(waMessage)}`;
+
+        // Buka tab WA + refresh produk
+        setTimeout(() => {
+          window.open(waUrl, '_blank');
+        }, 1000);
       } else {
         triggerToast(newOrder.error || 'Gagal membuat pesanan', 'error');
       }
