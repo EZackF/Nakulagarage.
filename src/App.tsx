@@ -1,15 +1,15 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { ShoppingCart, Wrench, Truck, LayoutDashboard, MessageSquare, Heart, Trash2, Plus, Minus, CreditCard, QrCode, MapPin, Sparkles, Clock, ChevronRight, CheckCircle, Package, ArrowLeft, Phone, Mail, Lock, Unlock, ShieldAlert, Search, User as UserIcon, LogOut, ChevronDown } from 'lucide-react';
+import { ShoppingCart, Wrench, Truck, LayoutDashboard, MessageSquare, Heart, Trash2, Plus, Minus, CreditCard, QrCode, MapPin, Sparkles, Clock, ChevronRight, CheckCircle, Package, ArrowLeft, Phone, Mail, Lock, Unlock, ShieldAlert, Search, User as UserIcon, LogOut, ChevronDown, Menu, Grid3x3 } from 'lucide-react';
 import { Product, CartItem, Order, OrderStatus } from './types';
 import ProductCatalog from './components/ProductCatalog';
 import AdminDashboard from './components/AdminDashboard';
 import OrderHistory from './components/OrderHistory'; // Mengimpor Komponen Riwayat Pesanan
 import UserProfile from './components/UserProfile'; // Mengimpor Komponen Edit Profil & Alamat
-import ClaudeChat from './components/ClaudeChat';
+import CategoryPanel from './components/CategoryPanel';
 
 export default function App() {
-  // DIPERBARUI: Menambahkan tab 'profile' ke daftar tipe tab yang valid
-  const [activeTab, setActiveTab] = useState<'catalog' | 'cart' | 'admin' | 'history' | 'profile'>('catalog');
+  // DIPERBARUI: Menambahkan tab 'wishlist' ke daftar tipe tab yang valid
+  const [activeTab, setActiveTab] = useState<'catalog' | 'cart' | 'admin' | 'history' | 'profile' | 'wishlist' | 'auth'>('catalog');
   const [role, setRole] = useState<'customer' | 'admin'>('customer');
   const [showAdminLogin, setShowAdminLogin] = useState(false);
   const [adminPin, setAdminPin] = useState('');
@@ -45,8 +45,8 @@ export default function App() {
   const [destinationProvince, setDestinationProvince] = useState('');
   const [citySearchResults, setCitySearchResults] = useState<Array<{city_id: string; city_name: string; province: string}>>([]);
   const [citySearchQuery, setCitySearchQuery] = useState('');
-  const [isSearchingCity, setIsSearchingCity] = useState(false);
   const [showClaudeChat, setShowClaudeChat] = useState(false);
+  const [isSearchingCity, setIsSearchingCity] = useState(false);
   const [realShippingCost, setRealShippingCost] = useState<number | null>(null);
   const [shippingOptions, setShippingOptions] = useState<Array<{service: string; description: string; cost: Array<{value: number; etd: string; note: string}>; etd: string}>>([]);
   const [isLoadingShipping, setIsLoadingShipping] = useState(false);
@@ -66,7 +66,13 @@ export default function App() {
   const [userToken, setUserToken] = useState<string | null>(localStorage.getItem('userToken'));
   const [currentUser, setCurrentUser] = useState<any | null>(null);
   const [showUserAuthModal, setShowUserAuthModal] = useState(false);
-  const [authMode, setAuthMode] = useState<'login' | 'register' | 'forgot'>('login');
+  const [authMode, setAuthMode] = useState<'login' | 'register' | 'forgot' | 'reset'>('login');
+  const [showAuthPanel, setShowAuthPanel] = useState(false);
+  const [authToken, setAuthToken] = useState('');
+  const [devResetLink, setDevResetLink] = useState<string | null>(null);
+  const [wishlistIds, setWishlistIds] = useState<string[]>([]);
+  // Panel kategori slide-in
+  const [showCatPanel, setShowCatPanel] = useState(false);
   
   // State Input Form Auth
   const [authEmail, setAuthEmail] = useState('');
@@ -116,6 +122,17 @@ export default function App() {
     const urlParams = new URLSearchParams(window.location.search);
     if (urlParams.get('admin') === 'true' || window.location.hash === '#admin-login') {
       setShowAdminLogin(true);
+      const newUrl = window.location.pathname;
+      window.history.replaceState({}, document.title, newUrl);
+    }
+
+    // Jika ada ?token= di URL (dari link email reset), langsung buka form reset & isi token
+    const resetToken = urlParams.get('token');
+    if (resetToken) {
+      setAuthToken(resetToken);
+      setAuthMode('reset');
+      setShowAuthPanel(true);
+      setActiveTab('auth');
       const newUrl = window.location.pathname;
       window.history.replaceState({}, document.title, newUrl);
     }
@@ -281,14 +298,18 @@ export default function App() {
         })
       });
       const data = await res.json();
-      if (data.costs) {
-        setShippingOptions(data.costs);
-        if (data.costs.length > 0) {
-          const cheapest = data.costs.reduce((a: any, b: any) => a.cost[0].value < b.cost[0].value ? a : b);
-          setRealShippingCost(cheapest.cost[0].value);
-        }
+      // Backend returns array of {service, description, cost, etd}
+      if (Array.isArray(data) && data.length > 0) {
+        setShippingOptions(data.map((d: any) => ({
+          service: d.service,
+          description: d.description,
+          cost: [{ value: d.cost, etd: d.etd, note: '' }],
+          etd: d.etd
+        })));
+        const cheapest = data.reduce((a: any, b: any) => a.cost < b.cost ? a : b);
+        setRealShippingCost(cheapest.cost);
       }
-    } catch (e) { console.error(e); setRealShippingCost(null); }
+    } catch (e) { console.error('Ongkir error:', e); setRealShippingCost(null); }
     finally { setIsLoadingShipping(false); }
   };
 
@@ -430,12 +451,13 @@ export default function App() {
     return false;
   };
 
-  // Admin: Update Status manually
+  // Admin: Update Status manually (termasuk input resi manual)
   const handleUpdateOrderStatus = async (
     id: string,
     status: OrderStatus,
     loc?: string,
-    desc?: string
+    desc?: string,
+    trackingNumber?: string
   ): Promise<Order | null> => {
     const token = localStorage.getItem('adminToken');
     try {
@@ -445,7 +467,7 @@ export default function App() {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${token}`
         },
-        body: JSON.stringify({ status, location: loc, description: desc })
+        body: JSON.stringify({ status, location: loc, description: desc, trackingNumber })
       });
       const data = await res.json();
       if (res.ok) {
@@ -514,6 +536,20 @@ export default function App() {
     }
   };
 
+  const switchAuthMode = (mode: 'login' | 'register' | 'forgot' | 'reset', options?: { clearForm?: boolean }) => {
+    setAuthMode(mode);
+    setAuthError('');
+    setDevResetLink(null);
+    if (options?.clearForm) {
+      resetAuthForm();
+    }
+  };
+
+  const closeAuth = () => {
+    setActiveTab('catalog');
+    switchAuthMode('login', { clearForm: true });
+  };
+
   // Eksekusi Login, Registrasi & Forgot Password Customer dari Frontend
   const handleUserAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -530,11 +566,37 @@ export default function App() {
         });
         const data = await res.json();
         if (res.ok) {
-          triggerToast('Link reset password telah dikirim ke email Anda.', 'success');
-          setAuthMode('login');
+          setDevResetLink(data.resetLink || null);
+          triggerToast(data.resetLink ? 'Dev mode: klik link reset di bawah.' : 'Link reset password telah dikirim ke email Anda.', 'success');
+          switchAuthMode('login');
           setAuthEmail('');
         } else {
           setAuthError(data.error || 'Gagal mengirim email reset.');
+        }
+      } catch (err: any) {
+        setAuthError('Gagal terhubung ke server backend.');
+      } finally {
+        setIsAuthLoading(false);
+      }
+      return;
+    }
+
+    if (authMode === 'reset') {
+      // Reset password — verifikasi token + set password baru
+      try {
+        const res = await fetch('/api/auth/reset-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token: authToken, password: authPassword })
+        });
+        const data = await res.json();
+        if (res.ok) {
+          triggerToast('Password berhasil diubah. Silakan masuk dengan password baru.', 'success');
+          switchAuthMode('login');
+          setAuthToken('');
+          setAuthPassword('');
+        } else {
+          setAuthError(data.error || 'Gagal mereset password.');
         }
       } catch (err: any) {
         setAuthError('Gagal terhubung ke server backend.');
@@ -566,11 +628,11 @@ export default function App() {
           localStorage.setItem('userToken', data.token);
           setUserToken(data.token);
           setCurrentUser(data.user);
-          setShowUserAuthModal(false);
+          setShowAuthPanel(false);
           resetAuthForm();
         } else {
           triggerToast('Registrasi berhasil! Silakan masuk kembali.', 'success');
-          setAuthMode('login');
+          switchAuthMode('login');
           setAuthPassword('');
         }
       } else {
@@ -590,7 +652,9 @@ export default function App() {
     setAuthName('');
     setAuthPhone('');
     setAuthAddress('');
+    setAuthToken('');
     setAuthError('');
+    setDevResetLink(null);
   };
 
   // Toast Notification Helper
@@ -630,6 +694,26 @@ export default function App() {
   const calculatedShippingFee = cart.length > 0 ? baseCourierRate * Math.ceil(cartWeightGrams / 1000) : 0;
   const cartTotal = cartSubtotal + (realShippingCost ?? calculatedShippingFee);
 
+  // Brand dropdown state for header
+  const [openHeaderBrand, setOpenHeaderBrand] = useState<string | null>(null);
+  const brandDropdownRef = useRef<HTMLDivElement>(null);
+
+  // Close header brand dropdown when clicking outside
+  useEffect(() => {
+    function handleClickOutside(e: MouseEvent) {
+      if (brandDropdownRef.current && !brandDropdownRef.current.contains(e.target as Node)) {
+        setOpenHeaderBrand(null);
+      }
+    }
+    if (openHeaderBrand) {
+      document.addEventListener('mousedown', handleClickOutside);
+      return () => document.removeEventListener('mousedown', handleClickOutside);
+    }
+  }, [openHeaderBrand]);
+
+  // Kategori sidebar state (removed - CategorySidebar component removed)
+  // BrandModels and header brand dropdown state (removed along with Kategori button)
+
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-slate-800 flex flex-col font-sans selection:bg-[#EB1C24] selection:text-white">
       
@@ -650,8 +734,8 @@ export default function App() {
         </div>
       )}
 
-      {/* HEADER GRADASI MERAH RACING PREMIUM JDM */}
-      <header className="bg-gradient-to-r from-[#900C10] via-[#D11A2A] to-[#80080C] text-white sticky top-0 z-50 shadow-lg border-b border-red-900/40">
+      {/* HEADER PREMIUM JDM RACING GRADIENT */}
+      <header className="bg-gradient-to-r from-[#80080C] via-[#C01620] via-50% to-[#EB1C24] text-white sticky top-0 z-50 shadow-lg border-b border-red-900/40">
         <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 xl:px-12 py-3.5 flex items-center justify-between gap-4">
           
           {/* Logo Brand "NG" Merah Bulat Tebal Sesuai Foto (Tanpa Tanda Kurung) */}
@@ -676,7 +760,7 @@ export default function App() {
                 value={searchTermGlobal}
                 onChange={(e) => setSearchTermGlobal(e.target.value)}
                 placeholder="Cari sparepart atau Kode OEM (e.g. 4A-GE, 12040)..."
-                className="w-full bg-white text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#EB1C24]/30 pl-10 pr-3 py-2 text-xs rounded-xl shadow-inner font-mono h-10 transition-all duration-200"
+                className="search-input pl-10 pr-3 py-2 text-xs rounded-xl shadow-inner font-mono h-10 transition-all duration-200"
               />
             </div>
           )}
@@ -746,12 +830,23 @@ export default function App() {
               </div>
             ) : (
               <button
-                onClick={() => { setAuthMode('login'); setShowUserAuthModal(true); }}
+                onClick={() => { switchAuthMode('login', { clearForm: true }); setActiveTab('auth'); }}
                 className="p-2.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/25 text-white shadow-xs transition-all duration-300 hover:-translate-y-0.5 active:scale-95 cursor-pointer flex items-center gap-1 text-xs font-mono font-bold"
               >
                 <UserIcon className="w-4.5 h-4.5 text-white" /> <span className="hidden sm:inline">Masuk</span>
               </button>
             )}
+
+            {/* Wishlist Button */}
+            <button
+              onClick={() => { setActiveTab(activeTab === 'wishlist' ? 'catalog' : 'wishlist'); }}
+              className={`relative p-2.5 rounded-xl transition-all duration-300 hover:-translate-y-0.5 active:scale-95 cursor-pointer ${activeTab === 'wishlist'
+                ? 'bg-[#EB1C24] text-white shadow-sm'
+                : 'bg-white/10 hover:bg-white/20 border border-white/25 text-white'}`}
+              title="Lihat produk yang disukai"
+            >
+              <Heart className={`w-5 h-5 ${activeTab === 'wishlist' ? 'fill-white' : 'text-white'}`} />
+            </button>
 
             <button
               onClick={() => setActiveTab('cart')}
@@ -767,9 +862,9 @@ export default function App() {
           </div>
         </div>
 
-        {/* ROW 2: GOOGLE CHROME STYLE JDM BOOKMARK BAR (DIPERBAIKI: md:overflow-visible ditambahkan agar tidak tertutup) */}
+        {/* ROW 2: PREMIUM BOOKMARK BAR — JDM CHROME STYLE */}
         {activeTab === 'catalog' && (
-          <div className="bg-slate-950/20 border-t border-white/10 w-full animate-in slide-in-from-top duration-300">
+          <div className="bookmark-bar">
             <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 xl:px-12 py-2 flex items-center gap-1.5 overflow-x-auto md:overflow-visible scrollbar-none">
               
               {/* Tombol Semua Parts */}
@@ -790,54 +885,49 @@ export default function App() {
               <div className="h-4 w-px bg-white/20 mx-1 hidden sm:block shrink-0" />
 
               {/* Looping Merek Mobil JDM (DIPERBAIKI: md:overflow-visible ditambahkan agar tidak terpotong) */}
-              <div className="flex gap-1.5 overflow-x-auto md:overflow-visible scrollbar-none w-full">
+              {/* Looping Merek Mobil JDM — Click-toggle dropdown */}
+              <div ref={brandDropdownRef} className="flex gap-1.5 overflow-x-auto md:overflow-visible scrollbar-none w-full">
                 {Object.entries(brandModels).map(([brand, models]) => {
-                  const isBrandActive = 
-                    selectedCategoryGlobal.toLowerCase() === brand.toLowerCase() || 
-                    searchTermGlobal.toLowerCase() === brand.toLowerCase();
+                  const isBrandActive = openHeaderBrand === brand;
                   
                   return (
-                    <div key={brand} className="relative group shrink-0 sm:shrink">
-                      
-                      {/* Tombol Merek */}
+                    <div key={brand} className="relative shrink-0 sm:shrink">
+                      {/* Tombol Merek — Click to toggle */}
                       <button
-                        onClick={() => {
-                          setSelectedCategoryGlobal(brand);
-                          setSearchTermGlobal('');
-                        }}
-                        className={`px-3 py-1.5 rounded-lg text-[11px] font-sans font-bold uppercase transition-all duration-200 tracking-wider flex items-center gap-0.5 cursor-pointer ${
-                          isBrandActive 
-                            ? 'bg-white text-[#D11A2A] shadow-sm font-extrabold' 
-                            : 'text-white/80 hover:text-white hover:bg-white/10'
-                        }`}
+                        onClick={() => setOpenHeaderBrand(openHeaderBrand === brand ? null : brand)}
+                        className={`brand-pill ${isBrandActive ? 'active' : 'inactive'}`}
                       >
                         {brand} 
-                        <ChevronDown className="w-3 h-3 opacity-60 group-hover:rotate-180 transition-transform duration-200" />
+                        <ChevronDown className={`w-3 h-3 opacity-60 transition-transform duration-200 ${isBrandActive ? 'rotate-180' : ''}`} />
                       </button>
 
-                      {/* Dropdown List Seri Mobil Klasik (DIPERBAIKI: z-50 ditambahkan agar berada di atas banner) */}
-                      <div className="hidden group-hover:block absolute left-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-xl z-50 p-2 w-44 animate-in fade-in slide-in-from-top-1 duration-200 text-slate-800">
-                        <p className="text-[8px] font-mono text-slate-400 font-bold uppercase tracking-wider pb-1 border-b border-slate-100 mb-1 px-1.5">Pilih Seri Klasik:</p>
-                        <div className="flex flex-col gap-0.5">
-                          {models.map((model) => (
+                      {/* Dropdown List Seri Mobil Klasik — Shown on click */}
+                      {openHeaderBrand === brand && (
+                        <div className="dropdown-glass absolute left-0 mt-1 rounded-xl p-2 w-44 animate-scale-in z-50">
+                          <p className="text-[8px] font-mono text-slate-400 font-bold uppercase tracking-wider pb-1 border-b border-slate-100 mb-1 px-1.5">Pilih Seri Klasik:</p>
+                          <div className="flex flex-col gap-0.5">
                             <button
-                              key={model}
-                              onClick={() => {
-                                setSearchTermGlobal(model);
-                                setSelectedCategoryGlobal('Semua');
-                              }}
-                              className={`w-full text-left px-2 py-1.5 rounded-lg text-[10.5px] font-semibold transition cursor-pointer ${
-                                searchTermGlobal.toLowerCase() === model.toLowerCase()
-                                  ? 'bg-red-50 text-[#D11A2A] font-extrabold'
-                                  : 'text-slate-600 hover:bg-slate-50 hover:text-[#D11A2A]'
-                              }`}
+                              onClick={() => { setSearchTermGlobal(''); setSelectedCategoryGlobal(brand); setOpenHeaderBrand(null); }}
+                              className="w-full text-left px-2 py-1.5 rounded-lg text-[10.5px] font-semibold transition cursor-pointer text-slate-600 hover:bg-red-50 hover:text-[#D11A2A]"
                             >
-                              {model}
+                              Semua {brand}
                             </button>
-                          ))}
+                            {models.map((model) => (
+                              <button
+                                key={model}
+                                onClick={() => { setSearchTermGlobal(model); setSelectedCategoryGlobal('Semua'); setOpenHeaderBrand(null); }}
+                                className={`w-full text-left px-2 py-1.5 rounded-lg text-[10.5px] font-semibold transition cursor-pointer ${
+                                  searchTermGlobal.toLowerCase() === model.toLowerCase()
+                                    ? 'bg-red-50 text-[#D11A2A] font-extrabold'
+                                    : 'text-slate-600 hover:bg-slate-50 hover:text-[#D11A2A]'
+                                }`}
+                              >
+                                {model}
+                              </button>
+                            ))}
+                          </div>
                         </div>
-                      </div>
-
+                      )}
                     </div>
                   );
                 })}
@@ -871,8 +961,32 @@ export default function App() {
                 onBuyNow={handleBuyNow}
                 searchTerm={searchTermGlobal}
                 setSearchTerm={setSearchTermGlobal}
-                selectedCategory={selectedCategoryGlobal} // KIRIM STATE GLOBAL
-                setSelectedCategory={setSelectedCategoryGlobal} // KIRIM FUNGSI PENGUBAH GLOBAL
+                selectedCategory={selectedCategoryGlobal}
+                setSelectedCategory={setSelectedCategoryGlobal}
+                isAdmin={role === 'admin'}
+                userToken={userToken}
+                wishlistIds={wishlistIds}
+                onToggleLike={(id: string) => { setWishlistIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]); }}
+                onOpenCategory={() => setShowCatPanel(true)}
+              />
+            )}
+
+            {/* Wishlist Tab: Show only liked products */}
+            {activeTab === 'wishlist' && userToken && (
+              <ProductCatalog
+                products={products}
+                onAddToCart={handleAddToCart}
+                onBuyNow={handleBuyNow}
+                searchTerm={searchTermGlobal}
+                setSearchTerm={setSearchTermGlobal}
+                selectedCategory={selectedCategoryGlobal}
+                setSelectedCategory={setSelectedCategoryGlobal}
+                isAdmin={role === 'admin'}
+                userToken={userToken}
+                wishlistIds={wishlistIds}
+                onToggleLike={(id: string) => { setWishlistIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]); }}
+                onOpenCategory={() => setShowCatPanel(true)}
+                isWishlistView={true}
               />
             )}
 
@@ -1289,6 +1403,19 @@ export default function App() {
           <span className="text-[9px] font-mono tracking-wide uppercase">Katalog</span>
         </button>
 
+        {/* Wishlist tab - only for logged in users */}
+        {userToken && currentUser && (
+          <button
+            onClick={() => setActiveTab('wishlist')}
+            className={`flex flex-col items-center gap-1 transition-all duration-300 cursor-pointer ${
+              activeTab === 'wishlist' ? 'text-[#EB1C24] font-bold' : 'text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <Heart className={`w-5 h-5 ${activeTab === 'wishlist' ? 'fill-current' : ''}`} />
+            <span className="text-[9px] font-mono tracking-wide uppercase">Wishlist</span>
+          </button>
+        )}
+
         {/* AMAN: Tombol Admin di navigasi mobile dikunci ketat dengan verifikasi token */}
         {role === 'admin' && localStorage.getItem('adminToken') && (
           <button
@@ -1303,8 +1430,22 @@ export default function App() {
         )}
       </div>
 
+      {/* CategorySidebar removed */}
+
+      {/* CategoryPanel slide-in dari kanan */}
+      <CategoryPanel
+        isOpen={showCatPanel}
+        onClose={() => setShowCatPanel(false)}
+        onSelect={(label) => {
+          setSelectedCategoryGlobal(label);
+          setActiveTab('catalog');
+          setShowCatPanel(false);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+      />
+
       {/* FOOTER */}
-      <footer className="bg-white border-t border-slate-200 py-8 mt-auto font-mono text-xs">
+      <footer className={`bg-white border-t border-slate-200 py-8 mt-auto font-mono text-xs ${activeTab === 'auth' ? 'hidden' : ''}`}>
         <div className="w-full mx-auto px-4 sm:px-6 lg:px-8 xl:px-16 2xl:px-24 flex flex-col md:flex-row justify-between items-center gap-4 text-slate-500">
           <div>
             <p className="font-bold text-slate-900 uppercase font-sans">NakulaGarage</p>
@@ -1317,16 +1458,45 @@ export default function App() {
           <div className="flex flex-col items-center md:items-end gap-1">
             <p className="text-[10px]">&copy; 2026 NakulaGarage. JDM Toyota Restorations.</p>
             {role === 'admin' && (
-              <button
-                onClick={handleAdminLogout}
-                className="text-[10px] text-slate-400 hover:text-[#EB1C24] transition-all duration-300 font-bold uppercase flex items-center gap-1 cursor-pointer mt-1"
-              >
-                <Unlock className="w-3 h-3 text-emerald-500" /> Mode Admin Hackoffice Aktif (Keluar)
-              </button>
+              <div className="flex items-center gap-2 mt-1">
+                <a
+                  href="https://wa.me/6282112770776?text=Halo%20Admin%20NakulaGarage%2C%20saya%20butuh%20bantuan%20dengan%20pesanan%20saya."
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center gap-1.5 bg-[#25D366] hover:bg-[#128C7E] text-white text-[10px] font-bold uppercase px-3 py-1.5 rounded-lg transition-all duration-300 cursor-pointer"
+                  title="Hubungi Admin via WhatsApp"
+                >
+                  <MessageSquare className="w-3.5 h-3.5" />
+                  Hubungi Admin
+                </a>
+                <button
+                  onClick={handleAdminLogout}
+                  className="text-[10px] text-slate-400 hover:text-[#EB1C24] transition-all duration-300 font-bold uppercase flex items-center gap-1 cursor-pointer"
+                >
+                  <Unlock className="w-3 h-3 text-emerald-500" /> Mode Admin Aktif (Keluar)
+                </button>
+              </div>
             )}
           </div>
         </div>
       </footer>
+
+      {/* FLOATING WHATSAPP BUTTON — selalu terlihat (kecuali saat auth) */}
+      {activeTab !== 'auth' && (
+        <a
+          href="https://wa.me/6282112770776?text=Halo%20NakulaGarage%2C%20saya%20butuh%20bantuan."
+          target="_blank"
+          rel="noopener noreferrer"
+          className="fixed bottom-24 right-4 z-50 flex items-center gap-2 bg-[#25D366] hover:bg-[#128C7E] text-white font-bold text-xs px-4 py-3 rounded-full shadow-lg shadow-emerald-600/30 transition-all duration-300 cursor-pointer group"
+          title="Chat dengan kami di WhatsApp"
+          aria-label="Chat WhatsApp NakulaGarage"
+        >
+          <svg viewBox="0 0 24 24" fill="currentColor" className="w-5 h-5 shrink-0" aria-hidden="true">
+            <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.297-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/>
+          </svg>
+          Chat Admin
+        </a>
+      )}
 
       {/* ADMIN LOGIN MODAL */}
       {showAdminLogin && (
@@ -1383,204 +1553,83 @@ export default function App() {
         </div>
       )}
 
-      {/* USER/CUSTOMER AUTH MODAL (LOGIN & REGISTRASI OPSIONAL) */}
-      {/* USER/CUSTOMER AUTH MODAL (LOGIN & REGISTRASI OPSIONAL) */}
-      {showUserAuthModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-in fade-in duration-200">
-          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-2xl font-sans relative shadow-2xl overflow-hidden">
-
-            {/* Header */}
-            <div className="flex flex-col items-center gap-2 p-6 pb-4 border-b border-slate-100">
-              <div className="w-12 h-12 rounded-full bg-red-50 border border-red-100 flex items-center justify-center text-[#EB1C24] mb-1">
-                <UserIcon className="w-6 h-6" />
+      {/* AUTH TAB — one viewport, no card container */}
+      {activeTab === 'auth' && (
+        <div className="fixed inset-0 z-50 h-screen w-full overflow-hidden bg-gradient-to-b from-white via-slate-50 to-red-50/40 font-sans text-slate-800">
+          <div className="flex h-full w-full flex-col gap-4 overflow-hidden px-4 py-5 sm:px-8">
+            <section className="shrink-0 bg-gradient-to-r from-[#80080C] via-[#C01620] to-[#EB1C24] px-5 py-4 text-white sm:px-8">
+              <div className="mx-auto flex max-w-6xl items-center gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/15 ring-1 ring-white/25">
+                  <UserIcon className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-2xl font-extrabold leading-tight">SIGN IN</h3>
+                  <p className="text-sm text-red-100">Masuk untuk checkout kilat, lacak paket, dan klaim deal member eksklusif.</p>
+                </div>
               </div>
-              <h3 className="text-base font-bold text-slate-900 uppercase">Sign in</h3>
-            </div>
+            </section>
 
-            {/* Alert Notice */}
-            <div className="mx-6 mt-4 bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-center">
-              <p className="text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">Attention</p>
-              <p className="text-[11px] text-slate-500 leading-relaxed">
-                As part of our move to our new website, all previous passwords require resetting. If you have ordered from us on our old website and haven't already reset your password, please select 'Forgot your password?' below, otherwise you can simply log in normally.
-              </p>
-            </div>
+            <section className="mx-auto grid w-full max-w-6xl shrink-0 grid-cols-3 gap-x-4 gap-y-3 px-2 sm:gap-x-6">
+              <div className="flex gap-2"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-50 text-[#EB1C24]"><CheckCircle className="h-4 w-4" /></span><div><p className="text-sm font-bold">Checkout sekali klik</p><p className="text-xs text-slate-500">Alamat & pengiriman otomatis terisi — tanpa isi form ulang.</p></div></div>
+              <div className="flex gap-2"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-50 text-[#EB1C24]"><MapPin className="h-4 w-4" /></span><div><p className="text-sm font-bold">Alamat tersimpan</p><p className="text-xs text-slate-500">Simpan rumah, bengkel, & workshop — ganti tujuan tinggal pilih.</p></div></div>
+              <div className="flex gap-2"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-50 text-[#EB1C24]"><Clock className="h-4 w-4" /></span><div><p className="text-sm font-bold">Riwayat pesanan</p><p className="text-xs text-slate-500">Semua order part klasikmu tercatat rapi — gampang diurut ulang.</p></div></div>
+              <div className="flex gap-2"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-50 text-[#EB1C24]"><Truck className="h-4 w-4" /></span><div><p className="text-sm font-bold">Lacak paket real-time</p><p className="text-xs text-slate-500">Status kurir terpantau langsung — tahu persis part kamu sampai mana.</p></div></div>
+              <div className="flex gap-2"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-50 text-[#EB1C24]"><Heart className="h-4 w-4" /></span><div><p className="text-sm font-bold">Wishlist tersimpan</p><p className="text-xs text-slate-500">Part incaranmu aman di wishlist — pantau harga & stok kapan saja.</p></div></div>
+              <div className="flex gap-2"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-50 text-[#EB1C24]"><Sparkles className="h-4 w-4" /></span><div><p className="text-sm font-bold">Deal eksklusif member</p><p className="text-xs text-slate-500">Harga khusus & promo part JDM yang hanya buat member.</p></div></div>
+            </section>
 
-            {/* Two Column Layout */}
-            <div className="flex flex-col md:flex-row gap-0">
-
-              {/* LEFT COLUMN: New Customer Benefits */}
-              <div className="flex-1 bg-slate-50 border-r border-slate-200 p-6 flex flex-col">
-                <h4 className="text-sm font-bold text-slate-900 mb-1">New Customer?</h4>
-                <p className="text-[11px] text-slate-500 mb-4">Create an account with us and you'll be able to:</p>
-                <ul className="flex flex-col gap-2 mb-6">
-                  <li className="flex items-center gap-2 text-[11px] text-slate-700">✅ Check out faster</li>
-                  <li className="flex items-center gap-2 text-[11px] text-slate-700">📍 Save multiple shipping addresses</li>
-                  <li className="flex items-center gap-2 text-[11px] text-slate-700">📋 Access your order history</li>
-                  <li className="flex items-center gap-2 text-[11px] text-slate-700">🔔 Track new orders</li>
-                  <li className="flex items-center gap-2 text-[11px] text-slate-700">💾 Save items to your projects</li>
-                </ul>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAuthMode('register');
-                    setAuthError('');
-                    resetAuthForm();
-                  }}
-                  className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg transition-all duration-300 cursor-pointer font-sans"
-                >
-                  Create Account
-                </button>
+            <section className="mx-auto grid min-h-0 w-full max-w-6xl flex-1 grid-cols-2 gap-12 border-t border-slate-200 px-2 pt-4 sm:px-3">
+              <div className="flex flex-col justify-center gap-4">
+                <div><p className="text-sm font-bold uppercase tracking-widest text-[#EB1C24]">New Customer?</p><h4 className="mt-1 text-xl font-extrabold text-slate-900">Buat akun gratis</h4><p className="mt-1 text-sm text-slate-600">Checkout kilat, part incaran tersimpan, promo member — semua gratis. Daftar sekarang.</p></div>
+                <button type="button" onClick={() => switchAuthMode('register', { clearForm: true })} className="w-fit rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white transition hover:bg-emerald-700">Create Account</button>
+                <button type="button" onClick={closeAuth} className="w-fit text-sm font-bold text-slate-600 hover:text-[#EB1C24]">← Kembali ke Katalog</button>
               </div>
 
-              {/* RIGHT COLUMN: Dynamic Form (Login / Register / Forgot) */}
-              <div className="flex-1 p-6 flex flex-col">
+              <div className="flex min-h-0 flex-col justify-center">
                 {authMode === 'forgot' ? (
-                  <>
-                    <h4 className="text-sm font-bold text-slate-900 mb-1">Forgot Password</h4>
-                    <p className="text-[11px] text-slate-500 mb-4">Enter your email and we'll send you a reset link.</p>
-                    <form onSubmit={handleUserAuthSubmit} className="flex flex-col gap-3 text-xs font-mono">
-                      <div className="flex flex-col gap-1">
-                        <label className="text-slate-600 font-bold">Email Address:</label>
-                        <input
-                          type="email"
-                          required
-                          value={authEmail}
-                          onChange={(e) => setAuthEmail(e.target.value)}
-                          placeholder="Your email"
-                          className="bg-white border border-slate-200 rounded-lg px-3 py-2.5 text-slate-800 focus:outline-none focus:border-[#EB1C24] text-sm"
-                        />
+                  <form onSubmit={handleUserAuthSubmit} className="space-y-3">
+                    <div><h4 className="text-xl font-extrabold">Lupa password?</h4><p className="mt-1 text-sm text-slate-500">Masukkan email untuk mendapatkan link reset.</p></div>
+                    <label className="block text-sm font-bold">Email Address<input type="email" required value={authEmail} onChange={(e) => setAuthEmail(e.target.value)} placeholder="nama@email.com" className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-[#EB1C24]" /></label>
+                    {authError && <p className="flex items-center gap-1 text-xs font-bold text-red-600"><ShieldAlert className="h-4 w-4" />{authError}</p>}
+                    <div className="flex items-center justify-between gap-3"><button type="button" onClick={() => { switchAuthMode('login'); }} className="text-xs font-bold text-[#EB1C24] hover:underline">← Kembali ke Sign In</button><button type="submit" disabled={isAuthLoading} className="rounded-lg bg-[#EB1C24] px-4 py-2 text-sm font-bold text-white disabled:opacity-60">{isAuthLoading ? 'Mengirim...' : 'Kirim Link'}</button></div>
+                    {devResetLink && (
+                      <div className="rounded-lg border border-amber-300 bg-amber-50 p-3">
+                        <p className="text-xs font-bold text-amber-800">🔧 Mode Dev (email belum dikonfigurasi) — link reset:</p>
+                        <a href={devResetLink} className="mt-1 block break-all text-xs font-bold text-[#EB1C24] underline">{devResetLink}</a>
                       </div>
-                      {authError && (
-                        <p className="text-[11px] text-red-500 mt-1 flex items-center gap-1 font-mono font-bold leading-tight">
-                          <ShieldAlert className="w-3.5 h-3.5 shrink-0" /> {authError}
-                        </p>
-                      )}
-                      <div className="flex items-center justify-between mt-1">
-                        <button
-                          type="button"
-                          onClick={() => { setAuthMode('login'); setAuthError(''); }}
-                          className="text-[11px] text-slate-500 hover:underline font-sans font-bold"
-                        >
-                          ← Back to Sign in
-                        </button>
-                        <button
-                          type="submit"
-                          disabled={isAuthLoading}
-                          className="px-6 py-2.5 bg-[#EB1C24] hover:bg-[#CC141B] text-white text-xs font-bold rounded-lg transition-all duration-300 cursor-pointer font-sans"
-                        >
-                          {isAuthLoading ? '...' : 'Send Reset Link'}
-                        </button>
-                      </div>
-                    </form>
-                  </>
+                    )}
+                  </form>
                 ) : authMode === 'register' ? (
-                  <>
-                    <h4 className="text-sm font-bold text-slate-900 mb-4 text-center">Create Account</h4>
-                    <form onSubmit={handleUserAuthSubmit} className="flex flex-col gap-3 text-xs font-mono">
-                      <div className="flex flex-col gap-1">
-                        <label className="text-slate-600 font-bold">Nama Lengkap *</label>
-                        <input type="text" required value={authName} onChange={(e) => setAuthName(e.target.value)} placeholder="Takumi Fujiwara" className="bg-white border border-slate-200 rounded-lg px-3 py-2.5 text-slate-800 focus:outline-none focus:border-[#EB1C24] text-sm" />
-                      </div>
-                      <div className="flex flex-col gap-1">
-                        <label className="text-slate-600 font-bold">Email Address *</label>
-                        <input type="email" required value={authEmail} onChange={(e) => setAuthEmail(e.target.value)} placeholder="takumi@86.com" className="bg-white border border-slate-200 rounded-lg px-3 py-2.5 text-slate-800 focus:outline-none focus:border-[#EB1C24] text-sm" />
-                      </div>
-                      <div className="flex flex-col gap-1">
-                        <label className="text-slate-600 font-bold">Password *</label>
-                        <input type="password" required value={authPassword} onChange={(e) => setAuthPassword(e.target.value)} placeholder="Min 6 karakter" className="bg-white border border-slate-200 rounded-lg px-3 py-2.5 text-slate-800 focus:outline-none focus:border-[#EB1C24] text-sm" />
-                      </div>
-                      <div className="flex flex-col gap-1">
-                        <label className="text-slate-600 font-bold">No. Telepon / WA *</label>
-                        <input type="tel" required value={authPhone} onChange={(e) => setAuthPhone(e.target.value)} placeholder="0812XXXX" className="bg-white border border-slate-200 rounded-lg px-3 py-2.5 text-slate-800 focus:outline-none focus:border-[#EB1C24] text-sm" />
-                      </div>
-                      <div className="flex flex-col gap-1">
-                        <label className="text-slate-600 font-bold">Alamat Pengiriman *</label>
-                        <textarea required rows={2} value={authAddress} onChange={(e) => setAuthAddress(e.target.value)} placeholder="Alamat bengkel/rumah..." className="bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-[#EB1C24] text-sm font-sans" />
-                      </div>
-                      {authError && (
-                        <p className="text-[11px] text-red-500 mt-1 flex items-center gap-1 font-mono font-bold leading-tight">
-                          <ShieldAlert className="w-3.5 h-3.5 shrink-0" /> {authError}
-                        </p>
-                      )}
-                      <button type="submit" disabled={isAuthLoading} className="w-full py-2.5 bg-[#EB1C24] hover:bg-[#CC141B] text-white text-xs font-bold rounded-lg transition-all duration-300 cursor-pointer font-sans">
-                        {isAuthLoading ? 'Memproses...' : 'Daftar Sekarang'}
-                      </button>
-                      <div className="text-center mt-1">
-                        <button type="button" onClick={() => { setAuthMode('login'); setAuthError(''); resetAuthForm(); }} className="text-[11px] text-[#EB1C24] hover:underline font-sans font-bold">
-                          Sudah punya akun? Masuk di sini
-                        </button>
-                      </div>
-                    </form>
-                  </>
+                  <form onSubmit={handleUserAuthSubmit} className="grid grid-cols-2 gap-x-3 gap-y-2">
+                    <div className="col-span-2 flex items-center justify-between"><h4 className="text-xl font-extrabold">Buat Akun Baru</h4><button type="button" onClick={() => { switchAuthMode('login', { clearForm: true }); }} className="text-xs font-bold text-[#EB1C24] hover:underline">Sudah punya akun?</button></div>
+                    <label className="text-sm font-bold">Nama Lengkap<input type="text" required value={authName} onChange={(e) => setAuthName(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm outline-none focus:border-[#EB1C24]" /></label>
+                    <label className="text-sm font-bold">No. Telepon / WA<input type="tel" required value={authPhone} onChange={(e) => setAuthPhone(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm outline-none focus:border-[#EB1C24]" /></label>
+                    <label className="text-sm font-bold">Email Address<input type="email" required value={authEmail} onChange={(e) => setAuthEmail(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm outline-none focus:border-[#EB1C24]" /></label>
+                    <label className="text-sm font-bold">Password<input type="password" required value={authPassword} onChange={(e) => setAuthPassword(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm outline-none focus:border-[#EB1C24]" /></label>
+                    <label className="col-span-2 text-sm font-bold">Alamat Pengiriman<textarea required rows={2} value={authAddress} onChange={(e) => setAuthAddress(e.target.value)} className="mt-1 w-full resize-none rounded-lg border border-slate-300 px-3 py-1.5 text-sm outline-none focus:border-[#EB1C24]" /></label>
+                    {authError && <p className="col-span-2 flex items-center gap-1 text-xs font-bold text-red-600"><ShieldAlert className="h-4 w-4" />{authError}</p>}
+                    <button type="submit" disabled={isAuthLoading} className="col-span-2 mt-1 rounded-lg bg-[#EB1C24] py-2 text-sm font-bold text-white disabled:opacity-60">{isAuthLoading ? 'Memproses...' : 'Daftar Sekarang'}</button>
+                  </form>
+                ) : authMode === 'reset' ? (
+                  <form onSubmit={handleUserAuthSubmit} className="space-y-3">
+                    <h4 className="text-xl font-extrabold">Reset Password</h4>
+                    <label className="block text-sm font-bold">Token Reset<input type="text" required value={authToken} onChange={(e) => setAuthToken(e.target.value)} placeholder="Masukkan token dari email" className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-[#EB1C24]" /></label>
+                    <label className="block text-sm font-bold">Password Baru<input type="password" required value={authPassword} onChange={(e) => setAuthPassword(e.target.value)} placeholder="Password baru" className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-[#EB1C24]" /></label>
+                    {authError && <p className="flex items-center gap-1 text-xs font-bold text-red-600"><ShieldAlert className="h-4 w-4" />{authError}</p>}
+                    <div className="flex items-center justify-between gap-3"><button type="button" onClick={() => { switchAuthMode('login', { clearForm: true }); }} className="text-xs font-bold text-[#EB1C24] hover:underline">← Kembali ke Sign in</button><button type="submit" disabled={isAuthLoading} className="rounded-lg bg-[#EB1C24] px-4 py-2 text-sm font-bold text-white disabled:opacity-60">{isAuthLoading ? 'Memproses...' : 'Reset Password'}</button></div>
+                  </form>
                 ) : (
-                  <>
-                    <h4 className="text-sm font-bold text-slate-900 mb-4 text-center">Sign in</h4>
-                    <form onSubmit={handleUserAuthSubmit} className="flex flex-col gap-3 text-xs font-mono">
-                      <div className="flex flex-col gap-1">
-                        <label className="text-slate-600 font-bold">Email Address:</label>
-                        <input
-                          type="email"
-                          required
-                          value={authEmail}
-                          onChange={(e) => setAuthEmail(e.target.value)}
-                          placeholder="Your email"
-                          className="bg-white border border-slate-200 rounded-lg px-3 py-2.5 text-slate-800 focus:outline-none focus:border-[#EB1C24] text-sm"
-                        />
-                      </div>
-                      <div className="flex flex-col gap-1">
-                        <label className="text-slate-600 font-bold">Password:</label>
-                        <input
-                          type="password"
-                          required
-                          value={authPassword}
-                          onChange={(e) => setAuthPassword(e.target.value)}
-                          placeholder="Your password"
-                          className="bg-white border border-slate-200 rounded-lg px-3 py-2.5 text-slate-800 focus:outline-none focus:border-[#EB1C24] text-sm"
-                        />
-                      </div>
-                      {authError && (
-                        <p className="text-[11px] text-red-500 mt-1 flex items-center gap-1 font-mono font-bold leading-tight">
-                          <ShieldAlert className="w-3.5 h-3.5 shrink-0" /> {authError}
-                        </p>
-                      )}
-                      <div className="flex items-center justify-between mt-1">
-                        <button
-                          type="button"
-                          onClick={() => { setAuthMode('forgot'); setAuthError(''); }}
-                          className="text-[11px] text-[#EB1C24] hover:underline font-sans font-bold"
-                        >
-                          Forgot your password?
-                        </button>
-                        <button
-                          type="submit"
-                          disabled={isAuthLoading}
-                          className="px-6 py-2.5 bg-[#EB1C24] hover:bg-[#CC141B] text-white text-xs font-bold rounded-lg transition-all duration-300 cursor-pointer font-sans"
-                        >
-                          {isAuthLoading ? '...' : 'Sign in'}
-                        </button>
-                      </div>
-                      <div className="text-center mt-3 pt-3 border-t border-slate-100">
-                        <button
-                          type="button"
-                          onClick={() => { setAuthMode('register'); setAuthError(''); resetAuthForm(); }}
-                          className="text-[11px] text-[#EB1C24] hover:underline font-sans font-bold"
-                        >
-                          Belum punya akun? Daftar di sini
-                        </button>
-                      </div>
-                    </form>
-                  </>
+                  <form onSubmit={handleUserAuthSubmit} className="space-y-3">
+                    <h4 className="text-xl font-extrabold">Masuk ke akun Anda</h4>
+                    <label className="block text-sm font-bold">Email Address<input type="email" required value={authEmail} onChange={(e) => setAuthEmail(e.target.value)} placeholder="nama@email.com" className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-[#EB1C24]" /></label>
+                    <label className="block text-sm font-bold">Password<input type="password" required value={authPassword} onChange={(e) => setAuthPassword(e.target.value)} placeholder="Masukkan password" className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-[#EB1C24]" /></label>
+                    {authError && <p className="flex items-center gap-1 text-xs font-bold text-red-600"><ShieldAlert className="h-4 w-4" />{authError}</p>}
+                    <div className="flex items-center justify-between gap-3"><button type="button" onClick={() => { switchAuthMode('forgot'); }} className="text-xs font-bold text-[#EB1C24] hover:underline">Lupa password?</button><button type="submit" disabled={isAuthLoading} className="rounded-lg bg-[#EB1C24] px-5 py-2 text-sm font-bold text-white disabled:opacity-60">{isAuthLoading ? 'Memproses...' : 'Sign In'}</button></div>
+                    <button type="button" onClick={() => { switchAuthMode('register', { clearForm: true }); }} className="block text-xs font-bold text-[#EB1C24] hover:underline">Belum punya akun? Daftar di sini</button>
+                  </form>
                 )}
               </div>
-            </div>
-
-            {/* CLOSE BUTTON */}
-            <button
-              onClick={() => { setShowUserAuthModal(false); resetAuthForm(); }}
-              className="absolute top-3 right-3 w-7 h-7 flex items-center justify-center bg-slate-100 hover:bg-slate-200 rounded-full transition-colors cursor-pointer"
-            >
-              ✕
-            </button>
+            </section>
           </div>
         </div>
       )}

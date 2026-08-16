@@ -17,8 +17,6 @@ import multer from 'multer';
 dotenv.config();
 
 const prisma = new PrismaClient();
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
 
 export const app = express();
 
@@ -45,12 +43,14 @@ app.use(cors({
     const allowedOrigins = [
       'http://localhost:3000',
       'http://127.0.0.1:3000',
+      'https://nakulagarage-wixr-one.vercel.app',
+      'https://nakulagarage-wixr.vercel.app',
       // Tambahkan domain production di sini:
       // 'https://nakulagarage.com',
       // 'https://www.nakulagarage.com',
     ];
     // Allow requests with no origin (like mobile apps, curl, etc.)
-    if (origin && allowedOrigins.includes(origin)) {
+    if (!origin || allowedOrigins.includes(origin)) {
       callback(null, true);
     } else {
       callback(new Error('Not allowed by CORS'));
@@ -136,17 +136,26 @@ if (process.env.GEMINI_API_KEY) {
   });
 }
 
-// Initialize Claude API Client
+// Initialize Claude lazily. app.ts is ESM, while the Vercel bundle is CJS;
+// loading it inside an async function avoids `require is not defined` at runtime.
 let claude: any = null;
-if (process.env.CLAUDE_API_KEY) {
-  try {
-    const { Anthropic } = require('@anthropic-ai/sdk');
-    claude = new Anthropic({
-      apiKey: process.env.CLAUDE_API_KEY,
-    });
-  } catch (error) {
-    console.warn('Failed to initialize Claude AI client:', error);
+let claudeInitPromise: Promise<any> | null = null;
+
+async function getClaudeClient(): Promise<any | null> {
+  if (!process.env.CLAUDE_API_KEY) return null;
+  if (claude) return claude;
+  if (!claudeInitPromise) {
+    claudeInitPromise = import('@anthropic-ai/sdk')
+      .then(({ Anthropic }) => {
+        claude = new Anthropic({ apiKey: process.env.CLAUDE_API_KEY });
+        return claude;
+      })
+      .catch((error) => {
+        console.warn('Failed to initialize Claude AI client:', error);
+        return null;
+      });
   }
+  return claudeInitPromise;
 }
 
 // KEAMANAN: Membatasi request body
@@ -728,18 +737,9 @@ app.post('/api/orders', strictLimiter, async (req, res) => {
     // RAJAONGKIR SHIPPING CALCULATION
     // ==========================================
     const apiKey = process.env.RAJAONGKIR_API_KEY;
-    if (apiKey && apiKey !== 'your-rajaongkir-api-key' && req.body.shippingCost) {
+    if (apiKey && apiKey !== 'your-rajaongkir-api-key' && req.body.shippingFee) {
       // Use RajaOngkir cost data passed from frontend
-      const shippingCost = req.body.shippingCost;
-      if (Array.isArray(shippingCost) && shippingCost.length > 0) {
-        // Use the first (cheapest) service cost
-        const selectedService = shippingCost.reduce((prev: any, curr: any) => 
-          (prev.cost || prev.cost?.[0]?.value || 0) < (curr.cost || curr.cost?.[0]?.value || 0) ? prev : curr
-        );
-        shippingFee = selectedService.cost?.[0]?.value || selectedService.cost || 0;
-      } else if (typeof shippingCost === 'number') {
-        shippingFee = shippingCost;
-      }
+      shippingFee = parseInt(req.body.shippingFee) || 0;
     } else {
       // FALLBACK: flat-rate calculation if RajaOngkir not configured
       let baseRate = shippingCourier === 'JNE' ? 9000 : shippingCourier === 'J&T' ? 10000 : 8000;
@@ -822,6 +822,60 @@ app.post('/api/orders', strictLimiter, async (req, res) => {
       trackingHistory: initialTracking,
       createdAt: newOrder.createdAt.toISOString()
     });
+
+    // ==========================================
+    // ORDER CONFIRMATION EMAIL (via Resend)
+    // ==========================================
+    const orderItemsHtml = sanitizedItems
+      .map((item: any) => `<tr><td style="padding:6px;font-size:13px">${item.product.name} (${item.product.partNumber || 'N/A'})</td><td style="padding:6px;font-size:13px;text-align:center">x${item.quantity}</td><td style="padding:6px;font-size:13px;text-align:right">Rp ${item.product.price.toLocaleString('id-ID')}</td></tr>`)
+      .join('');
+    const totalItems = sanitizedItems.reduce((s: number, i: any) => s + i.quantity, 0);
+
+    const confirmationHtml = `<div style="font-family:'Segoe UI',Arial,sans-serif;max-width:520px;margin:auto;background:#fff;border:1px solid #eee;border-radius:12px;overflow:hidden">
+  <div style="background:#EB1C24;padding:16px 20px">
+    <span style="color:#fff;font-size:18px;font-weight:bold">NakulaGarage</span>
+    <span style="color:#fff;font-size:13px;margin-left:8px">• JDM Toyota Spare Parts</span>
+  </div>
+  <div style="padding:24px">
+    <h3 style="margin:0 0 16px 0;color:#1e293b;font-size:17px">Konfirmasi Pesanan</h3>
+    <p style="margin:0 0 12px 0;font-size:14px">Halo ${customerName || 'customer'},</p>
+    <p style="margin:0 0 16px 0;font-size:14px">Pesanan Anda <strong>${orderId}</strong> telah kami terima dan sedang diproses.</p>
+    <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:14px;margin-bottom:16px">
+      <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:10px">
+        <span style="color:#64748b">Total Barang</span>
+        <span style="font-weight:bold">${totalItems} item${totalItems > 1 ? 's' : ''}</span>
+      </div>
+      <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:10px">
+        <span style="color:#64748b">Subtotal</span>
+        <span>Rp ${subtotal.toLocaleString('id-ID')}</span>
+      </div>
+      <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:10px">
+        <span style="color:#64748b">Ongkir (${shippingCourier})</span>
+        <span>Rp ${shippingFee.toLocaleString('id-ID')}</span>
+      </div>
+      <div style="display:flex;justify-content:space-between;font-size:15px;font-weight:bold;border-top:1px solid #e2e8f0;padding-top:10px;margin-top:10px">
+        <span>Total</span>
+        <span style="color:#EB1C24">Rp ${(subtotal + shippingFee).toLocaleString('id-ID')}</span>
+      </div>
+    </div>
+    <table style="width:100%;border-collapse:collapse;font-size:13px">
+      <thead><tr><th style="text-align:left;padding:6px;border-bottom:1px solid #eee">Produk</th><th style="text-align:center;padding:6px;border-bottom:1px solid #eee">Qty</th><th style="text-align:right;padding:6px;border-bottom:1px solid #eee">Harga</th></tr></thead>
+      <tbody>${orderItemsHtml}</tbody>
+    </table>
+    <p style="margin:16px 0 0 0;font-size:13px;color:#64748b">
+      Lacak status pesanan Anda di: <a href="https://nakulagarage.com/orders" style="color:#EB1C24;text-decoration:none">nakulagarage.com/orders</a>
+    </p>
+  </div>
+  <div style="background:#f8fafc;padding:14px 20px;font-size:11px;color:#94a3b8;border-top:1px solid #eee">
+    &copy; 2026 NakulaGarage — All rights reserved.
+  </div>
+</div>`;
+
+    await sendEmail(
+      cleanEmail,
+      `Konfirmasi Pesanan ${orderId} — NakulaGarage`,
+      confirmationHtml
+    ).catch(err => console.error('Order confirmation email failed:', err?.message || err));
   } catch (error) {
     console.error(error);
     res.status(500).json({ error: 'Terjadi kesalahan sistem saat membuat pesanan.' });
@@ -1090,21 +1144,26 @@ app.post('/api/orders/:id/simulate-tracking', authenticateAdmin, async (req, res
   }
 });
 
-// DIKUNCI: Pembaruan status pesanan manual oleh admin
+// DIKUNCI: Pembaruan status pesanan manual oleh admin (termasuk input resi manual)
 app.post('/api/orders/:id/update-status', authenticateAdmin, async (req, res) => {
   const { id } = req.params;
-  const { status, description, location } = req.body;
+  const { status, description, location, trackingNumber } = req.body;
   
   try {
     const order = await prisma.order.findUnique({ where: { id } });
     if (!order) return res.status(404).json({ error: 'Order tidak ditemukan.' });
 
     const history = JSON.parse(order.trackingHistory);
-    let trackingNumber = order.trackingNumber;
+    let finalTrackingNumber = order.trackingNumber;
 
-    if (status === 'Shipped' && !trackingNumber) {
+    // 1. Gunakan nomor resi yang dikirim admin (input manual) jika ada
+    if (trackingNumber && trackingNumber.trim()) {
+      finalTrackingNumber = String(trackingNumber).trim();
+    }
+    // 2. Jika status Shipped dan belum ada resi, generate otomatis
+    else if (status === 'Shipped' && !finalTrackingNumber) {
       const randomPrefix = order.shippingCourier === 'JNE' ? 'JNE-' : order.shippingCourier === 'J&T' ? 'JNT-' : 'POS-';
-      trackingNumber = randomPrefix + Math.floor(10000000 + Math.random() * 90000000);
+      finalTrackingNumber = randomPrefix + Math.floor(10000000 + Math.random() * 90000000);
     }
 
     history.unshift({
@@ -1114,11 +1173,16 @@ app.post('/api/orders/:id/update-status', authenticateAdmin, async (req, res) =>
       description: description || `Status pesanan diperbarui menjadi ${status} oleh Admin NakulaGarage.`
     });
 
+    // Jika admin memasukkan resi manual, catat di tracking history
+    if (trackingNumber && trackingNumber.trim() && !description) {
+      history[0].description = `Nomor Resi: ${String(trackingNumber).trim()} — paket telah dikirim via ${order.shippingCourier}.`;
+    }
+
     const updated = await prisma.order.update({
       where: { id },
       data: {
         status: status as OrderStatus,
-        trackingNumber,
+        trackingNumber: finalTrackingNumber,
         trackingHistory: JSON.stringify(history)
       }
     });
@@ -1246,7 +1310,8 @@ app.post('/api/claude/chat', claudeLimiter, async (req, res) => {
     return res.status(400).json({ error: 'Messages history is required' });
   }
 
-  if (!claude) {
+  const claudeClient = await getClaudeClient();
+  if (!claudeClient) {
     return res.status(503).json({
       error: 'Claude AI Assistant belum terkonfigurasi. Kunci API Claude belum dipasang.'
     });
@@ -1268,7 +1333,7 @@ Gunakan bahasa Indonesia yang ramah, profesional, dan berwawasan otomotif mendal
 Gunakan format Markdown yang rapi (bolding, list, dll.).
 Ingat: Anda harus bertindak asisten dengan \"High Thinking\" untuk memecahkan masalah restorasi atau pencarian nomor komponen spare part retro yang sulit didapat.`;
 
-    const response = await claude.messages.create({
+    const response = await claudeClient.messages.create({
       model: "claude-3-5-sonnet-20241022",
       max_tokens: 1024,
       system: systemInstruction,
@@ -1402,6 +1467,50 @@ app.post('/api/shipping/calculate', shippingLimiter, async (req, res) => {
   }
 });
 
+// ==========================================
+// EMAIL SERVICE (Resend) — for forgot-password & order notifications
+// ==========================================
+// Fallback mailer stub: jika RESEND_API_KEY tidak dikonfigurasi, email
+// "dikirim" hanya dicatat di log (agar flow tetap bisa diuji secara lokal).
+let resendClient: any = null;
+let resendInitPromise: Promise<void> | null = null;
+
+function initResend(): Promise<void> {
+  if (!process.env.RESEND_API_KEY) return Promise.resolve();
+  if (resendInitPromise) return resendInitPromise;
+  resendInitPromise = (async () => {
+    try {
+      const { Resend } = await import('resend');
+      resendClient = new Resend(process.env.RESEND_API_KEY);
+    } catch (error) {
+      console.warn('Failed to initialize Resend client:', error);
+    }
+  })();
+  return resendInitPromise;
+}
+
+async function sendEmail(to: string, subject: string, html: string): Promise<boolean> {
+  if (process.env.RESEND_API_KEY) {
+    await initResend();
+    if (resendClient) {
+      try {
+        await resendClient.emails.send({
+          from: process.env.EMAIL_FROM || 'NakulaGarage <onboarding@resend.dev>',
+          to,
+          subject,
+          html,
+        });
+        return true;
+      } catch (error: any) {
+        console.error('Resend send failed:', error?.message || error);
+        return false;
+      }
+    }
+  }
+  console.log(`[mail:stub] To=${to} Subject="${subject}" Body=${html.slice(0, 120)}...`);
+  return true;
+}
+
 // POST /api/auth/forgot-password — Kirim link reset password
 app.post('/api/auth/forgot-password', strictLimiter, async (req, res) => {
   const { email } = req.body;
@@ -1411,6 +1520,7 @@ app.post('/api/auth/forgot-password', strictLimiter, async (req, res) => {
   try {
     const user = await prisma.user.findUnique({ where: { email } });
     if (!user) {
+      // JANGAN bocorkan apakah email terdaftar (anti user enumeration)
       return res.json({ message: 'Jika email terdaftar, link reset telah dikirim.' });
     }
     const resetToken = jwt.sign(
@@ -1418,7 +1528,35 @@ app.post('/api/auth/forgot-password', strictLimiter, async (req, res) => {
       process.env.JWT_SECRET || (() => { throw new Error('JWT_SECRET must be set in .env'); })(),
       { expiresIn: '1h' }
     );
-    // Token hanya digunakan untuk mengirim email reset, tidak perlu dicatat di log
+
+    const baseUrl = process.env.BASE_URL || `http://localhost:${process.env.PORT || 3000}`;
+    const resetLink = `${baseUrl}/reset-password?token=${resetToken}`;
+
+    const sent = await sendEmail(
+      user.email,
+      'Reset Password NakulaGarage',
+      `<div style="font-family:sans-serif;max-width:480px;margin:auto;padding:24px;border:1px solid #eee;border-radius:12px">
+        <h2 style="color:#EB1C24;margin-top:0">NakulaGarage</h2>
+        <p>Halo ${user.name || 'pengguna'},</p>
+        <p>Kami menerima permintaan reset password untuk akun NakulaGarage Anda.</p>
+        <p>Klik tombol di bawah untuk membuat password baru (berlaku 1 jam):</p>
+        <p style="text-align:center;margin:28px 0">
+          <a href="${resetLink}" style="background:#EB1C24;color:#fff;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:bold;display:inline-block">Reset Password</a>
+        </p>
+        <p style="font-size:13px;color:#666">Jika tombol tidak berfungsi, salin tautan ini:<br/><span style="word-break:break-all">${resetLink}</span></p>
+        <p style="font-size:12px;color:#999">Abaikan email ini jika Anda tidak meminta reset password.</p>
+      </div>`
+    );
+
+    if (!sent) {
+      return res.status(502).json({ error: 'Gagal mengirim email reset. Coba lagi nanti.' });
+    }
+
+    // Mode dev: sertakan reset link langsung di response (hanya saat tidak ada RESEND_API_KEY).
+    // Mode produksi: link HANYA lewat email — tidak pernah expose di response.
+    if (!process.env.RESEND_API_KEY) {
+      return res.json({ message: 'Link reset password telah dikirim ke email Anda.', resetLink });
+    }
     res.json({ message: 'Link reset password telah dikirim ke email Anda.' });
   } catch (error: any) {
     console.error('Error forgot password:', error.message);
@@ -1426,4 +1564,38 @@ app.post('/api/auth/forgot-password', strictLimiter, async (req, res) => {
   }
 });
 
-// Vite Middleware for Dev and static routing for Prod
+// POST /api/auth/reset-password — Set password baru dengan token valid
+app.post('/api/auth/reset-password', strictLimiter, async (req, res) => {
+  const { token, password } = req.body;
+  if (!token || !password) {
+    return res.status(400).json({ error: 'Token dan password baru wajib diisi.' });
+  }
+  if (String(password).length < 8) {
+    return res.status(400).json({ error: 'Password minimal 8 karakter.' });
+  }
+  if (!/[A-Z]/.test(String(password)) || !/[a-z]/.test(String(password)) || !/[0-9]/.test(String(password))) {
+    return res.status(400).json({ error: 'Password harus mengandung huruf besar, huruf kecil, dan angka.' });
+  }
+  try {
+    let payload: any;
+    try {
+      payload = jwt.verify(token, process.env.JWT_SECRET || '');
+    } catch {
+      return res.status(400).json({ error: 'Link reset tidak valid atau sudah kedaluwarsa. Minta link baru.' });
+    }
+    if (!payload || payload.purpose !== 'password-reset' || !payload.userId) {
+      return res.status(400).json({ error: 'Token reset tidak valid.' });
+    }
+
+    const hashedPassword = await bcrypt.hash(String(password), 10);
+    await prisma.user.update({
+      where: { id: payload.userId },
+      data: { password: hashedPassword },
+    });
+
+    res.json({ message: 'Password berhasil diubah. Silakan masuk dengan password baru.' });
+  } catch (error: any) {
+    console.error('Error reset password:', error.message);
+    res.status(500).json({ error: 'Gagal mereset password.' });
+  }
+});

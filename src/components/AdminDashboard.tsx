@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
-// SESUDAHNYA (Sudah ditambahkan ShieldCheck & Navigation di ujung kanan):
 import { LayoutDashboard, ShoppingBag, PlusCircle, Trash2, Edit, DollarSign, Package, CheckSquare, Layers, RefreshCcw, AlertTriangle, Truck, Save, X, Camera, Eye, MapPin, Phone, Mail, FileText, Bell, ShieldCheck, Navigation } from 'lucide-react';
 import { Product, Order, SalesMetrics, OrderStatus } from '../types';
+import { SPAREPART_CATEGORIES } from './CategoryPanel';
 
 interface AdminDashboardProps {
   products: Product[];
@@ -9,7 +9,7 @@ interface AdminDashboardProps {
   onAddProduct: (prodData: Omit<Product, 'id'>) => Promise<Product | null>;
   onUpdateProduct: (id: string, prodData: Partial<Product>) => Promise<Product | null>;
   onDeleteProduct: (id: string) => Promise<boolean>;
-  onUpdateOrderStatus: (id: string, status: OrderStatus, loc?: string, desc?: string) => Promise<Order | null>;
+  onUpdateOrderStatus: (id: string, status: OrderStatus, loc?: string, desc?: string, trackingNumber?: string) => Promise<Order | null>;
   onTriggerSimulation: (id: string) => Promise<Order | null>;
 }
 
@@ -61,6 +61,8 @@ export default function AdminDashboard({
   const [orderStatusVal, setOrderStatusVal] = useState<OrderStatus>('Pending');
   const [orderLocVal, setOrderLocVal] = useState('');
   const [orderDescVal, setOrderDescVal] = useState('');
+  // DITAMBAHKAN: State untuk input nomor resi manual
+  const [orderTrackingVal, setOrderTrackingVal] = useState('');
 
   // =========================================================================
   // LOGIKA BARU NOTIFIKASI REAL-TIME: Berbasis ID Transaksi Terakhir (Sangat Stabil)
@@ -71,8 +73,8 @@ export default function AdminDashboard({
   // DETAIL FORMULIR: State untuk menampilkan detail formulir pembeli
   const [viewingOrder, setViewingOrder] = useState<Order | null>(null);
 
-  // Categories list
-  const categories = ['Mesin', 'Kaki-kaki & Rem', 'Sistem Pendingin', 'Eksterior & Lampu', 'Kelistrikan', 'Aksesoris JDM'];
+  // Full kategori sparepart dari CategoryPanel (13 kategori utama)
+  const categories = SPAREPART_CATEGORIES.map(cat => cat.label);
 
   useEffect(() => {
     fetchMetrics();
@@ -306,10 +308,11 @@ export default function AdminDashboard({
     e.preventDefault();
     if (!updatingOrderId) return;
 
-    await onUpdateOrderStatus(updatingOrderId, orderStatusVal, orderLocVal, orderDescVal);
+    await onUpdateOrderStatus(updatingOrderId, orderStatusVal, orderLocVal, orderDescVal, orderTrackingVal);
     setUpdatingOrderId(null);
     setOrderLocVal('');
     setOrderDescVal('');
+    setOrderTrackingVal('');
   };
 
   const lowStockProducts = products.filter(p => p.stock <= 5);
@@ -1094,6 +1097,18 @@ export default function AdminDashboard({
                   placeholder="Contoh: Paket sedang dipindahkan ke armada JNE..."
                   className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-[#EB1C24]"
                 />
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <label className="text-slate-500">Nomor Resi (Opsional)</label>
+                <input
+                  type="text"
+                  value={orderTrackingVal}
+                  onChange={(e) => setOrderTrackingVal(e.target.value)}
+                  placeholder="Contoh: JNE-1234567890"
+                  className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-[#EB1C24] font-mono text-xs"
+                />
+                <p className="text-[10px] text-slate-400 mt-0.5">Biarkan kosong agar sistem generate otomatis saat status = Shipped</p>
               </div>
 
               <div className="flex gap-2.5 justify-end">

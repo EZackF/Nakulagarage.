@@ -2,16 +2,43 @@
   "buildCommand": "npm run build",
   "devCommand": "npm run dev",
   "installCommand": "npm install",
-  "framework": "vite",
-  "rewrites": [
+  "framework": null,
+  "builds": [
     {
-      "source": "/api/(.*)",
-      "destination": "/api/$1"
+      "src": "dist/api.cjs",
+      "use": "@vercel/node",
+      "config": {
+        "includeFiles": [
+          "node_modules/prisma/**",
+          "node_modules/@prisma/client/**",
+          "node_modules/.prisma/**"
+        ]
+      }
+    },
+    {
+      "src": "dist/**",
+      "use": "@vercel/static"
     }
   ],
-  "functions": {
-    "api/index.ts": {
-      "maxDuration": 30
+  "routes": [
+    {
+      "handle": "filesystem"
+    },
+    {
+      "src": "/api/(.*)",
+      "dest": "/dist/api.cjs"
+    },
+    {
+      "src": "/assets/(.*)",
+      "dest": "/dist/assets/$1"
+    },
+    {
+      "src": "/logo\\.png",
+      "dest": "/dist/logo.png"
+    },
+    {
+      "src": "/.*",
+      "dest": "/dist/index.html"
     }
-  }
+  ]
 }
