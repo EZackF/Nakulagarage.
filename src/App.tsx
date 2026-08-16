@@ -27,8 +27,15 @@ export default function App() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
-  // Cart Local State
-  const [cart, setCart] = useState<CartItem[]>([]);
+  // Cart Local State — persisted across sessions
+  const [cart, setCart] = useState<CartItem[]>(() => {
+    try {
+      const saved = localStorage.getItem('ng-cart');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
 
   // Checkout Form State
   const [customerName, setCustomerName] = useState('');
@@ -236,18 +243,18 @@ export default function App() {
     }
   };
 
+  // Persist cart to localStorage whenever it changes
+  useEffect(() => {
+    try {
+      localStorage.setItem('ng-cart', JSON.stringify(cart));
+    } catch {
+      // Quota exceeded or private mode — silently ignore
+    }
+  }, [cart]);
+
   // Cart operations
   const handleAddToCart = (product: Product) => {
-    setCart((prev: CartItem[]) => {
-      const existing = prev.find((item) => item.product.id === product.id);
-      if (existing) {
-        if (existing.quantity >= product.stock) return prev;
-        return prev.map((item) =>
-          item.product.id === product.id ? { ...item, quantity: item.quantity + 1 } : item
-        );
-      }
-      return [...prev, { product, quantity: 1 }];
-    });
+    handleAddToCartWithFeedback(product, 1, true);
   };
 
   const handleUpdateCartQty = (productId: string, delta: number) => {
@@ -663,6 +670,23 @@ export default function App() {
     setToastType(type);
     setShowToast(true);
     setTimeout(() => setShowToast(false), 4000);
+  };
+
+  // Add to cart with immediate feedback toast
+  const handleAddToCartWithFeedback = (product: Product, quantity: number = 1, showToast: boolean = false) => {
+    setCart((prev: CartItem[]) => {
+      const existing = prev.find((item: CartItem) => item.product.id === product.id);
+      if (existing) {
+        if (existing.quantity >= product.stock) return prev;
+        return prev.map((item: CartItem) =>
+          item.product.id === product.id ? { ...item, quantity: item.quantity + quantity } : item
+        );
+      }
+      return [...prev, { product, quantity }];
+    });
+    if (showToast) {
+      triggerToast(`✓ ${product.name} dimasukkan ke keranjang`, 'success');
+    }
   };
 
   const handleUserLogout = () => {

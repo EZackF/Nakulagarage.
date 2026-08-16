@@ -8,61 +8,93 @@ generator client {
   binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
 }
 
+// ============= ENUMS =============
+enum OrderStatus {
+  PENDING
+  PROCESSING
+  SHIPPED
+  COMPLETED
+  CANCELLED
+}
+
+enum ProductCondition {
+  NEW
+  USED
+  NOS // New Old Stock
+}
+
+// ============= MODELS =============
 model Product {
   id              String   @id @default(uuid())
-  name            String
-  price           Float
+  name            String   @db.VarChar(255)
+  price           Decimal  @db.Decimal(10, 2)
   description     String   @db.Text
-  image           String   @db.VarChar(500) // Tepat: Menyimpan URL tunggal Cloudflare R2 secara efisien
-  images          String   @db.Text          // Tepat: Menyimpan JSON array URL-URL gambar R2
-  category        String
-  partNumber      String
-  compatibility   String
-  stock           Int
-  weight          Int      // dalam Gram
-  length          Int      @default(0) // Panjang dalam CM
-  width           Int      @default(0) // Lebar dalam CM
-  height          Int      @default(0) // Tinggi dalam CM
-  condition       String   @default("New") // 'New' | 'Used' | 'NOS' (New Old Stock)
-  discountPercent Int      @default(0)      // 0-100. Kalau > 0, otomatis tampil di "Special Deals Parts"
+  image           String   @db.VarChar(500)
+  images          String   @db.Text
+  category        String   @db.VarChar(100)
+  subcategory     String?  @db.VarChar(100)
+  partNumber      String   @db.VarChar(100) @unique
+  compatibility   String   @db.VarChar(255)
+  stock           Int      @default(0)
+  weight          Int      @default(0)
+  length          Int      @default(0)
+  width           Int      @default(0)
+  height          Int      @default(0)
+  condition       ProductCondition @default(NEW)
+  discountPercent Int      @default(0)
+  isFeatured      Boolean  @default(false)
   createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([category])
+  @@index([category, stock])
+  @@index([partNumber])
+  @@index([discountPercent])
+  @@fulltext([name, description, partNumber, compatibility])
 }
 
 model User {
   id        String   @id @default(uuid())
   email     String   @unique
-  password  String   // Akan di-hash dengan bcrypt di backend
-  name      String
-  phone     String?
+  password  String
+  name      String   @db.VarChar(255)
+  phone     String?  @db.VarChar(20)
   address   String?  @db.Text
   createdAt DateTime @default(now())
-  orders    Order[]  // Relasi: Satu user bisa memiliki banyak order
+  updatedAt DateTime @updatedAt
+
+  orders    Order[]
 }
 
 model Order {
-  id                  String   @id
-  customerName        String
-  customerEmail       String
-  customerPhone       String
-  customerAddress     String   @db.Text
-  destinationCityId   String?  // Kota tujuan pengiriman (ID dari RajaOngkir)
-  destinationCityName String?  // Nama kota tujuan
-  destinationProvince String?  // Provinsi tujuan
-  selectedService     String?  // Layanan kurir (REG, OKE, YES, dll)
-  selectedServiceEtd  String?  // Estimasi pengiriman (hari)
-  items               String   @db.Text    // Dioptimalkan: Berubah dari LongText ke Text karena data belanjaan sudah disanitasi (ringan)
-  subtotal            Float
-  shippingFee         Float
-  total               Float
-  status              String   @default("Pending")
-  paymentMethod       String
-  paymentDetails      String   @db.Text 
-  shippingCourier     String
-  trackingNumber      String   @default("")
-  trackingHistory     String   @db.Text    // Dioptimalkan: Berubah dari LongText ke Text karena riwayat tracking berukuran kecil
-  createdAt           DateTime @default(now())
+  id                   String      @id @default(uuid())
+  customerName         String      @db.VarChar(255)
+  customerEmail        String      @db.VarChar(255)
+  customerPhone        String      @db.VarChar(20)
+  customerAddress      String      @db.Text
+  destinationCityId    String?     @db.VarChar(10)
+  destinationCityName  String?     @db.VarChar(255)
+  destinationProvince  String?     @db.VarChar(255)
+  selectedService      String?     @db.VarChar(50)
+  selectedServiceEtd   String?     @db.VarChar(50)
+  items                String      @db.Text
+  subtotal             Decimal     @db.Decimal(10, 2)
+  shippingFee          Decimal?    @db.Decimal(10, 2)
+  total                Decimal     @db.Decimal(10, 2)
+  status               OrderStatus @default(PENDING)
+  paymentMethod        String      @db.VarChar(50)
+  paymentDetails       String      @db.Text
+  shippingCourier      String      @db.VarChar(50)
+  trackingNumber       String      @db.VarChar(100) @default("")
+  trackingHistory      String      @db.Text
+  createdAt            DateTime    @default(now())
+  updatedAt            DateTime    @updatedAt
 
-  // RELASI OPSIONAL KE USER (userId & user dibuat nullable menggunakan '?')
-  userId          String?
-  user            User?    @relation(fields: [userId], references: [id])
+  userId               String?
+  user                 User?       @relation(fields: [userId], references: [id])
+
+  @@index([status])
+  @@index([createdAt(sort: Desc)])
+  @@index([customerEmail])
+  @@index([userId])
 }
