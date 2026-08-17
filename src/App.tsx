@@ -42,9 +42,6 @@ export default function App() {
   const [customerEmail, setCustomerEmail] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [customerAddress, setCustomerAddress] = useState('');
-  const [shippingCourier, setShippingCourier] = useState<'JNE' | 'POS Indonesia' | 'J&T'>('JNE');
-  const [paymentMethod, setPaymentMethod] = useState<'Virtual Account' | 'QRIS'>('Virtual Account');
-  const [bankCode, setBankCode] = useState('BCA');
 
   // RajaOngkir real-time shipping cost state
   const [destinationCity, setDestinationCity] = useState('');
@@ -123,7 +120,7 @@ export default function App() {
     if (destinationCity && cartWeightGrams > 0) {
       calculateShipping();
     }
-  }, [destinationCity, shippingCourier]);
+  }, [destinationCity, realShippingCost]);
 
   useEffect(() => {
     const urlParams = new URLSearchParams(window.location.search);
@@ -301,7 +298,7 @@ export default function App() {
         body: JSON.stringify({
           destination: destinationCity,
           weight: cartWeightGrams,
-          courier: courierMap[shippingCourier] || 'jne'
+          courier: 'jne'
         })
       });
       const data = await res.json();
@@ -333,10 +330,7 @@ export default function App() {
         customerPhone,
         customerAddress,
         items: cart,
-        shippingCourier,
         shippingFee: realShippingCost ?? calculatedShippingFee,
-        paymentMethod,
-        bankCode,
         destination_city_id: destinationCity || undefined,
         destination_city_name: destinationCityName || undefined,
         destination_province: destinationProvince || undefined
@@ -389,8 +383,7 @@ export default function App() {
           `Ongkir: Rp ${Math.round(realShippingCost ?? calculatedShippingFee).toLocaleString('id-ID')}`,
           `*Total: Rp ${Math.round(cartTotal).toLocaleString('id-ID')}*`,
           '',
-          `Metode Bayar: ${paymentMethod}${paymentMethod === 'Virtual Account' ? ` (${bankCode})` : ''}`,
-          `Kurir: ${shippingCourier}`,
+          
           '',
           'Saya sudah melakukan pembayaran via WhatsApp ini.',
         ].join('%0A');
@@ -752,7 +745,7 @@ export default function App() {
   // Pricing math helper
   const cartSubtotal = cart.reduce((sum: number, item: CartItem) => sum + item.product.price * item.quantity, 0);
   const cartWeightGrams = cart.reduce((sum: number, item: CartItem) => sum + item.product.weight * item.quantity, 0);
-  const baseCourierRate = shippingCourier === 'JNE' ? 9000 : shippingCourier === 'J&T' ? 10000 : 8000;
+  const baseCourierRate = 9000;
   const calculatedShippingFee = cart.length > 0 ? baseCourierRate * Math.ceil(cartWeightGrams / 1000) : 0;
   const cartTotal = cartSubtotal + (realShippingCost ?? calculatedShippingFee);
 
@@ -1052,9 +1045,8 @@ export default function App() {
               />
             )}
 
-            {/* Render Komponen Riwayat Pesanan Saya */}
-            {activeTab === 'history' && userToken && (
-              <OrderHistory userToken={userToken} />
+            {/* Render Komponen Riwayat Pesanan Saya */}\n            {activeTab === 'history' && (
+              <OrderHistory userEmail={currentUser?.email || customerEmail} />
             )}
 
             {/* Render Komponen Edit Profil & Alamat */}
@@ -1315,7 +1307,7 @@ export default function App() {
                         {/* Shipping Service Options from RajaOngkir */}
                         {destinationCity && shippingOptions.length > 0 && (
                           <div className="flex flex-col gap-1.5 mt-1">
-                            <label className="text-slate-500 font-bold text-[11px]">PILIH LAYANAN PENGIRIMAN {shippingCourier}:</label>
+                            <label className="text-slate-500 font-bold text-[11px]">PILIH LAYANAN PENGIRIMAN JNE:</label>
                             <div className="flex flex-col gap-1.5">
                               {shippingOptions.map((option, idx) => {
                                 const isSelected = realShippingCost === option.cost[0]?.value;
@@ -1358,45 +1350,11 @@ export default function App() {
                           </div>
                         )}
 
-                        <div className="grid grid-cols-2 gap-3">
-                          <div className="flex flex-col gap-1">
-                            <label className="text-slate-500 font-bold">Kurir Logistik 3PL</label>
-                            <select
-                              value={shippingCourier}
-                              onChange={(e) => setShippingCourier(e.target.value as any)}
-                              className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-slate-800 text-xs focus:outline-none focus:border-[#EB1C24] focus:ring-2 focus:ring-[#EB1C24]/10 transition-all duration-200"
-                            >
-                              <option value="JNE">JNE Express (Reguler)</option>
-                              <option value="J&T">J&T Express (Kilat)</option>
-                              <option value="POS Indonesia">POS Indonesia (Retro)</option>
-                            </select>
-                          </div>
-                          <div className="flex flex-col gap-1">
-                            <label className="text-slate-500 font-bold">Metode Pembayaran</label>
-                            <select
-                              value={paymentMethod}
-                              onChange={(e) => setPaymentMethod(e.target.value as any)}
-                              className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-slate-800 text-xs focus:outline-none focus:border-[#EB1C24] focus:ring-2 focus:ring-[#EB1C24]/10 transition-all duration-200"
-                            >
-                              <option value="Virtual Account">Virtual Account (Bank)</option>
-                              <option value="QRIS">QRIS (Gopay/OVO/Dana)</option>
-                            </select>
-                          </div>
-                        </div>
-
-                        {paymentMethod === 'Virtual Account' && (
-                          <div className="flex flex-col gap-1 bg-slate-50 p-2.5 rounded-lg border border-slate-200 transition-all duration-200 font-sans">
-                            <label className="text-slate-500 text-[10px] font-bold">PILIH REKENING BANK VIRTUAL:</label>
-                            <select
-                              value={bankCode}
-                              onChange={(e) => setBankCode(e.target.value)}
-                              className="bg-white border border-slate-200 rounded-md px-2 py-1 text-slate-800 text-[11px] mt-1 focus:outline-none focus:border-[#EB1C24]"
-                            >
-                              <option value="BCA">BCA Virtual Account</option>
-                              <option value="Mandiri">Mandiri Virtual Account</option>
-                              <option value="BNI">BNI Virtual Account</option>
-                              <option value="BRI">BRI Virtual Account</option>
-                            </select>
+                        {/* Loading shipping calculation */}
+                        {destinationCity && isLoadingShipping && (
+                          <div className="flex items-center gap-2 py-2 px-3 bg-slate-50 rounded-lg border border-slate-200">
+                            <div className="w-4 h-4 border-2 border-green-600 border-t-transparent rounded-full animate-spin" />
+                            <span className="text-[11px] text-slate-500 font-mono">Menghitung ongkos kirim...</span>
                           </div>
                         )}
 
@@ -1406,30 +1364,46 @@ export default function App() {
                             <span className="text-slate-800 font-bold">Rp {cartSubtotal.toLocaleString('id-ID')}</span>
                           </div>
                           <div className="flex justify-between text-slate-500">
-                            <span>Ongkos Kirim ({Math.ceil(cartWeightGrams/1000)} kg):</span>
+                            <span>Ongkos Kirim ({Math.ceil(cartWeightGrams / 1000)} kg):</span>
                             {isLoadingShipping ? (
                               <span className="text-slate-400 font-bold flex items-center gap-1">
-                                <span className="w-3 h-3 border-2 border-[#EB1C24] border-t-transparent rounded-full animate-spin" /> Menghitung...
+                                <span className="w-3 h-3 border-2 border-green-600 border-t-transparent rounded-full animate-spin" /> Menghitung...
                               </span>
                             ) : realShippingCost !== null ? (
-                              <span className="text-slate-800 font-bold">Rp {realShippingCost.toLocaleString('id-ID')} <span className="text-[9px] text-emerald-600 font-bold">(RajaOngkir)</span></span>
+                              <span className="text-slate-800 font-bold">
+                                Rp {realShippingCost.toLocaleString('id-ID')}
+                                <span className="text-[9px] text-emerald-600 font-bold"> (Real-time)</span>
+                              </span>
                             ) : (
-                              <span className="text-slate-800 font-bold">Rp {calculatedShippingFee.toLocaleString('id-ID')} <span className="text-[9px] text-slate-400">(estimasi)</span></span>
+                              <span className="text-slate-800 font-bold">
+                                Rp {calculatedShippingFee.toLocaleString('id-ID')}
+                                <span className="text-[9px] text-slate-400">(Estimasi flat-rate)</span>
+                              </span>
                             )}
                           </div>
                           <div className="h-px bg-slate-200 my-1" />
                           <div className="flex justify-between items-center text-sm text-slate-800">
                             <span className="font-bold">Total Pembayaran:</span>
-                            <span className="text-[#EB1C24] font-black">Rp {cartTotal.toLocaleString('id-ID')}</span>
+                            <span className="text-green-600 font-black">
+                              Rp {cartTotal.toLocaleString('id-ID')}
+                            </span>
                           </div>
                         </div>
 
-                        {/* TOMBOL CHECKOUT LENTUR & BERSINAR */}
+                        {/* Info Pembayaran via WhatsApp */}
+                        <div className="bg-green-50 border border-green-200 rounded-lg p-3 text-xs text-green-800 font-mono mt-2">
+                          <p className="font-bold mb-1">📱 Pembayaran via WhatsApp</p>
+                          <p>Setelah checkout, kamu akan diarahkan ke WhatsApp untuk konfirmasi ke admin.</p>
+                        </div>
+
+                        {/* TOMBOL CHECKOUT VIA WHATSAPP */}
                         <button
                           type="submit"
-                          disabled={isSubmitting}
-                          className={`w-full py-3.5 bg-gradient-to-r from-[#EB1C24] to-[#CC141B] hover:from-[#CC141B] hover:to-[#B31015] text-white font-bold font-sans rounded-xl transition-all duration-300 ease-out shadow-md shadow-red-600/10 hover:shadow-lg hover:shadow-red-600/20 hover:-translate-y-0.5 active:translate-y-0 active:scale-95 uppercase tracking-wider mt-2 cursor-pointer text-center flex items-center justify-center gap-2 ${
-                            isSubmitting ? 'opacity-70 cursor-not-allowed hover:translate-y-0 active:scale-100 shadow-none' : ''
+                          disabled={isSubmitting || isLoadingShipping}
+                          className={`w-full py-3.5 bg-green-600 hover:bg-green-700 text-white font-bold font-sans rounded-xl transition-all duration-300 ease-out shadow-md shadow-green-600/20 hover:shadow-lg hover:shadow-green-600/30 hover:-translate-y-0.5 active:translate-y-0 active:scale-95 uppercase tracking-wider mt-2 cursor-pointer text-center flex items-center justify-center gap-2 ${
+                            isSubmitting || isLoadingShipping
+                              ? 'opacity-70 cursor-not-allowed hover:translate-y-0 active:scale-100 shadow-none'
+                              : ''
                           }`}
                         >
                           {isSubmitting ? (
@@ -1438,7 +1412,7 @@ export default function App() {
                               Memproses Pesanan...
                             </>
                           ) : (
-                            'Checkout & Ambil Kode Bayar'
+                            'Checkout via WhatsApp'
                           )}
                         </button>
                       </form>
@@ -1726,7 +1700,7 @@ export default function App() {
                     Rp {activeInvoice.total.toLocaleString('id-ID')}
                   </div>
 
-                  {activeInvoice.paymentMethod === 'Virtual Account' ? (
+                  {false ? (
                     <div className="w-full bg-white border border-slate-200 rounded-lg p-4 flex flex-col gap-2 shadow-xs">
                       <p className="text-[10px] text-slate-400 uppercase font-bold">NOMOR VIRTUAL ACCOUNT {activeInvoice.paymentDetails.bankCode}:</p>
                       <div className="text-base font-bold text-slate-800 tracking-widest flex items-center justify-center gap-2 bg-slate-50 border border-slate-100 py-2 rounded">

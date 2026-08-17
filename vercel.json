@@ -5,14 +5,16 @@
   "framework": null,
   "builds": [
     {
-      "src": "dist/api.cjs",
+      "src": "api/index.ts",
       "use": "@vercel/node",
       "config": {
         "includeFiles": [
+          "prisma/**",
           "node_modules/prisma/**",
           "node_modules/@prisma/client/**",
           "node_modules/.prisma/**"
-        ]
+        ],
+        "maxLambdaSize": "50mb"
       }
     },
     {
@@ -26,7 +28,7 @@
     },
     {
       "src": "/api/(.*)",
-      "dest": "/dist/api.cjs"
+      "dest": "api/index.ts"
     },
     {
       "src": "/assets/(.*)",
@@ -37,7 +39,15 @@
       "dest": "/dist/logo.png"
     },
     {
-      "src": "/.*",
+      "src": "/robots\\.txt",
+      "dest": "/dist/robots.txt"
+    },
+    {
+      "src": "/sitemap\\.xml",
+      "dest": "/dist/sitemap.xml"
+    },
+    {
+      "src": "/(.*)",
       "dest": "/dist/index.html"
     }
   ]

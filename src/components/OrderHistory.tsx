@@ -3,27 +3,33 @@ import { Package, Clock, Truck, CheckCircle2, ChevronDown, ChevronUp, MapPin } f
 import { Order } from '../types';
 
 interface OrderHistoryProps {
-  userToken: string;
+  userEmail: string;
 }
 
-export default function OrderHistory({ userToken }: OrderHistoryProps) {
+export default function OrderHistory({ userEmail }: OrderHistoryProps) {
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch('/api/orders/my-orders', {
-      headers: { 'Authorization': `Bearer ${userToken}` }
-    })
-    .then(res => res.json())
-    .then(data => {
-      if (Array.isArray(data)) {
-        setOrders(data);
-      }
-    })
-    .catch(err => console.error(err))
-    .finally(() => setLoading(false));
-  }, [userToken]);
+    if (!userEmail) {
+      setLoading(false);
+      return;
+    }
+    fetch(`/api/orders/customer?email=${encodeURIComponent(userEmail)}`)
+      .then(res => {
+        if (!res.ok) throw new Error('Failed to load orders');
+        return res.json();
+      })
+      .then((data: Order[]) => {
+        setOrders(Array.isArray(data) ? data : []);
+      })
+      .catch(err => {
+        console.error('Order history fetch error:', err);
+        setOrders([]);
+      })
+      .finally(() => setLoading(false));
+  }, [userEmail]);
 
   const toggleExpandOrder = (id: string) => {
     setExpandedOrderId(prev => (prev === id ? null : id));

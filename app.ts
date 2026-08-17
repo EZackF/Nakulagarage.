@@ -605,6 +605,34 @@ app.get('/api/orders', authenticateAdmin, async (req, res) => {
   }
 });
 
+// BARU: GET /api/orders/customer - Riwayat pesanan by email (tanpa auth, untuk OrderHistory)
+app.get('/api/orders/customer', async (req, res) => {
+  try {
+    const email = req.query.email as string;
+    if (!email || !email.includes('@')) {
+      return res.status(400).json({ error: 'Email tidak valid' });
+    }
+    const dbOrders = await prisma.order.findMany({
+      where: { customerEmail: email.toLowerCase().trim() },
+      orderBy: { createdAt: 'desc' }
+    });
+    const formattedOrders: Order[] = dbOrders.map(o => ({
+      ...o,
+      status: o.status as OrderStatus,
+      paymentMethod: o.paymentMethod as 'Virtual Account' | 'QRIS',
+      shippingCourier: o.shippingCourier as 'JNE' | 'POS Indonesia' | 'J&T',
+      items: JSON.parse(o.items),
+      paymentDetails: JSON.parse(o.paymentDetails),
+      trackingHistory: JSON.parse(o.trackingHistory),
+      createdAt: o.createdAt.toISOString()
+    }));
+    res.json(formattedOrders);
+  } catch (e) {
+    console.error('Error fetching customer orders:', e);
+    res.status(500).json({ error: 'Gagal memuat riwayat pesanan' });
+  }
+});
+
 // BARU: AMBIL RIWAYAT PESANAN CUSTOMER AKTIF (PRESEDENSI RUTE DIATAS :ID)
 app.get('/api/orders/my-orders', async (req, res) => {
   const authHeader = req.headers['authorization'];
