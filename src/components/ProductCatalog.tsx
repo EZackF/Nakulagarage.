@@ -177,11 +177,11 @@ export default function ProductCatalog({
           <div className="mt-auto pt-2 border-t border-slate-100">
             {p.discountPercent > 0 ? (
               <div className="flex items-baseline gap-1.5 flex-wrap">
-                <span className="price-current text-sm">Rp {(p.price * (1 - p.discountPercent / 100)).toLocaleString('id-ID')}</span>
-                <span className="price-original">Rp {p.price.toLocaleString('id-ID')}</span>
+                <span className="price-current text-sm">Rp {((p.price ?? 0) * (1 - (p.discountPercent ?? 0) / 100)).toLocaleString('id-ID')}</span>
+                <span className="price-original">Rp {(p.price ?? 0).toLocaleString('id-ID')}</span>
               </div>
             ) : (
-              <span className="price-current text-sm">Rp {p.price.toLocaleString('id-ID')}</span>
+              <span className="price-current text-sm">Rp {(p.price ?? 0).toLocaleString('id-ID')}</span>
             )}
           </div>
           <button onClick={(e) => { e.stopPropagation(); if (p.stock > 0) onAddToCart(p, 1); }}
@@ -256,12 +256,12 @@ export default function ProductCatalog({
               <div className="border-y border-slate-100 py-4">
                 {dp.discountPercent > 0 ? (
                   <div className="flex items-center gap-3 flex-wrap">
-                    <span className="price-original text-sm">Rp {dp.price.toLocaleString('id-ID')}</span>
-                    <span className="price-current text-2xl">Rp {discountedPrice.toLocaleString('id-ID')}</span>
+                    <span className="price-original text-sm">Rp {(dp.price ?? 0).toLocaleString('id-ID')}</span>
+                    <span className="price-current text-2xl">Rp {(discountedPrice ?? 0).toLocaleString('id-ID')}</span>
                     <span className="bg-red-500 text-white text-[9px] font-bold px-2 py-0.5 rounded-full">DISKON {dp.discountPercent}%</span>
                   </div>
                 ) : (
-                  <span className="price-current text-2xl">Rp {dp.price.toLocaleString('id-ID')}</span>
+                  <span className="price-current text-2xl">Rp {(dp.price ?? 0).toLocaleString('id-ID')}</span>
                 )}
               </div>
 
@@ -332,7 +332,7 @@ export default function ProductCatalog({
                     </div>
                     <div className="p-2.5">
                       <h5 className="font-bold text-slate-800 text-xs line-clamp-1 group-hover:text-[#EB1C24] transition">{rp.name}</h5>
-                      <p className="price-current text-xs mt-1">Rp {rp.price.toLocaleString('id-ID')}</p>
+                      <p className="price-current text-xs mt-1">Rp {(rp.price ?? 0).toLocaleString('id-ID')}</p>
                     </div>
                   </div>
                 ))}
@@ -440,8 +440,8 @@ export default function ProductCatalog({
                 </div>
                 <div className="p-2.5">
                   <h4 className="font-bold text-slate-800 text-[11px] line-clamp-2 leading-snug h-7">{p.name}</h4>
-                  <p className="price-original text-[10px]">Rp {p.price.toLocaleString('id-ID')}</p>
-                  <p className="price-current text-xs">Rp {(p.price * (1 - p.discountPercent / 100)).toLocaleString('id-ID')}</p>
+                  <p className="price-original text-[10px]">Rp {(p.price ?? 0).toLocaleString('id-ID')}</p>
+                  <p className="price-current text-xs">Rp {((p.price ?? 0) * (1 - (p.discountPercent ?? 0) / 100)).toLocaleString('id-ID')}</p>
                 </div>
               </div>
             ))}

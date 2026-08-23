@@ -102,7 +102,7 @@ export default function OrderHistory({ userEmail }: OrderHistoryProps) {
                 <div className="flex items-center justify-between sm:justify-end gap-6 w-full sm:w-auto">
                   <div className="text-left sm:text-right font-mono">
                     <span className="text-[9px] text-slate-400 block font-bold uppercase">Total Tagihan:</span>
-                    <span className="text-sm font-black text-[#EB1C24]">Rp {order.total.toLocaleString('id-ID')}</span>
+                    <span className="text-sm font-black text-[#EB1C24]">Rp {(order.total ?? 0).toLocaleString('id-ID')}</span>
                   </div>
                   <div className="text-slate-400">
                     {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
@@ -125,7 +125,7 @@ export default function OrderHistory({ userEmail }: OrderHistoryProps) {
                             <p className="text-[10px] text-slate-400 font-mono">Part No: {item.product.partNumber} • Qty: {item.quantity} unit</p>
                           </div>
                           <span className="font-mono font-bold text-slate-700">
-                            Rp {(item.product.price * item.quantity).toLocaleString('id-ID')}
+                            Rp {((item.product?.price ?? 0) * item.quantity).toLocaleString('id-ID')}
                           </span>
                         </div>
                       ))}

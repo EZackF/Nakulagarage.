@@ -68,9 +68,9 @@ model Order {
   shippingFee          Float?
   total                Float
   status               String   @default("Pending")
-  paymentMethod        String   @db.VarChar(50)
-  paymentDetails       String   @db.Text
-  shippingCourier      String   @db.VarChar(50)
+  paymentMethod        String?  @db.VarChar(50)
+  paymentDetails       String?  @db.Text
+  shippingCourier      String?  @db.VarChar(50)
   trackingNumber       String   @db.VarChar(100) @default("")
   trackingHistory      String   @db.Text
   createdAt            DateTime @default(now())

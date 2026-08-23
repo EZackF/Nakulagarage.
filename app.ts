@@ -45,9 +45,12 @@ app.use(cors({
       'http://127.0.0.1:3000',
       'https://nakulagarage-wixr-one.vercel.app',
       'https://nakulagarage-wixr.vercel.app',
-      // Tambahkan domain production di sini:
-      // 'https://nakulagarage.com',
-      // 'https://www.nakulagarage.com',
+      'https://nakulagarage-ezackfs-projects.vercel.app',
+      'https://nakulagarage-biyopih30-ezackfs-projects.vercel.app',
+      'https://nakulagarage-ldqg5b7g0-ezackfs-projects.vercel.app', // ← Tambahkan ini
+      'https://nakulagarage-fxpen29vk-ezackfs-projects.vercel.app',
+      'https://nakulagarage.com',
+      'https://www.nakulagarage.com',
     ];
     // Allow requests with no origin (like mobile apps, curl, etc.)
     if (!origin || allowedOrigins.includes(origin)) {
@@ -746,8 +749,8 @@ app.post('/api/orders', strictLimiter, async (req, res) => {
     }
 
     let subtotal = 0;
-    
     for (const item of items) {
+      if (!item?.product?.id) continue;
       const dbProduct = await prisma.product.findUnique({ where: { id: item.product.id } });
       if (dbProduct) {
         subtotal += dbProduct.price * item.quantity;
@@ -755,6 +758,9 @@ app.post('/api/orders', strictLimiter, async (req, res) => {
           where: { id: item.product.id },
           data: { stock: Math.max(0, dbProduct.stock - item.quantity) }
         });
+      } else {
+        console.error(`Product not found: ${item.product?.name || item.product?.id}`);
+        continue;
       }
     }
 
@@ -831,12 +837,12 @@ app.post('/api/orders', strictLimiter, async (req, res) => {
         shippingFee,
         total: subtotal + shippingFee,
         status: 'Belum Dibayar',
-        paymentMethod,
+        paymentMethod: 'WhatsApp',
         paymentDetails: JSON.stringify(paymentDetails),
-        shippingCourier,
+        shippingCourier: 'JNE',
         trackingNumber: '',
         trackingHistory: JSON.stringify(initialTracking),
-        userId: userId // Menghubungkan secara otomatis ke User di DB (Bisa NULL jika guest)
+        userId: userId
       }
     });
 

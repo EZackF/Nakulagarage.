@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { LayoutDashboard, ShoppingBag, PlusCircle, Trash2, Edit, DollarSign, Package, CheckSquare, Layers, RefreshCcw, AlertTriangle, Truck, Save, X, Camera, Eye, MapPin, Phone, Mail, FileText, Bell, ShieldCheck, Navigation } from 'lucide-react';
+import { LayoutDashboard, ShoppingBag, PlusCircle, Trash2, Edit, DollarSign, Package, CheckSquare, Layers, RefreshCcw, AlertTriangle, Truck, Save, X, Camera, Eye, MapPin, Phone, Mail, FileText, Bell, ShieldCheck, Navigation, Search } from 'lucide-react';
 import { Product, Order, SalesMetrics, OrderStatus } from '../types';
 import { SPAREPART_CATEGORIES } from './CategoryPanel';
 
@@ -56,6 +56,10 @@ export default function AdminDashboard({
   
   const [successMsg, setSuccessMsg] = useState('');
 
+  // Search & Filter states for product inventory
+  const [productSearch, setProductSearch] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('');
+
   // Order detail update overlay states
   const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
   const [orderStatusVal, setOrderStatusVal] = useState<OrderStatus>('Pending');
@@ -102,6 +106,15 @@ export default function AdminDashboard({
     }
   }, [orders, lastOrderId]);
   // =========================================================================
+
+  // Logic filtering produk
+  const filteredProducts = products.filter(p => {
+    const matchesSearch = p.name.toLowerCase().includes(productSearch.toLowerCase()) || 
+                          p.partNumber.toLowerCase().includes(productSearch.toLowerCase()) ||
+                          p.category.toLowerCase().includes(productSearch.toLowerCase());
+    const matchesCategory = categoryFilter === '' || p.category === categoryFilter;
+    return matchesSearch && matchesCategory;
+  });
 
   // Melampirkan token otorisasi ke backend untuk mengambil data metrik secara aman
   const fetchMetrics = async () => {
@@ -334,7 +347,7 @@ export default function AdminDashboard({
               </button>
             </div>
             <p className="font-sans font-bold text-sm text-slate-100">{newOrderAlert.customerName}</p>
-            <p className="text-slate-400 mt-1">ID: {newOrderAlert.id} • Rp {newOrderAlert.total.toLocaleString('id-ID')}</p>
+            <p className="text-slate-400 mt-1">ID: {newOrderAlert.id} • Rp {(newOrderAlert.total ?? 0).toLocaleString('id-ID')}</p>
             <button 
               onClick={() => {
                 setViewingOrder(newOrderAlert);
@@ -399,7 +412,7 @@ export default function AdminDashboard({
             <div className="bg-white border border-slate-200 rounded-xl p-5 flex items-center justify-between shadow-sm">
               <div>
                 <p className="text-xs font-mono text-slate-500 uppercase">Total Pendapatan</p>
-                <h3 className="text-xl font-bold text-slate-900 mt-1 font-sans">Rp {metrics.totalRevenue.toLocaleString('id-ID')}</h3>
+                <h3 className="text-xl font-bold text-slate-900 mt-1 font-sans">Rp {(metrics?.totalRevenue ?? 0).toLocaleString('id-ID')}</h3>
               </div>
               <div className="w-10 h-10 rounded-full bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600">
                 <DollarSign className="w-5 h-5" />
@@ -455,7 +468,7 @@ export default function AdminDashboard({
                       <div key={idx} className="flex flex-col gap-1">
                         <div className="flex justify-between items-center text-xs">
                           <span className="text-slate-800 font-medium truncate max-w-[240px]">{item.name}</span>
-                          <span className="text-[#EB1C24] font-mono font-bold">Rp {item.revenue.toLocaleString('id-ID')}</span>
+                          <span className="text-[#EB1C24] font-mono font-bold">Rp {(item?.revenue ?? 0).toLocaleString('id-ID')}</span>
                         </div>
                         <div className="flex items-center gap-3">
                           <div className="flex-1 h-2 bg-slate-100 rounded-full overflow-hidden">
@@ -549,7 +562,7 @@ export default function AdminDashboard({
                         )}
                       </td>
                       <td className="py-3 px-4 text-[#EB1C24] font-bold">
-                        Rp {o.total.toLocaleString('id-ID')}
+                        Rp {(o.total ?? 0).toLocaleString('id-ID')}
                       </td>
                       <td className="py-3 px-4 font-sans">
                         <span className="text-slate-800 font-bold">{o.shippingCourier}</span>
@@ -637,19 +650,43 @@ export default function AdminDashboard({
             </button>
           </div>
 
+          {/* Search & Filter Bar */}
+          <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-col sm:flex-row gap-4">
+            <div className="flex-1 relative">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+              <input
+                type="text"
+                placeholder="Cari nama, part number, kategori..."
+                value={productSearch}
+                onChange={(e) => setProductSearch(e.target.value)}
+                className="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm font-mono text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#EB1C24] focus:ring-2 focus:ring-[#EB1C24]/10 transition-all"
+              />
+            </div>
+            <select
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              className="sm:w-48 px-4 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm font-mono text-slate-800 focus:outline-none focus:border-[#EB1C24] focus:ring-2 focus:ring-[#EB1C24]/10 transition-all"
+            >
+              <option value="">Semua Kategori</option>
+              {Array.from(new Set(products.map(p => p.category))).map(cat => (
+                <option key={cat} value={cat}>{cat}</option>
+              ))}
+            </select>
+          </div>
+
           {/* Full-width Product list table */}
           <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
             <div className="flex justify-between items-center mb-4 pb-3 border-b border-slate-100">
-              <h4 className="text-xs font-mono font-bold text-slate-500 uppercase">DAFTAR AKTIF INVENTORI ({products.length} ITEM)</h4>
+              <h4 className="text-xs font-mono font-bold text-slate-500 uppercase">DAFTAR AKTIF INVENTORI ({filteredProducts.length} ITEM)</h4>
               <span className="text-[11px] text-slate-400 font-mono italic">Pencet ikon ubah/hapus di kanan untuk mengelola item</span>
             </div>
             
             <div className="overflow-y-auto max-h-[600px] pr-2">
               <div className="flex flex-col gap-3">
-                {products.length === 0 ? (
-                  <p className="text-xs text-slate-400 italic py-12 text-center font-mono">Belum ada suku cadang terdaftar di katalog.</p>
+                {filteredProducts.length === 0 ? (
+                  <p className="text-xs text-slate-400 italic py-12 text-center font-mono">Tidak ada suku cadang yang cocok dengan filter.</p>
                 ) : (
-                  products.map((p) => (
+                  filteredProducts.map((p) => (
                     <div key={p.id} className="bg-slate-50 border border-slate-200 hover:border-slate-300 rounded-xl p-4 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 transition">
                       <div className="flex items-center gap-4">
                         <div className="relative shrink-0">
@@ -683,7 +720,7 @@ export default function AdminDashboard({
 
                       <div className="flex items-center justify-between sm:justify-end gap-6 w-full sm:w-auto font-mono text-xs">
                         <div className="text-left sm:text-right">
-                          <p className="text-[#EB1C24] font-bold text-sm">Rp {p.price.toLocaleString('id-ID')}</p>
+                          <p className="text-[#EB1C24] font-bold text-sm">Rp {(p?.price ?? 0).toLocaleString('id-ID')}</p>
                           <p className={`text-[10px] mt-1 ${p.stock <= 5 ? 'text-[#EB1C24] font-bold' : 'text-slate-500'}`}>
                             Stok: <span className="font-bold">{p.stock}</span> pcs • Berat: {p.weight}g
                           </p>
@@ -1206,7 +1243,7 @@ export default function AdminDashboard({
                       </div>
                       <div className="text-right font-mono">
                         <p className="font-bold text-slate-800">{item.quantity} Unit</p>
-                        <p className="text-[10px] text-slate-400">Rp {(item.product.price * item.quantity).toLocaleString('id-ID')}</p>
+                        <p className="text-[10px] text-slate-400">Rp {((item.product?.price ?? 0) * item.quantity).toLocaleString('id-ID')}</p>
                       </div>
                     </div>
                   ))}
@@ -1239,16 +1276,16 @@ export default function AdminDashboard({
                   <p className="font-sans font-bold text-slate-900 uppercase tracking-wider border-b border-slate-200 pb-1.5 text-left sm:text-right">Biaya Invoice</p>
                   <div className="flex justify-between sm:justify-end sm:gap-4">
                     <span className="text-slate-400">Subtotal:</span>
-                    <span className="text-slate-800 font-bold">Rp {viewingOrder.subtotal.toLocaleString('id-ID')}</span>
+                    <span className="text-slate-800 font-bold">Rp {(viewingOrder?.subtotal ?? 0).toLocaleString('id-ID')}</span>
                   </div>
                   <div className="flex justify-between sm:justify-end sm:gap-4">
                     <span className="text-slate-400">Ongkir:</span>
-                    <span className="text-slate-800">Rp {viewingOrder.shippingFee.toLocaleString('id-ID')}</span>
+                    <span className="text-slate-800">Rp {(viewingOrder?.shippingFee ?? 0).toLocaleString('id-ID')}</span>
                   </div>
                   <div className="h-px bg-slate-200 my-1" />
                   <div className="flex justify-between sm:justify-end sm:gap-4 items-center">
                     <span className="font-sans font-bold text-slate-900">TOTAL NET:</span>
-                    <span className="text-[#EB1C24] font-black text-sm">Rp {viewingOrder.total.toLocaleString('id-ID')}</span>
+                    <span className="text-[#EB1C24] font-black text-sm">Rp {(viewingOrder?.total ?? 0).toLocaleString('id-ID')}</span>
                   </div>
                 </div>
               </div>

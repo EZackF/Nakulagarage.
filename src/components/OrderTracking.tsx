@@ -147,7 +147,7 @@ export default function OrderTracking({ orders, onSearchOrderById, onTriggerSimu
                   </div>
                   <div className="text-right">
                     <p className="text-xs font-mono font-bold text-[#EB1C24]">
-                      Rp {o.total.toLocaleString('id-ID')}
+                      Rp {(o.total ?? 0).toLocaleString('id-ID')}
                     </p>
                     <span
                       className={`inline-block px-2 py-0.5 rounded text-[10px] font-mono mt-1 ${
@@ -191,7 +191,7 @@ export default function OrderTracking({ orders, onSearchOrderById, onTriggerSimu
             </div>
             <div className="flex justify-between">
               <span className="text-slate-500">Biaya Pengiriman:</span>
-              <span className="text-slate-800">Rp {selectedOrder.shippingFee.toLocaleString('id-ID')}</span>
+              <span className="text-slate-800">Rp {(selectedOrder.shippingFee ?? 0).toLocaleString('id-ID')}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-slate-500">Waktu Pembayaran:</span>
@@ -336,7 +336,7 @@ export default function OrderTracking({ orders, onSearchOrderById, onTriggerSimu
                             {milestone.status}
                           </p>
                           <p className="text-[10px] text-slate-400 font-mono">
-                            {new Date(milestone.timestamp).toLocaleString('id-ID')}
+                            {new Date(milestone.timestamp ?? 0).toLocaleString('id-ID')}
                           </p>
                         </div>
                         <p className="text-sm text-slate-700 leading-relaxed mb-1">{milestone.description}</p>

@@ -329,7 +329,11 @@ export default function App() {
         customerEmail,
         customerPhone,
         customerAddress,
-        items: cart,
+        items: cart.map(item => ({
+          product: { id: item.product.id },
+          quantity: item.quantity,
+          price: item.product?.price ?? 0
+        })),
         shippingFee: realShippingCost ?? calculatedShippingFee,
         destination_city_id: destinationCity || undefined,
         destination_city_name: destinationCityName || undefined,
@@ -360,7 +364,7 @@ export default function App() {
 
         // Redirect ke WhatsApp dengan data form + order setelah berhasil disimpan ke DB
         const cartItemsText = cart.map((item: CartItem) =>
-          `${item.quantity}x ${item.product.name} (Rp ${Math.round(item.product.price).toLocaleString('id-ID')})`
+          `${item.quantity}x ${item.product.name} (Rp ${Math.round(item.product?.price ?? 0).toLocaleString('id-ID')})`
         ).join('%0A');
 
         const waMessage = [
@@ -379,9 +383,9 @@ export default function App() {
           '*🛒 Barang yang Dipesan:*',
           cartItemsText,
           '',
-          `Subtotal: Rp ${Math.round(cartSubtotal).toLocaleString('id-ID')}`,
-          `Ongkir: Rp ${Math.round(realShippingCost ?? calculatedShippingFee).toLocaleString('id-ID')}`,
-          `*Total: Rp ${Math.round(cartTotal).toLocaleString('id-ID')}*`,
+          `Subtotal: Rp ${Math.round(cartSubtotal ?? 0).toLocaleString('id-ID')}`,
+          `Ongkir: Rp ${Math.round(realShippingCost ?? calculatedShippingFee ?? 0).toLocaleString('id-ID')}`,
+          `*Total: Rp ${Math.round(cartTotal ?? 0).toLocaleString('id-ID')}*`,
           '',
           
           '',
@@ -743,8 +747,10 @@ export default function App() {
   };
 
   // Pricing math helper
-  const cartSubtotal = cart.reduce((sum: number, item: CartItem) => sum + item.product.price * item.quantity, 0);
-  const cartWeightGrams = cart.reduce((sum: number, item: CartItem) => sum + item.product.weight * item.quantity, 0);
+  const isMember = !!userToken;
+  const memberDiscountRate = isMember ? 0.05 : 0;
+  const cartSubtotal = cart.reduce((sum: number, item: CartItem) => sum + ((item.product?.price ?? 0) * (1 - memberDiscountRate)) * item.quantity, 0);
+  const cartWeightGrams = cart.reduce((sum: number, item: CartItem) => sum + (item.product?.weight ?? 0) * item.quantity, 0);
   const baseCourierRate = 9000;
   const calculatedShippingFee = cart.length > 0 ? baseCourierRate * Math.ceil(cartWeightGrams / 1000) : 0;
   const cartTotal = cartSubtotal + (realShippingCost ?? calculatedShippingFee);
@@ -1107,7 +1113,7 @@ export default function App() {
                       </div>
                     ) : (
                       <div className="flex flex-col gap-4">
-                        {cart.map((item: CartItem) => (
+                        {cart.filter(item => item?.product).map((item: CartItem) => (
                           <div
                             key={item.product.id}
                             className="bg-slate-50 border border-slate-200 rounded-xl p-4 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 hover:border-slate-300 transition-all duration-200"
@@ -1125,10 +1131,10 @@ export default function App() {
                               />
                               <div>
                                 <span className="px-1.5 py-0.5 bg-red-50 text-[9px] font-mono font-bold text-[#EB1C24] border border-red-100 rounded">
-                                  Part: {item.product.partNumber}
+                                  Part: {item.product?.partNumber || '-'}
                                 </span>
-                                <h4 className="font-bold text-slate-900 text-sm mt-1 font-sans line-clamp-1">{item.product.name}</h4>
-                                <p className="text-[11px] font-mono text-slate-500 mt-0.5">Berat: {item.product.weight} gram • Sisa Stok: {item.product.stock}</p>
+                                <h4 className="font-bold text-slate-900 text-sm mt-1 font-sans line-clamp-1">{item.product?.name || 'Produk tidak tersedia'}</h4>
+                                <p className="text-[11px] font-mono text-slate-500 mt-0.5">Berat: {(item.product?.weight ?? 0)} gram • Sisa Stok: {(item.product?.stock ?? 0)}</p>
                               </div>
                             </div>
 
@@ -1150,8 +1156,8 @@ export default function App() {
                               </div>
 
                               <div className="text-left sm:text-right min-w-[120px]">
-                                <p className="text-[#EB1C24] font-bold">Rp {(item.product.price * item.quantity).toLocaleString('id-ID')}</p>
-                                <p className="text-[10px] text-slate-400 mt-0.5">Rp {item.product.price.toLocaleString('id-ID')} / unit</p>
+                                <p className="text-[#EB1C24] font-bold">Rp {((item.product?.price ?? 0) * item.quantity).toLocaleString('id-ID')}</p>
+                                <p className="text-[10px] text-slate-400 mt-0.5">Rp {(item.product?.price ?? 0).toLocaleString('id-ID')} / unit</p>
                               </div>
 
                               <button
@@ -1361,7 +1367,7 @@ export default function App() {
                         <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 flex flex-col gap-2 font-mono text-xs mt-2">
                           <div className="flex justify-between text-slate-500">
                             <span>Subtotal Suku Cadang:</span>
-                            <span className="text-slate-800 font-bold">Rp {cartSubtotal.toLocaleString('id-ID')}</span>
+                            <span className="text-slate-800 font-bold">Rp {(cartSubtotal ?? 0).toLocaleString('id-ID')}</span>
                           </div>
                           <div className="flex justify-between text-slate-500">
                             <span>Ongkos Kirim ({Math.ceil(cartWeightGrams / 1000)} kg):</span>
@@ -1371,12 +1377,12 @@ export default function App() {
                               </span>
                             ) : realShippingCost !== null ? (
                               <span className="text-slate-800 font-bold">
-                                Rp {realShippingCost.toLocaleString('id-ID')}
+                                Rp {(realShippingCost ?? 0).toLocaleString('id-ID')}
                                 <span className="text-[9px] text-emerald-600 font-bold"> (Real-time)</span>
                               </span>
                             ) : (
                               <span className="text-slate-800 font-bold">
-                                Rp {calculatedShippingFee.toLocaleString('id-ID')}
+                                Rp {(calculatedShippingFee ?? 0).toLocaleString('id-ID')}
                                 <span className="text-[9px] text-slate-400">(Estimasi flat-rate)</span>
                               </span>
                             )}
@@ -1385,7 +1391,7 @@ export default function App() {
                           <div className="flex justify-between items-center text-sm text-slate-800">
                             <span className="font-bold">Total Pembayaran:</span>
                             <span className="text-green-600 font-black">
-                              Rp {cartTotal.toLocaleString('id-ID')}
+                              Rp {(cartTotal ?? 0).toLocaleString('id-ID')}
                             </span>
                           </div>
                         </div>
@@ -1400,9 +1406,9 @@ export default function App() {
                         <button
                           type="submit"
                           disabled={isSubmitting || isLoadingShipping}
-                          className={`w-full py-3.5 bg-green-600 hover:bg-green-700 text-white font-bold font-sans rounded-xl transition-all duration-300 ease-out shadow-md shadow-green-600/20 hover:shadow-lg hover:shadow-green-600/30 hover:-translate-y-0.5 active:translate-y-0 active:scale-95 uppercase tracking-wider mt-2 cursor-pointer text-center flex items-center justify-center gap-2 ${
+                          className={`w-full py-3.5 bg-green-600 hover:bg-green-700 text-white font-bold font-sans rounded-xl transition-all duration-300 ease-out shadow-md shadow-green-600/30 hover:shadow-xl hover:shadow-green-600/40 hover:scale-[1.02] active:scale-95 uppercase tracking-wider mt-2 cursor-pointer text-center flex items-center justify-center gap-2 ${
                             isSubmitting || isLoadingShipping
-                              ? 'opacity-70 cursor-not-allowed hover:translate-y-0 active:scale-100 shadow-none'
+                              ? 'opacity-70 cursor-not-allowed hover:scale-100 shadow-none'
                               : ''
                           }`}
                         >
@@ -1412,7 +1418,10 @@ export default function App() {
                               Memproses Pesanan...
                             </>
                           ) : (
-                            'Checkout via WhatsApp'
+                            <>
+                              <svg className="w-4 h-4 animate-bounce [animation-duration:1.5s]" fill="currentColor" viewBox="0 0 24 24"><path d="M12.04 2C6.34 2 1.46 6.59 1.46 11.81c0 2.09.77 4.01 2.09 5.55l-1.53 4.67a1 1 0 0 0 .68 1.28 1 1 0 0 0 1.28-.68l1.4-4.33c1.45.57 3.05.89 4.67.89 5.69 0 10.34-4.58 10.34-10.25S17.73 2 12.04 2z"/></svg>
+                              Checkout via WhatsApp
+                            </>
                           )}
                         </button>
                       </form>
@@ -1697,7 +1706,7 @@ export default function App() {
                   </p>
                   
                   <div className="text-2xl font-black text-[#EB1C24]">
-                    Rp {activeInvoice.total.toLocaleString('id-ID')}
+                    Rp {(activeInvoice?.total ?? 0).toLocaleString('id-ID')}
                   </div>
 
                   {false ? (
