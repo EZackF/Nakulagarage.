@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { ShoppingCart, Wrench, Truck, LayoutDashboard, MessageSquare, Heart, Trash2, Plus, Minus, CreditCard, QrCode, MapPin, Sparkles, Clock, ChevronRight, CheckCircle, Package, ArrowLeft, Phone, Mail, Lock, Unlock, ShieldAlert, Search, User as UserIcon, LogOut, ChevronDown, Menu, Grid3x3 } from 'lucide-react';
+import { ShoppingCart, Wrench, Truck, LayoutDashboard, MessageSquare, Heart, Trash2, Plus, Minus, CreditCard, QrCode, MapPin, Sparkles, Clock, ChevronRight, CheckCircle, Package, ArrowLeft, Phone, Mail, Lock, Unlock, ShieldAlert, Search, User as UserIcon, LogOut, ChevronDown, Menu, Grid3x3, Home, ClipboardList } from 'lucide-react';
 import { Product, CartItem, Order, OrderStatus } from './types';
 import ProductCatalog from './components/ProductCatalog';
 import AdminDashboard from './components/AdminDashboard';
 import OrderHistory from './components/OrderHistory'; // Mengimpor Komponen Riwayat Pesanan
 import UserProfile from './components/UserProfile'; // Mengimpor Komponen Edit Profil & Alamat
 import CategoryPanel from './components/CategoryPanel';
+import BrandMenu from './components/BrandMenu';
 
 export default function App() {
   // DIPERBARUI: Menambahkan tab 'wishlist' ke daftar tipe tab yang valid
@@ -96,6 +97,11 @@ export default function App() {
     'Honda': ['Civic', 'Accord', 'Prelude', 'CR-X', 'Integra', 'NSX', 'Super Cub'],
     'Yamaha': ['RX-King', 'F1ZR', 'TZR', 'SR400', 'Alfa']
   } as Record<string, string[]>;
+
+  const resetCatalogFilters = () => {
+    setSelectedCategoryGlobal('Semua');
+    setSearchTermGlobal('');
+  };
 
   // Debounce timer ref for city search
   const citySearchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -785,28 +791,12 @@ export default function App() {
   const calculatedShippingFee = cart.length > 0 ? baseCourierRate * Math.ceil(cartWeightGrams / 1000) : 0;
   const cartTotal = cartSubtotal + (realShippingCost ?? calculatedShippingFee);
 
-  // Brand dropdown state for header
-  const [openHeaderBrand, setOpenHeaderBrand] = useState<string | null>(null);
-  const brandDropdownRef = useRef<HTMLDivElement>(null);
-
-  // Close header brand dropdown when clicking outside
-  useEffect(() => {
-    function handleClickOutside(e: MouseEvent) {
-      if (brandDropdownRef.current && !brandDropdownRef.current.contains(e.target as Node)) {
-        setOpenHeaderBrand(null);
-      }
-    }
-    if (openHeaderBrand) {
-      document.addEventListener('mousedown', handleClickOutside);
-      return () => document.removeEventListener('mousedown', handleClickOutside);
-    }
-  }, [openHeaderBrand]);
 
   // Kategori sidebar state (removed - CategorySidebar component removed)
   // BrandModels and header brand dropdown state (removed along with Kategori button)
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] text-slate-800 flex flex-col font-sans selection:bg-[#EB1C24] selection:text-white">
+    <div className="min-h-[100dvh] bg-[#F8FAFC] text-slate-800 flex flex-col font-sans selection:bg-[#EB1C24] selection:text-white pb-mobile-nav md:pb-0">
       
       {/* Top Banner indicating Admin Mode is Active */}
       {role === 'admin' && (
@@ -826,28 +816,28 @@ export default function App() {
       )}
 
       {/* HEADER PREMIUM JDM RACING GRADIENT */}
-      <header className="bg-gradient-to-r from-[#80080C] via-[#C01620] via-50% to-[#EB1C24] text-white sticky top-0 z-50 shadow-lg border-b border-red-900/40">
-        <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 xl:px-12 py-3.5 flex items-center justify-between gap-4">
+      <header className="bg-gradient-to-r from-[#80080C] via-[#C01620] via-50% to-[#EB1C24] text-white sticky top-0 z-50 shadow-lg border-b border-red-900/40 pt-safe">
+        <div className="w-full max-w-[1600px] mx-auto px-3 sm:px-6 lg:px-8 xl:px-12 py-2.5 sm:py-3.5 flex items-center justify-between gap-2 sm:gap-4">
           
-          {/* Logo Brand "NG" Merah Bulat Tebal Sesuai Foto (Tanpa Tanda Kurung) */}
-          <div className="flex items-center gap-3 cursor-pointer group animate-in slide-in-from-left duration-300" onClick={() => { setActiveTab('catalog'); setSelectedCategoryGlobal('Semua'); setSearchTermGlobal(''); }}>
-            <div className="bg-[#EB1C24] text-white font-sans font-black text-xl w-12 h-12 rounded-[18px] flex items-center justify-center shadow-sm border border-white/10 transition-all duration-300 hover:scale-105 active:scale-95 select-none shrink-0">
+          {/* Logo Brand "NG" */}
+          <div className="flex items-center gap-2 sm:gap-3 cursor-pointer group animate-in slide-in-from-left duration-300 min-w-0" onClick={() => { setActiveTab('catalog'); resetCatalogFilters(); }}>
+            <div className="bg-[#EB1C24] text-white font-sans font-black text-base sm:text-xl w-10 h-10 sm:w-12 sm:h-12 rounded-[14px] sm:rounded-[18px] flex items-center justify-center shadow-sm border border-white/10 transition-all duration-300 hover:scale-105 active:scale-95 select-none shrink-0">
               NG
             </div>
-            <div>
-              <h1 className="font-sans font-extrabold text-white text-lg uppercase tracking-tight leading-none">
+            <div className="min-w-0">
+              <h1 className="font-sans font-extrabold text-white text-sm min-[380px]:text-base sm:text-lg uppercase tracking-tight leading-none truncate">
                 NakulaGarage
               </h1>
-              <p className="text-[10px] text-red-100/80 font-mono tracking-wider mt-1">RETRO TOYOTA SPAREPARTS & RESTORATION</p>
+              <p className="hidden sm:block text-[10px] text-red-100/80 font-mono tracking-wider mt-1">RETRO TOYOTA SPAREPARTS & RESTORATION</p>
             </div>
           </div>
 
-          {/* Kolom Pencarian Global di Header (LEBAR MAKSIMAL DINAMIS) */}
+          {/* Kolom Pencarian Global di Header (desktop; di HP pakai kolom cari di katalog) */}
           {activeTab === 'catalog' && (
             <div className="relative flex-1 max-w-md mx-6 hidden md:block animate-in fade-in duration-300">
               <Search className="absolute left-3.5 top-3 w-4 h-4 text-slate-400" />
               <input
-                type="text"
+                type="search"
                 value={searchTermGlobal}
                 onChange={(e) => setSearchTermGlobal(e.target.value)}
                 placeholder="Cari sparepart atau Kode OEM (e.g. 4A-GE, 12040)..."
@@ -857,26 +847,26 @@ export default function App() {
           )}
 
           {/* Controls Keranjang Belanja, Profil Customer, & Status */}
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
             {role === 'admin' && (
               <span className="md:hidden text-[9px] bg-slate-900 text-white font-mono font-bold px-2 py-1 rounded-md border border-white/20">ADMIN</span>
             )}
             
-            {/* TOMBOL KEMBALI KE KATALOG CONDITIONAL (LENTUR & HALUS) */}
+            {/* Tombol kembali ke katalog (desktop; di HP ada di navigasi bawah) */}
             {activeTab !== 'catalog' && (
               <button
-                onClick={() => { setActiveTab('catalog'); setSelectedCategoryGlobal('Semua'); setSearchTermGlobal(''); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
-                className="px-3 py-1.5 rounded-lg text-xs font-mono font-bold uppercase transition-all duration-300 hover:-translate-y-0.5 active:scale-95 cursor-pointer bg-white/10 hover:bg-white/20 border border-white/25 text-white animate-in fade-in duration-200"
+                onClick={() => { setActiveTab('catalog'); resetCatalogFilters(); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+                className="hidden md:inline-flex px-3 py-1.5 rounded-lg text-xs font-mono font-bold uppercase transition-all duration-300 hover:-translate-y-0.5 active:scale-95 cursor-pointer bg-white/10 hover:bg-white/20 border border-white/25 text-white animate-in fade-in duration-200"
               >
                 ← Katalog Parts
               </button>
             )}
 
-            {/* TOMBOL KE BACKOFFICE ADMIN DARI KATALOG */}
+            {/* Tombol ke Backoffice admin (desktop; di HP ada di navigasi bawah) */}
             {role === 'admin' && activeTab === 'catalog' && (
               <button
                 onClick={() => setActiveTab('admin')}
-                className="px-3 py-1.5 rounded-lg text-xs font-mono font-bold uppercase transition-all duration-300 hover:-translate-y-0.5 active:scale-95 cursor-pointer bg-[#EB1C24] hover:bg-[#CC141B] text-white shadow-sm animate-in fade-in duration-200"
+                className="hidden md:inline-flex px-3 py-1.5 rounded-lg text-xs font-mono font-bold uppercase transition-all duration-300 hover:-translate-y-0.5 active:scale-95 cursor-pointer bg-[#EB1C24] hover:bg-[#CC141B] text-white shadow-sm animate-in fade-in duration-200"
                 title="Kembali ke Backoffice Admin"
               >
                 Backoffice →
@@ -885,11 +875,11 @@ export default function App() {
 
             {/* Kontrol Tombol Login / Info Akun Customer */}
             {currentUser ? (
-              <div className="flex items-center gap-2">
-                {/* Tombol Riwayat Pembelian */}
+              <div className="flex items-center gap-1.5 sm:gap-2">
+                {/* Tombol Riwayat Pembelian (desktop; di HP ada di navigasi bawah) */}
                 <button
                   onClick={() => setActiveTab('history')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-mono font-bold uppercase transition-all duration-300 hover:-translate-y-0.5 active:scale-95 cursor-pointer ${
+                  className={`hidden md:inline-flex px-3 py-1.5 rounded-lg text-xs font-mono font-bold uppercase transition-all duration-300 hover:-translate-y-0.5 active:scale-95 cursor-pointer ${
                     activeTab === 'history' 
                       ? 'bg-white text-[#D11A2A] shadow-md font-extrabold' 
                       : 'bg-white/10 hover:bg-white/20 border border-white/25 text-white'
@@ -902,7 +892,7 @@ export default function App() {
                 <button
                   onClick={() => setActiveTab('profile')}
                   title="Klik untuk ubah profil & alamat pengiriman Anda"
-                  className={`hidden sm:inline text-xs font-mono font-bold px-3 py-1.5 rounded-lg border transition-all duration-300 hover:-translate-y-0.5 active:scale-95 cursor-pointer ${
+                  className={`hidden md:inline text-xs font-mono font-bold px-3 py-1.5 rounded-lg border transition-all duration-300 hover:-translate-y-0.5 active:scale-95 cursor-pointer ${
                     activeTab === 'profile'
                       ? 'bg-white text-[#D11A2A] border-white/20 shadow-md font-extrabold'
                       : 'bg-slate-950/40 hover:bg-slate-950/60 text-white border-white/10'
@@ -914,7 +904,8 @@ export default function App() {
                 <button
                   onClick={handleUserLogout}
                   title="Logout"
-                  className="p-2.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/25 text-white shadow-xs transition-all duration-300 hover:-translate-y-0.5 active:scale-95 cursor-pointer hover:border-red-500 hover:text-red-500"
+                  aria-label="Logout"
+                  className="p-2 sm:p-2.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/25 text-white shadow-xs transition-all duration-300 hover:-translate-y-0.5 active:scale-95 cursor-pointer hover:border-red-500 hover:text-red-500"
                 >
                   <LogOut className="w-4.5 h-4.5 text-white" />
                 </button>
@@ -922,30 +913,33 @@ export default function App() {
             ) : (
               <button
                 onClick={() => { switchAuthMode('login', { clearForm: true }); setActiveTab('auth'); }}
-                className="p-2.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/25 text-white shadow-xs transition-all duration-300 hover:-translate-y-0.5 active:scale-95 cursor-pointer flex items-center gap-1 text-xs font-mono font-bold"
+                aria-label="Masuk"
+                className="p-2 sm:p-2.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/25 text-white shadow-xs transition-all duration-300 hover:-translate-y-0.5 active:scale-95 cursor-pointer flex items-center gap-1 text-xs font-mono font-bold"
               >
                 <UserIcon className="w-4.5 h-4.5 text-white" /> <span className="hidden sm:inline">Masuk</span>
               </button>
             )}
 
-            {/* Wishlist Button */}
+            {/* Wishlist Button (desktop; di HP ada di navigasi bawah) */}
             <button
               onClick={() => { setActiveTab(activeTab === 'wishlist' ? 'catalog' : 'wishlist'); }}
-              className={`relative p-2.5 rounded-xl transition-all duration-300 hover:-translate-y-0.5 active:scale-95 cursor-pointer ${activeTab === 'wishlist'
+              className={`relative hidden md:inline-flex p-2.5 rounded-xl transition-all duration-300 hover:-translate-y-0.5 active:scale-95 cursor-pointer ${activeTab === 'wishlist'
                 ? 'bg-[#EB1C24] text-white shadow-sm'
                 : 'bg-white/10 hover:bg-white/20 border border-white/25 text-white'}`}
               title="Lihat produk yang disukai"
+              aria-label="Wishlist"
             >
               <Heart className={`w-5 h-5 ${activeTab === 'wishlist' ? 'fill-white' : 'text-white'}`} />
             </button>
 
             <button
               onClick={() => setActiveTab('cart')}
-              className="relative p-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/25 text-white shadow-sm transition-all duration-300 hover:-translate-y-0.5 active:scale-95 cursor-pointer"
+              aria-label="Keranjang belanja"
+              className="relative p-2 sm:p-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/25 text-white shadow-sm transition-all duration-300 hover:-translate-y-0.5 active:scale-95 cursor-pointer"
             >
               <ShoppingCart className="w-5 h-5 text-white" />
               {cart.length > 0 && (
-                <span className="absolute -top-1.5 -right-1.5 w-5 h-5 bg-slate-900 text-white font-mono font-bold text-[10px] rounded-full flex items-center justify-center animate-pulse border-2 border-[#D11A2A]">
+                <span className="absolute -top-1.5 -right-1.5 min-w-5 h-5 px-1 bg-slate-900 text-white font-mono font-bold text-[10px] rounded-full flex items-center justify-center animate-pulse border-2 border-[#D11A2A]">
                   {cart.reduce((sum, item) => sum + item.quantity, 0)}
                 </span>
               )}
@@ -953,79 +947,17 @@ export default function App() {
           </div>
         </div>
 
-        {/* ROW 2: PREMIUM BOOKMARK BAR — JDM CHROME STYLE */}
+        {/* ROW 2: Menu merek & model mobil */}
         {activeTab === 'catalog' && (
-          <div className="bookmark-bar">
-            <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 xl:px-12 py-2 flex items-center gap-1.5 overflow-x-auto md:overflow-visible scrollbar-none">
-              
-              {/* Tombol Semua Parts */}
-              <button
-                onClick={() => {
-                  setSelectedCategoryGlobal('Semua');
-                  setSearchTermGlobal('');
-                }}
-                className={`px-3 py-1.5 rounded-lg text-[11px] font-sans font-extrabold uppercase transition-all duration-200 tracking-wider shrink-0 cursor-pointer ${
-                  selectedCategoryGlobal === 'Semua' && searchTermGlobal === ''
-                    ? 'bg-white text-[#D11A2A] shadow-sm'
-                    : 'text-white/80 hover:text-white hover:bg-white/10'
-                }`}
-              >
-                Semua Parts
-              </button>
-
-              <div className="h-4 w-px bg-white/20 mx-1 hidden sm:block shrink-0" />
-
-              {/* Looping Merek Mobil JDM (DIPERBAIKI: md:overflow-visible ditambahkan agar tidak terpotong) */}
-              {/* Looping Merek Mobil JDM — Click-toggle dropdown */}
-              <div ref={brandDropdownRef} className="flex gap-1.5 overflow-x-auto md:overflow-visible scrollbar-none w-full">
-                {Object.entries(brandModels).map(([brand, models]) => {
-                  const isBrandActive = openHeaderBrand === brand;
-                  
-                  return (
-                    <div key={brand} className="relative shrink-0 sm:shrink">
-                      {/* Tombol Merek — Click to toggle */}
-                      <button
-                        onClick={() => setOpenHeaderBrand(openHeaderBrand === brand ? null : brand)}
-                        className={`brand-pill ${isBrandActive ? 'active' : 'inactive'}`}
-                      >
-                        {brand} 
-                        <ChevronDown className={`w-3 h-3 opacity-60 transition-transform duration-200 ${isBrandActive ? 'rotate-180' : ''}`} />
-                      </button>
-
-                      {/* Dropdown List Seri Mobil Klasik — Shown on click */}
-                      {openHeaderBrand === brand && (
-                        <div className="dropdown-glass absolute left-0 mt-1 rounded-xl p-2 w-44 animate-scale-in z-50">
-                          <p className="text-[8px] font-mono text-slate-400 font-bold uppercase tracking-wider pb-1 border-b border-slate-100 mb-1 px-1.5">Pilih Seri Klasik:</p>
-                          <div className="flex flex-col gap-0.5">
-                            <button
-                              onClick={() => { setSearchTermGlobal(''); setSelectedCategoryGlobal(brand); setOpenHeaderBrand(null); }}
-                              className="w-full text-left px-2 py-1.5 rounded-lg text-[10.5px] font-semibold transition cursor-pointer text-slate-600 hover:bg-red-50 hover:text-[#D11A2A]"
-                            >
-                              Semua {brand}
-                            </button>
-                            {models.map((model) => (
-                              <button
-                                key={model}
-                                onClick={() => { setSearchTermGlobal(model); setSelectedCategoryGlobal('Semua'); setOpenHeaderBrand(null); }}
-                                className={`w-full text-left px-2 py-1.5 rounded-lg text-[10.5px] font-semibold transition cursor-pointer ${
-                                  searchTermGlobal.toLowerCase() === model.toLowerCase()
-                                    ? 'bg-red-50 text-[#D11A2A] font-extrabold'
-                                    : 'text-slate-600 hover:bg-slate-50 hover:text-[#D11A2A]'
-                                }`}
-                              >
-                                {model}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-
-            </div>
-          </div>
+          <BrandMenu
+            brands={brandModels}
+            selectedBrand={selectedCategoryGlobal in brandModels ? selectedCategoryGlobal : ''}
+            selectedModel={searchTermGlobal}
+            isAllActive={selectedCategoryGlobal === 'Semua' && searchTermGlobal === ''}
+            onSelectAll={resetCatalogFilters}
+            onSelectBrand={(brand) => { setSearchTermGlobal(''); setSelectedCategoryGlobal(brand); }}
+            onSelectModel={(_brand, model) => { setSearchTermGlobal(model); setSelectedCategoryGlobal('Semua'); }}
+          />
         )}
       </header>
 
@@ -1033,7 +965,7 @@ export default function App() {
       <div className="bg-gradient-to-r from-slate-900 via-red-950 to-slate-900 h-1 w-full border-b border-red-900/20" />
 
       {/* MAIN CONTAINER LAYOUT */}
-      <main className="flex-1 w-full mx-auto px-4 sm:px-6 md:px-8 lg:px-12 xl:px-16 2xl:px-24 py-8">
+      <main className="flex-1 w-full mx-auto px-4 sm:px-6 md:px-8 lg:px-12 xl:px-16 2xl:px-24 py-4 sm:py-8">
         
         {/* Loading overlay */}
         {isLoading ? (
@@ -1042,7 +974,7 @@ export default function App() {
             <p className="text-xs text-slate-500 animate-pulse uppercase tracking-widest">BOOTING NAKULA AUTOMOTIVE CORE...</p>
           </div>
         ) : (
-          <div className="flex flex-col gap-8">
+          <div className="flex flex-col gap-6 sm:gap-8">
             
             {/* TAB RENDERING VIEW */}
             {activeTab === 'catalog' && (
@@ -1081,7 +1013,8 @@ export default function App() {
               />
             )}
 
-            {/* Render Komponen Riwayat Pesanan Saya */}\n            {activeTab === 'history' && (
+            {/* Render Komponen Riwayat Pesanan Saya */}
+            {activeTab === 'history' && (
               <OrderHistory userEmail={currentUser?.email || customerEmail} />
             )}
 
@@ -1118,13 +1051,13 @@ export default function App() {
             )}
 
             {activeTab === 'cart' && (
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-8">
                 
                 {/* Left side: Shopping Cart List */}
                 <div className="lg:col-span-2 flex flex-col gap-6">
-                  <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs">
-                    <h2 className="text-base font-bold text-slate-900 font-sans mb-4 uppercase tracking-wider flex items-center gap-2">
-                      <ShoppingCart className="w-5 h-5 text-[#EB1C24]" /> Keranjang Belanja Suku Cadang JDM
+                  <div className="bg-white border border-slate-200 rounded-xl p-3 sm:p-5 shadow-xs">
+                    <h2 className="text-sm sm:text-base font-bold text-slate-900 font-sans mb-4 uppercase tracking-wider flex items-center gap-2">
+                      <ShoppingCart className="w-5 h-5 text-[#EB1C24] shrink-0" /> Keranjang Belanja Suku Cadang JDM
                     </h2>
 
                     {cart.length === 0 ? (
@@ -1148,7 +1081,7 @@ export default function App() {
                             key={item.product.id}
                             className="bg-slate-50 border border-slate-200 rounded-xl p-4 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 hover:border-slate-300 transition-all duration-200"
                           >
-                            <div className="flex items-center gap-3">
+                            <div className="flex items-center gap-3 min-w-0 w-full sm:w-auto">
                               <img
                                 src={item.product.image}
                                 alt={item.product.name}
@@ -1159,7 +1092,7 @@ export default function App() {
     e.currentTarget.onerror = null;
   }}
                               />
-                              <div>
+                              <div className="min-w-0">
                                 <span className="px-1.5 py-0.5 bg-red-50 text-[9px] font-mono font-bold text-[#EB1C24] border border-red-100 rounded">
                                   Part: {item.product?.partNumber || '-'}
                                 </span>
@@ -1168,31 +1101,34 @@ export default function App() {
                               </div>
                             </div>
 
-                            <div className="flex items-center justify-between sm:justify-end gap-6 w-full sm:w-auto font-mono text-xs">
+                            <div className="flex items-center justify-between sm:justify-end gap-3 sm:gap-6 w-full sm:w-auto font-mono text-xs">
                               <div className="flex items-center gap-1 bg-white rounded-lg p-1 border border-slate-200 shadow-xs">
                                 <button
                                   onClick={() => handleUpdateCartQty(item.product.id, -1)}
-                                  className="p-1 hover:text-[#EB1C24] text-slate-400 transition-all duration-200 cursor-pointer"
+                                  aria-label="Kurangi jumlah"
+                                  className="p-2 sm:p-1 hover:text-[#EB1C24] text-slate-400 transition-all duration-200 cursor-pointer"
                                 >
                                   <Minus className="w-3.5 h-3.5" />
                                 </button>
                                 <span className="w-8 text-center text-slate-800 font-bold">{item.quantity}</span>
                                 <button
                                   onClick={() => handleUpdateCartQty(item.product.id, 1)}
-                                  className="p-1 hover:text-[#EB1C24] text-slate-400 transition-all duration-200 cursor-pointer"
+                                  aria-label="Tambah jumlah"
+                                  className="p-2 sm:p-1 hover:text-[#EB1C24] text-slate-400 transition-all duration-200 cursor-pointer"
                                 >
                                   <Plus className="w-3.5 h-3.5" />
                                 </button>
                               </div>
 
-                              <div className="text-left sm:text-right min-w-[120px]">
+                              <div className="text-right sm:min-w-[120px]">
                                 <p className="text-[#EB1C24] font-bold">Rp {((item.product?.price ?? 0) * item.quantity).toLocaleString('id-ID')}</p>
                                 <p className="text-[10px] text-slate-400 mt-0.5">Rp {(item.product?.price ?? 0).toLocaleString('id-ID')} / unit</p>
                               </div>
 
                               <button
                                 onClick={() => handleRemoveFromCart(item.product.id)}
-                                className="text-slate-400 hover:text-[#EB1C24] transition-all duration-200 p-1 cursor-pointer"
+                                aria-label="Hapus dari keranjang"
+                                className="text-slate-400 hover:text-[#EB1C24] transition-all duration-200 p-2 sm:p-1 cursor-pointer"
                               >
                                 <Trash2 className="w-4 h-4" />
                               </button>
@@ -1207,7 +1143,7 @@ export default function App() {
                 {/* Right side: Checkout Form */}
                 <div className="flex flex-col gap-6">
                   {cart.length > 0 && (
-                    <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col gap-4 shadow-sm">
+                    <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 flex flex-col gap-4 shadow-sm">
                       <h3 className="text-sm font-bold text-slate-900 font-sans uppercase tracking-wider pb-2 border-b border-slate-200">
                         Formulir Pengiriman & Bayar Otomatis
                       </h3>
@@ -1225,7 +1161,7 @@ export default function App() {
                           />
                         </div>
 
-                        <div className="grid grid-cols-2 gap-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           <div className="flex flex-col gap-1">
                             <label className="text-slate-600 font-bold">Email *</label>
                             <input
@@ -1467,49 +1403,53 @@ export default function App() {
       </main>
 
       {/* Mobile Bottom Navigation Bar */}
-      <div className="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-md border-t border-slate-200 py-2.5 px-6 flex justify-around items-center z-45 shadow-[0_-4px_12px_rgba(0,0,0,0.08)] pb-safe">
-        <button
-          onClick={() => setActiveTab('catalog')}
-          className={`flex flex-col items-center gap-1 transition-all duration-300 cursor-pointer ${
-            activeTab === 'catalog' ? 'text-[#EB1C24] font-bold' : 'text-slate-500 hover:text-slate-800'
-          }`}
+      {activeTab !== 'auth' && (
+        <nav
+          aria-label="Navigasi utama"
+          className="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-md border-t border-slate-200 flex justify-around items-stretch z-40 shadow-[0_-4px_12px_rgba(0,0,0,0.08)] pb-safe"
         >
-          <ShoppingCart className="w-5 h-5" />
-          <span className="text-[9px] font-mono tracking-wide uppercase">Katalog</span>
-        </button>
-
-        {/* Wishlist tab - only for logged in users */}
-        {userToken && currentUser && (
-          <button
-            onClick={() => setActiveTab('wishlist')}
-            className={`flex flex-col items-center gap-1 transition-all duration-300 cursor-pointer ${
-              activeTab === 'wishlist' ? 'text-[#EB1C24] font-bold' : 'text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <Heart className={`w-5 h-5 ${activeTab === 'wishlist' ? 'fill-current' : ''}`} />
-            <span className="text-[9px] font-mono tracking-wide uppercase">Wishlist</span>
-          </button>
-        )}
-
-        {/* AMAN: Tombol Admin di navigasi mobile dikunci ketat dengan verifikasi token */}
-        {role === 'admin' && localStorage.getItem('adminToken') && (
-          <button
-            onClick={() => setActiveTab('admin')}
-            className={`flex flex-col items-center gap-1 transition-all duration-300 cursor-pointer ${
-              activeTab === 'admin' ? 'text-[#EB1C24] font-bold' : 'text-slate-500 hover:text-slate-800'
-          }`}
-          >
-            <LayoutDashboard className="w-5 h-5" />
-            <span className="text-[9px] font-mono tracking-wide uppercase">Admin</span>
-          </button>
-        )}
-      </div>
+          {([
+            { key: 'catalog', label: 'Beranda', icon: Home, onClick: () => { setActiveTab('catalog'); window.scrollTo({ top: 0, behavior: 'smooth' }); }, show: true },
+            { key: 'category', label: 'Kategori', icon: Grid3x3, onClick: () => { setActiveTab('catalog'); setShowCatPanel(true); }, show: true },
+            { key: 'cart', label: 'Keranjang', icon: ShoppingCart, onClick: () => setActiveTab('cart'), show: true, badge: cart.reduce((sum, item) => sum + item.quantity, 0) },
+            { key: 'wishlist', label: 'Wishlist', icon: Heart, onClick: () => setActiveTab('wishlist'), show: !!(userToken && currentUser) },
+            { key: 'history', label: 'Pesanan', icon: ClipboardList, onClick: () => setActiveTab('history'), show: !!currentUser },
+            { key: 'admin', label: 'Admin', icon: LayoutDashboard, onClick: () => setActiveTab('admin'), show: role === 'admin' && !!localStorage.getItem('adminToken') },
+            { key: currentUser ? 'profile' : 'auth', label: currentUser ? 'Akun' : 'Masuk', icon: UserIcon, onClick: () => { if (currentUser) setActiveTab('profile'); else { switchAuthMode('login', { clearForm: true }); setActiveTab('auth'); } }, show: true },
+          ] as Array<{ key: string; label: string; icon: React.ComponentType<{ className?: string }>; onClick: () => void; show: boolean; badge?: number }>)
+            .filter((item) => item.show)
+            .map(({ key, label, icon: Icon, onClick, badge }) => {
+              const active = key === 'category' ? showCatPanel : activeTab === key && !showCatPanel;
+              return (
+                <button
+                  key={key}
+                  onClick={onClick}
+                  aria-current={active ? 'page' : undefined}
+                  className={`relative flex-1 flex flex-col items-center justify-center gap-0.5 py-2 min-h-[56px] transition-colors duration-200 cursor-pointer ${
+                    active ? 'text-[#EB1C24] font-bold' : 'text-slate-500 active:text-slate-800'
+                  }`}
+                >
+                  <span className="relative">
+                    <Icon className={`w-5 h-5 ${active && key === 'wishlist' ? 'fill-current' : ''}`} />
+                    {!!badge && (
+                      <span className="absolute -top-1.5 -right-2.5 min-w-4 h-4 px-1 bg-[#EB1C24] text-white font-mono font-bold text-[9px] rounded-full flex items-center justify-center">
+                        {badge}
+                      </span>
+                    )}
+                  </span>
+                  <span className="text-[9px] font-mono tracking-wide uppercase">{label}</span>
+                </button>
+              );
+            })}
+        </nav>
+      )}
 
       {/* CategorySidebar removed */}
 
       {/* CategoryPanel slide-in dari kanan */}
       <CategoryPanel
         isOpen={showCatPanel}
+        selectedCategory={selectedCategoryGlobal}
         onClose={() => setShowCatPanel(false)}
         onSelect={(label) => {
           setSelectedCategoryGlobal(label);
@@ -1521,12 +1461,12 @@ export default function App() {
 
       {/* FOOTER */}
       <footer className={`bg-white border-t border-slate-200 py-8 mt-auto font-mono text-xs ${activeTab === 'auth' ? 'hidden' : ''}`}>
-        <div className="w-full mx-auto px-4 sm:px-6 lg:px-8 xl:px-16 2xl:px-24 flex flex-col md:flex-row justify-between items-center gap-4 text-slate-500">
+        <div className="w-full mx-auto px-4 sm:px-6 lg:px-8 xl:px-16 2xl:px-24 flex flex-col md:flex-row justify-between items-center gap-4 text-slate-500 text-center md:text-left">
           <div>
             <p className="font-bold text-slate-900 uppercase font-sans">NakulaGarage</p>
             <p className="text-[10px] mt-1">Preserving Retro and Classic Toyota JDM Heritage with Precision Spareparts.</p>
           </div>
-          <div className="flex gap-4">
+          <div className="flex flex-wrap justify-center gap-x-4 gap-y-2">
             <span className="flex items-center gap-1"><Phone className="w-3.5 h-3.5 text-[#EB1C24]" /> 0812-8686-4AGE</span>
             <span className="flex items-center gap-1"><Mail className="w-3.5 h-3.5 text-[#EB1C24]" /> parts@nakulagarage.com</span>
           </div>
@@ -1562,14 +1502,14 @@ export default function App() {
           href="https://wa.me/6282112770776?text=Halo%20NakulaGarage%2C%20saya%20butuh%20bantuan."
           target="_blank"
           rel="noopener noreferrer"
-          className="fixed bottom-24 right-4 z-50 flex items-center gap-2 bg-[#25D366] hover:bg-[#128C7E] text-white font-bold text-xs px-4 py-3 rounded-full shadow-lg shadow-emerald-600/30 transition-all duration-300 cursor-pointer group"
+          className="fixed bottom-mobile-fab md:bottom-6 right-4 z-30 flex items-center gap-2 bg-[#25D366] hover:bg-[#128C7E] text-white font-bold text-xs p-3 sm:px-4 sm:py-3 rounded-full shadow-lg shadow-emerald-600/30 transition-all duration-300 cursor-pointer group"
           title="Chat dengan kami di WhatsApp"
           aria-label="Chat WhatsApp NakulaGarage"
         >
           <svg viewBox="0 0 24 24" fill="currentColor" className="w-5 h-5 shrink-0" aria-hidden="true">
             <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.297-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/>
           </svg>
-          Chat Admin
+          <span className="hidden sm:inline">Chat Admin</span>
         </a>
       )}
 
@@ -1630,21 +1570,22 @@ export default function App() {
 
       {/* AUTH TAB — one viewport, no card container */}
       {activeTab === 'auth' && (
-        <div className="fixed inset-0 z-50 h-screen w-full overflow-hidden bg-gradient-to-b from-white via-slate-50 to-red-50/40 font-sans text-slate-800">
-          <div className="flex h-full w-full flex-col gap-4 overflow-hidden px-4 py-5 sm:px-8">
-            <section className="shrink-0 bg-gradient-to-r from-[#80080C] via-[#C01620] to-[#EB1C24] px-5 py-4 text-white sm:px-8">
+        <div className="fixed inset-0 z-[60] h-[100dvh] w-full overflow-y-auto overscroll-contain md:overflow-hidden bg-gradient-to-b from-white via-slate-50 to-red-50/40 font-sans text-slate-800">
+          <div className="flex min-h-full md:h-full w-full flex-col gap-4 md:overflow-hidden px-4 py-4 sm:py-5 sm:px-8 pt-safe pb-safe">
+            <section className="shrink-0 rounded-xl md:rounded-none bg-gradient-to-r from-[#80080C] via-[#C01620] to-[#EB1C24] px-4 py-4 text-white sm:px-8">
               <div className="mx-auto flex max-w-6xl items-center gap-3">
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/15 ring-1 ring-white/25">
                   <UserIcon className="h-5 w-5" />
                 </div>
-                <div>
-                  <h3 className="text-2xl font-extrabold leading-tight">SIGN IN</h3>
-                  <p className="text-sm text-red-100">Masuk untuk checkout kilat, lacak paket, dan klaim deal member eksklusif.</p>
+                <div className="min-w-0 flex-1">
+                  <h3 className="text-xl sm:text-2xl font-extrabold leading-tight">SIGN IN</h3>
+                  <p className="text-xs sm:text-sm text-red-100">Masuk untuk checkout kilat, lacak paket, dan klaim deal member eksklusif.</p>
                 </div>
+                <button type="button" onClick={closeAuth} aria-label="Kembali ke katalog" className="md:hidden shrink-0 rounded-lg bg-white/15 px-3 py-2 text-xs font-bold">✕</button>
               </div>
             </section>
 
-            <section className="mx-auto grid w-full max-w-6xl shrink-0 grid-cols-3 gap-x-4 gap-y-3 px-2 sm:gap-x-6">
+            <section className="mx-auto hidden md:grid w-full max-w-6xl shrink-0 grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-3 px-2 sm:gap-x-6">
               <div className="flex gap-2"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-50 text-[#EB1C24]"><CheckCircle className="h-4 w-4" /></span><div><p className="text-sm font-bold">Checkout sekali klik</p><p className="text-xs text-slate-500">Alamat & pengiriman otomatis terisi — tanpa isi form ulang.</p></div></div>
               <div className="flex gap-2"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-50 text-[#EB1C24]"><MapPin className="h-4 w-4" /></span><div><p className="text-sm font-bold">Alamat tersimpan</p><p className="text-xs text-slate-500">Simpan rumah, bengkel, & workshop — ganti tujuan tinggal pilih.</p></div></div>
               <div className="flex gap-2"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-50 text-[#EB1C24]"><Clock className="h-4 w-4" /></span><div><p className="text-sm font-bold">Riwayat pesanan</p><p className="text-xs text-slate-500">Semua order part klasikmu tercatat rapi — gampang diurut ulang.</p></div></div>
@@ -1653,14 +1594,14 @@ export default function App() {
               <div className="flex gap-2"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-50 text-[#EB1C24]"><Sparkles className="h-4 w-4" /></span><div><p className="text-sm font-bold">Deal eksklusif member</p><p className="text-xs text-slate-500">Harga khusus & promo part JDM yang hanya buat member.</p></div></div>
             </section>
 
-            <section className="mx-auto grid min-h-0 w-full max-w-6xl flex-1 grid-cols-2 gap-12 border-t border-slate-200 px-2 pt-4 sm:px-3">
-              <div className="flex flex-col justify-center gap-4">
+            <section className="mx-auto grid min-h-0 w-full max-w-6xl flex-1 grid-cols-1 md:grid-cols-2 gap-6 md:gap-12 md:border-t border-slate-200 px-1 sm:px-3 md:pt-4">
+              <div className="order-2 md:order-1 flex flex-col justify-center gap-3 sm:gap-4 border-t md:border-t-0 border-slate-200 pt-5 md:pt-0">
                 <div><p className="text-sm font-bold uppercase tracking-widest text-[#EB1C24]">New Customer?</p><h4 className="mt-1 text-xl font-extrabold text-slate-900">Buat akun gratis</h4><p className="mt-1 text-sm text-slate-600">Checkout kilat, part incaran tersimpan, promo member — semua gratis. Daftar sekarang.</p></div>
                 <button type="button" onClick={() => switchAuthMode('register', { clearForm: true })} className="w-fit rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white transition hover:bg-emerald-700">Create Account</button>
                 <button type="button" onClick={closeAuth} className="w-fit text-sm font-bold text-slate-600 hover:text-[#EB1C24]">← Kembali ke Katalog</button>
               </div>
 
-              <div className="flex min-h-0 flex-col justify-center">
+              <div className="order-1 md:order-2 flex min-h-0 flex-col justify-center">
                 {authMode === 'forgot' ? (
                   <form onSubmit={handleUserAuthSubmit} className="space-y-3">
                     <div><h4 className="text-xl font-extrabold">Lupa password?</h4><p className="mt-1 text-sm text-slate-500">Masukkan email untuk mendapatkan link reset.</p></div>
@@ -1675,15 +1616,15 @@ export default function App() {
                     )}
                   </form>
                 ) : authMode === 'register' ? (
-                  <form onSubmit={handleUserAuthSubmit} className="grid grid-cols-2 gap-x-3 gap-y-2">
-                    <div className="col-span-2 flex items-center justify-between"><h4 className="text-xl font-extrabold">Buat Akun Baru</h4><button type="button" onClick={() => { switchAuthMode('login', { clearForm: true }); }} className="text-xs font-bold text-[#EB1C24] hover:underline">Sudah punya akun?</button></div>
+                  <form onSubmit={handleUserAuthSubmit} className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-2">
+                    <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2"><h4 className="text-xl font-extrabold">Buat Akun Baru</h4><button type="button" onClick={() => { switchAuthMode('login', { clearForm: true }); }} className="text-xs font-bold text-[#EB1C24] hover:underline">Sudah punya akun?</button></div>
                     <label className="text-sm font-bold">Nama Lengkap<input type="text" required value={authName} onChange={(e) => setAuthName(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm outline-none focus:border-[#EB1C24]" /></label>
                     <label className="text-sm font-bold">No. Telepon / WA<input type="tel" required value={authPhone} onChange={(e) => setAuthPhone(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm outline-none focus:border-[#EB1C24]" /></label>
                     <label className="text-sm font-bold">Email Address<input type="email" required value={authEmail} onChange={(e) => setAuthEmail(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm outline-none focus:border-[#EB1C24]" /></label>
                     <label className="text-sm font-bold">Password<input type="password" required value={authPassword} onChange={(e) => setAuthPassword(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm outline-none focus:border-[#EB1C24]" /></label>
-                    <label className="col-span-2 text-sm font-bold">Alamat Pengiriman<textarea required rows={2} value={authAddress} onChange={(e) => setAuthAddress(e.target.value)} className="mt-1 w-full resize-none rounded-lg border border-slate-300 px-3 py-1.5 text-sm outline-none focus:border-[#EB1C24]" /></label>
-                    {authError && <p className="col-span-2 flex items-center gap-1 text-xs font-bold text-red-600"><ShieldAlert className="h-4 w-4" />{authError}</p>}
-                    <button type="submit" disabled={isAuthLoading} className="col-span-2 mt-1 rounded-lg bg-[#EB1C24] py-2 text-sm font-bold text-white disabled:opacity-60">{isAuthLoading ? 'Memproses...' : 'Daftar Sekarang'}</button>
+                    <label className="sm:col-span-2 text-sm font-bold">Alamat Pengiriman<textarea required rows={2} value={authAddress} onChange={(e) => setAuthAddress(e.target.value)} className="mt-1 w-full resize-none rounded-lg border border-slate-300 px-3 py-1.5 text-sm outline-none focus:border-[#EB1C24]" /></label>
+                    {authError && <p className="sm:col-span-2 flex items-center gap-1 text-xs font-bold text-red-600"><ShieldAlert className="h-4 w-4" />{authError}</p>}
+                    <button type="submit" disabled={isAuthLoading} className="sm:col-span-2 mt-1 rounded-lg bg-[#EB1C24] py-2.5 text-sm font-bold text-white disabled:opacity-60">{isAuthLoading ? 'Memproses...' : 'Daftar Sekarang'}</button>
                   </form>
                 ) : authMode === 'reset' ? (
                   <form onSubmit={handleUserAuthSubmit} className="space-y-3">
@@ -1712,14 +1653,14 @@ export default function App() {
       {/* CHECKOUT SUCCESS MODAL */}
       {showCheckoutSuccess && activeInvoice && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-          <div className="bg-white border border-slate-200 rounded-2xl p-6 w-full max-w-lg overflow-hidden font-mono relative shadow-2xl animate-in fade-in zoom-in-95 duration-300">
+          <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 w-full max-w-lg max-h-[90dvh] overflow-y-auto overscroll-contain font-mono relative shadow-2xl animate-in fade-in zoom-in-95 duration-300">
             
-            <div className="flex justify-between items-start pb-4 border-b border-slate-200 mb-4">
-              <div>
+            <div className="flex justify-between items-start gap-3 pb-4 border-b border-slate-200 mb-4">
+              <div className="min-w-0">
                 <span className="text-[9px] bg-red-50 border border-red-200 px-2 py-0.5 rounded text-[#EB1C24] font-bold uppercase tracking-widest">
                   PORTAL PEMBAYARAN OTOMATIS NakulaGarage
                 </span>
-                <h3 className="text-base font-bold text-slate-900 mt-1 font-sans">Tagihan Suku Cadang {activeInvoice.id}</h3>
+                <h3 className="text-base font-bold text-slate-900 mt-1 font-sans break-all">Tagihan Suku Cadang {activeInvoice.id}</h3>
               </div>
               <div className="text-right">
                 <span className="text-[10px] text-slate-400 font-bold">TGL ORDER:</span>
@@ -1799,7 +1740,7 @@ export default function App() {
 
             </div>
 
-            <div className="flex gap-2.5 font-sans">
+            <div className="flex flex-col-reverse sm:flex-row gap-2.5 font-sans">
               <button
                 onClick={() => {
                   setShowCheckoutSuccess(false);
@@ -1828,8 +1769,8 @@ export default function App() {
 
       {/* Toast Notification */}
       {showToast && (
-        <div className="fixed top-4 right-4 z-[9999] animate-in slide-in-from-right duration-300">
-          <div className={`px-4 py-3 rounded-xl shadow-lg border font-sans text-sm flex items-center gap-2 max-w-sm ${
+        <div className="fixed top-4 left-4 right-4 sm:left-auto z-[9999] flex justify-end animate-in slide-in-from-right duration-300 pt-safe">
+          <div className={`px-4 py-3 rounded-xl shadow-lg border font-sans text-sm flex items-center gap-2 w-full sm:w-auto max-w-sm ${
             toastType === 'success' ? 'bg-emerald-50 border-emerald-200 text-emerald-800' :
             toastType === 'error' ? 'bg-red-50 border-red-200 text-red-800' :
             'bg-blue-50 border-blue-200 text-blue-800'

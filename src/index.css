@@ -215,6 +215,56 @@ body {
   box-shadow: 0 0 0 3px rgba(235, 28, 36, 0.15), 0 1px 3px rgba(0, 0, 0, 0.04);
 }
 
+/* ============ MOBILE / RESPONSIVE UTILITIES ============ */
+/* Didefinisikan dengan @utility agar bisa dipakai bersama variant (md:, sm:) */
+@utility scrollbar-none {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  &::-webkit-scrollbar { display: none; }
+}
+@utility scrollbar-hide {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  &::-webkit-scrollbar { display: none; }
+}
+/* Ruang aman untuk notch / home indicator iPhone */
+@utility pt-safe {
+  padding-top: env(safe-area-inset-top);
+}
+@utility pb-safe {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+/* Ruang di bawah konten agar tidak tertutup navigasi bawah (tinggi nav = 56px) */
+@utility pb-mobile-nav {
+  padding-bottom: calc(56px + env(safe-area-inset-bottom));
+}
+/* Posisi tombol WhatsApp melayang: tepat di atas navigasi bawah */
+@utility bottom-mobile-fab {
+  bottom: calc(68px + env(safe-area-inset-bottom));
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+button, a {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+/* Tombol yang hanya muncul saat hover — di layar sentuh selalu terlihat */
+@media (hover: hover) {
+  .group:not(:hover) .reveal-on-hover:not(:focus-visible) { opacity: 0; }
+}
+
+/* iOS Safari auto-zoom jika font input < 16px. Paksa 16px di layar kecil. */
+@media (max-width: 767px) {
+  input, select, textarea { font-size: 16px; }
+}
+
+/* Sembunyikan tombol "x" bawaan browser di input type=search (kita pakai tombol sendiri) */
+input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
+
 @media print {
   @page { margin: 0; }
   .no-print { display: none !important; }
