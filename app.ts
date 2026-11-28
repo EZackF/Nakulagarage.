@@ -468,7 +468,7 @@ app.put('/api/auth/me', async (req, res) => {
       return res.status(400).json({ error: 'Nama wajib diisi.' });
     }
 
-    // Update data di database MySQL menggunakan Prisma
+    // Update data di database PostgreSQL menggunakan Prisma
     const updatedUser = await prisma.user.update({
       where: { id: decoded.userId },
       data: {

@@ -1,5 +1,5 @@
 datasource db {
-  provider = "mysql"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 
@@ -42,7 +42,6 @@ model Product {
   @@index([partNumber])
   @@index([discountPercent])
   @@index([isFeatured, discountPercent])
-  @@fulltext([name, description, partNumber, compatibility])
 }
 
 model User {

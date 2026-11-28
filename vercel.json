@@ -1,44 +1,10 @@
 {
   "buildCommand": "npm run build",
-  "devCommand": "npm run dev",
   "installCommand": "npm install",
-  "framework": null,
-  "builds": [
-    {
-      "src": "dist/api.cjs",
-      "use": "@vercel/node",
-      "config": {
-        "includeFiles": [
-          "node_modules/prisma/**",
-          "node_modules/@prisma/client/**",
-          "node_modules/.prisma/**"
-        ]
-      }
-    },
-    {
-      "src": "dist/**",
-      "use": "@vercel/static"
-    }
-  ],
-  "routes": [
-    {
-      "handle": "filesystem"
-    },
-    {
-      "src": "/api/(.*)",
-      "dest": "/dist/api.cjs"
-    },
-    {
-      "src": "/assets/(.*)",
-      "dest": "/dist/assets/$1"
-    },
-    {
-      "src": "/logo\\.png",
-      "dest": "/dist/logo.png"
-    },
-    {
-      "src": "/.*",
-      "dest": "/dist/index.html"
-    }
+  "outputDirectory": "dist",
+  "framework": "vite",
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": "/api" },
+    { "source": "/(.*)", "destination": "/index.html" }
   ]
 }
