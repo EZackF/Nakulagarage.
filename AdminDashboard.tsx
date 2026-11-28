@@ -1,0 +1,1463 @@
+import React, { useState, useEffect } from 'react';
+import { LayoutDashboard, ShoppingBag, PlusCircle, Trash2, Edit, DollarSign, Package, CheckSquare, Layers, RefreshCcw, AlertTriangle, Truck, Save, X, Camera, Eye, MapPin, Phone, Mail, FileText, Bell, ShieldCheck, Navigation, Search, TrendingUp, BarChart3, Activity } from 'lucide-react';
+import { Product, Order, SalesMetrics, OrderStatus } from '../types';
+import { SPAREPART_CATEGORIES } from './CategoryPanel';
+import { LineChart, Line, BarChart, Bar, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend, Cell } from 'recharts';
+
+interface AdminDashboardProps {
+  products: Product[];
+  orders: Order[];
+  onAddProduct: (prodData: Omit<Product, 'id'>) => Promise<Product | null>;
+  onUpdateProduct: (id: string, prodData: Partial<Product>) => Promise<Product | null>;
+  onDeleteProduct: (id: string) => Promise<boolean>;
+  onUpdateOrderStatus: (id: string, status: OrderStatus, loc?: string, desc?: string, trackingNumber?: string) => Promise<Order | null>;
+  onTriggerSimulation: (id: string) => Promise<Order | null>;
+}
+
+export default function AdminDashboard({
+  products,
+  orders,
+  onAddProduct,
+  onUpdateProduct,
+  onDeleteProduct,
+  onUpdateOrderStatus,
+  onTriggerSimulation
+}: AdminDashboardProps) {
+  const [activeTab, setActiveTab] = useState<'overview' | 'orders' | 'inventory'>('overview');
+  const [metrics, setMetrics] = useState<SalesMetrics>({
+    totalRevenue: 0,
+    totalOrders: 0,
+    totalItemsSold: 0,
+    topProducts: []
+  });
+
+  // Sales chart data states
+  const [salesWeekly, setSalesWeekly] = useState<{name: string; revenue: number; orders: number}[]>([]);
+  const [salesMonthly, setSalesMonthly] = useState<{name: string; revenue: number; orders: number}[]>([]);
+  const [salesYearly, setSalesYearly] = useState<{name: string; revenue: number; orders: number}[]>([]);
+  const [chartLoading, setChartLoading] = useState(false);
+
+  // Product form states
+  const [isEditing, setIsEditing] = useState<string | null>(null);
+  const [isAddingNew, setIsAddingNew] = useState(false);
+  const [formName, setFormName] = useState('');
+  const [formPrice, setFormPrice] = useState('');
+  const [formDesc, setFormDesc] = useState('');
+  const [formImages, setFormImages] = useState<string[]>([]);
+  const [isUploadingImages, setIsUploadingImages] = useState(false);
+  const [formCategory, setFormCategory] = useState('Mesin');
+  const [formPartNumber, setFormPartNumber] = useState('');
+  const [formCompatibility, setFormCompatibility] = useState('');
+  const [formStock, setFormStock] = useState('');
+  const [formWeight, setFormWeight] = useState('');
+  
+  // DITAMBAHKAN: States untuk dimensi produk (Panjang, Lebar, Tinggi)
+  const [formLength, setFormLength] = useState('');
+  const [formWidth, setFormWidth] = useState('');
+  const [formHeight, setFormHeight] = useState('');
+
+  // DITAMBAHKAN: State untuk kondisi barang (Baru/Bekas/NOS) & diskon Special Deals
+  const [formCondition, setFormCondition] = useState<'New' | 'Used' | 'NOS'>('New');
+  const [formDiscountPercent, setFormDiscountPercent] = useState('');
+
+  
+  const [successMsg, setSuccessMsg] = useState('');
+
+  // Search & Filter states for product inventory
+  const [productSearch, setProductSearch] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('');
+
+  // Order detail update overlay states
+  const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
+  const [orderStatusVal, setOrderStatusVal] = useState<OrderStatus>('Pending');
+  const [orderLocVal, setOrderLocVal] = useState('');
+  const [orderDescVal, setOrderDescVal] = useState('');
+  // DITAMBAHKAN: State untuk input nomor resi manual
+  const [orderTrackingVal, setOrderTrackingVal] = useState('');
+
+  // =========================================================================
+  // LOGIKA BARU NOTIFIKASI REAL-TIME: Berbasis ID Transaksi Terakhir (Sangat Stabil)
+  // =========================================================================
+  const [lastOrderId, setLastOrderId] = useState<string | null>(null);
+  const [newOrderAlert, setNewOrderAlert] = useState<Order | null>(null);
+
+  // DETAIL FORMULIR: State untuk menampilkan detail formulir pembeli
+  const [viewingOrder, setViewingOrder] = useState<Order | null>(null);
+
+  // Full kategori sparepart dari CategoryPanel (13 kategori utama)
+  const categories = SPAREPART_CATEGORIES.map(cat => cat.label);
+
+  useEffect(() => {
+    fetchMetrics();
+    fetchChartData();
+  }, [orders, products]);
+
+  // NOTIFIKASI REAL-TIME: Efek pendeteksi pesanan baru masuk berbasis ID
+  useEffect(() => {
+    if (orders.length > 0) {
+      const latestOrder = orders[0];
+
+      // Picu notifikasi HANYA JIKA ini bukan muatan pertama kali, 
+      // dan ID transaksi teratas berbeda dengan ID terakhir yang dicatat (ada order baru nyata)
+      if (lastOrderId && latestOrder.id !== lastOrderId) {
+        setNewOrderAlert(latestOrder);
+
+        // Memutar suara lonceng / ding otomatis untuk notifikasi admin
+        const notificationSound = new Audio('https://assets.mixkit.co/active_storage/sfx/2869/2869-84.wav');
+        notificationSound.play().catch(() => {
+          console.log('Suara diblokir browser. Diperlukan interaksi klik pertama kali oleh admin.');
+        });
+      }
+
+      // Catat ID transaksi teratas saat ini ke dalam memori state
+      setLastOrderId(latestOrder.id);
+    }
+  }, [orders, lastOrderId]);
+  // =========================================================================
+
+  // Logic filtering produk
+  const filteredProducts = products.filter(p => {
+    const matchesSearch = p.name.toLowerCase().includes(productSearch.toLowerCase()) || 
+                          p.partNumber.toLowerCase().includes(productSearch.toLowerCase()) ||
+                          p.category.toLowerCase().includes(productSearch.toLowerCase());
+    const matchesCategory = categoryFilter === '' || p.category === categoryFilter;
+    return matchesSearch && matchesCategory;
+  });
+
+  // Melampirkan token otorisasi ke backend untuk mengambil data metrik secara aman
+  const fetchMetrics = async () => {
+    try {
+      const token = localStorage.getItem('adminToken');
+      const res = await fetch('/api/metrics', {
+        method: 'GET',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        }
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setMetrics(data);
+      }
+    } catch (e) {
+      console.error('Error fetching admin metrics:', e);
+    }
+  };
+
+  // Fetch sales chart data from backend
+  const fetchChartData = async () => {
+    setChartLoading(true);
+    try {
+      const token = localStorage.getItem('adminToken');
+      const res = await fetch('/api/admin/sales-chart', {
+        method: 'GET',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        }
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setSalesWeekly(data.weekly || []);
+        setSalesMonthly(data.monthly || []);
+        setSalesYearly(data.yearly || []);
+      }
+    } catch (e) {
+      console.error('Error fetching sales chart data:', e);
+    } finally {
+      setChartLoading(false);
+    }
+  };
+
+  const resetForm = () => {
+    setIsEditing(null);
+    setIsAddingNew(false);
+    setFormName('');
+    setFormPrice('');
+    setFormDesc('');
+    setFormImages([]);
+    setFormCategory('Mesin');
+    setFormPartNumber('');
+    setFormCompatibility('');
+    setFormStock('');
+    setFormWeight('');
+    // DITAMBAHKAN: Reset form dimensi
+    setFormLength('');
+    setFormWidth('');
+    setFormHeight('');
+    // DITAMBAHKAN: Reset kondisi & diskon
+    setFormCondition('New');
+    setFormDiscountPercent('');
+  };
+
+  // Upload satu file ke backend (/api/upload), backend yang lempar ke Cloudflare R2, balik berupa URL
+  const uploadImageFile = async (file: File): Promise<string | null> => {
+    const token = localStorage.getItem('adminToken');
+    const formData = new FormData();
+    formData.append('file', file);
+
+    try {
+      const res = await fetch('/api/upload', {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${token}` }, // Jangan set Content-Type manual, biar browser yang atur boundary FormData-nya
+        body: formData,
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(`Gagal upload "${file.name}": ${data.error || 'Terjadi kesalahan.'}`);
+        return null;
+      }
+      return data.url as string;
+    } catch (err) {
+      alert(`Gagal upload "${file.name}". Cek koneksi internet Anda.`);
+      return null;
+    }
+  };
+
+  const handleImageFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!e.target.files) return;
+    const files = Array.from(e.target.files) as File[];
+
+    // Batasi ukuran foto maksimal 5MB per file (harus sama/lebih kecil dari limit multer di backend)
+    const oversizedFiles = files.filter(file => file.size > 5 * 1024 * 1024);
+    if (oversizedFiles.length > 0) {
+      alert(`Batas ukuran maksimal per foto adalah 5MB!\nAda ${oversizedFiles.length} foto yang melebihi batas dan otomatis dilewati.`);
+    }
+
+    const validFiles = files.filter(file => file.size <= 5 * 1024 * 1024);
+    if (validFiles.length === 0) {
+      e.target.value = '';
+      return;
+    }
+
+    const currentCount = formImages.length;
+    const allowedNewCount = 9 - currentCount;
+
+    if (allowedNewCount <= 0) {
+      alert('Maksimal 9 foto untuk satu produk!');
+      e.target.value = '';
+      return;
+    }
+
+    const filesToProcess = validFiles.slice(0, allowedNewCount);
+    e.target.value = '';
+
+    setIsUploadingImages(true);
+    try {
+      // Upload semua foto secara paralel, biar lebih cepat
+      const uploadedUrls = await Promise.all(filesToProcess.map(file => uploadImageFile(file)));
+      const successfulUrls = uploadedUrls.filter((url): url is string => url !== null);
+      setFormImages(prev => [...prev, ...successfulUrls].slice(0, 9));
+    } finally {
+      setIsUploadingImages(false);
+    }
+  };
+
+  const handleRemoveImage = (indexToRemove: number) => {
+    setFormImages(prev => prev.filter((_, i) => i !== indexToRemove));
+  };
+
+  const handleProductSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!formName || !formPrice || !formStock) return;
+
+    const mainImage = formImages.length > 0 ? formImages[0] : 'https://images.unsplash.com/photo-1486006920555-c77dce18193b?auto=format&fit=crop&q=80&w=400';
+
+    const prodData = {
+      name: formName,
+      price: Number(formPrice),
+      description: formDesc,
+      image: mainImage,
+      images: formImages.length > 0 ? formImages : [mainImage],
+      category: formCategory,
+      partNumber: formPartNumber || 'N/A',
+      compatibility: formCompatibility || 'Toyota Classic AE86',
+      stock: Number(formStock),
+      weight: Number(formWeight) || 500,
+      // DITAMBAHKAN: Mengirimkan dimensi produk ke backend
+      length: Number(formLength) || 0,
+      width: Number(formWidth) || 0,
+      height: Number(formHeight) || 0,
+      // DITAMBAHKAN: Kondisi barang & diskon Special Deals
+      condition: formCondition,
+      discountPercent: Math.min(100, Math.max(0, Number(formDiscountPercent) || 0))
+    };
+
+    if (isEditing) {
+      const updated = await onUpdateProduct(isEditing, prodData);
+      if (updated) {
+        setSuccessMsg('Suku cadang berhasil diperbarui!');
+        resetForm();
+      }
+    } else {
+      const created = await onAddProduct(prodData);
+      if (created) {
+        setSuccessMsg('Suku cadang baru berhasil ditambahkan ke katalog!');
+        resetForm();
+      }
+    }
+
+    setTimeout(() => setSuccessMsg(''), 4000);
+  };
+
+  const handleEditClick = (p: Product) => {
+    setIsEditing(p.id);
+    setIsAddingNew(true);
+    setFormName(p.name);
+    setFormPrice(p.price.toString());
+    setFormDesc(p.description);
+    setFormImages(p.images || (p.image ? [p.image] : []));
+    setFormCategory(p.category);
+    setFormPartNumber(p.partNumber);
+    setFormCompatibility(p.compatibility);
+    setFormStock(p.stock.toString());
+    setFormWeight(p.weight.toString());
+    // DITAMBAHKAN: Memuat dimensi lama saat mengedit produk
+    setFormLength(p.length ? p.length.toString() : '0');
+    setFormWidth(p.width ? p.width.toString() : '0');
+    setFormHeight(p.height ? p.height.toString() : '0');
+    // DITAMBAHKAN: Memuat kondisi & diskon lama saat mengedit produk
+    setFormCondition(p.condition || 'New');
+    setFormDiscountPercent(p.discountPercent ? p.discountPercent.toString() : '');
+  };
+
+  const handleDeleteClick = async (id: string) => {
+    if (confirm('Apakah Anda yakin ingin menghapus suku cadang ini dari katalog NakulaGarage?')) {
+      await onDeleteProduct(id);
+    }
+  };
+
+  // Melampirkan token otorisasi ke request simulasi pembayaran
+  const handleSimulatePayment = async (id: string) => {
+    try {
+      const token = localStorage.getItem('adminToken');
+      const res = await fetch(`/api/orders/${id}/pay`, { 
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        }
+      });
+      if (res.ok) {
+        await onUpdateOrderStatus(id, 'Paid', 'Gateway Pembayaran Otomatis', 'Simulasi pembayaran otomatis terverifikasi.');
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  const handleSimulateTrackingClick = async (id: string) => {
+    await onTriggerSimulation(id);
+  };
+
+  const handleUpdateStatusSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!updatingOrderId) return;
+
+    await onUpdateOrderStatus(updatingOrderId, orderStatusVal, orderLocVal, orderDescVal, orderTrackingVal);
+    setUpdatingOrderId(null);
+    setOrderLocVal('');
+    setOrderDescVal('');
+    setOrderTrackingVal('');
+  };
+
+  const lowStockProducts = products.filter(p => p.stock <= 5);
+
+  return (
+    <div className="flex flex-col gap-6 relative">
+      
+      {/* NOTIFIKASI REAL-TIME: Banner Toast Melayang saat ada order baru masuk */}
+      {newOrderAlert && (
+        <div className="fixed top-6 right-6 bg-slate-900 border border-amber-500/30 text-white rounded-2xl p-5 shadow-2xl z-50 flex items-start gap-4 max-w-sm animate-bounce">
+          <div className="w-10 h-10 rounded-full bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-500 shrink-0">
+            <Bell className="w-5 h-5 text-amber-500 animate-pulse" />
+          </div>
+          <div className="flex-1 text-xs">
+            <div className="flex justify-between items-center mb-1">
+              <span className="font-mono font-bold text-amber-500">TRANSAKSI BARU MASUK!</span>
+              <button onClick={() => setNewOrderAlert(null)} className="text-slate-400 hover:text-white">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="font-sans font-bold text-sm text-slate-100">{newOrderAlert.customerName}</p>
+            <p className="text-slate-400 mt-1">ID: {newOrderAlert.id} • Rp {(newOrderAlert.total ?? 0).toLocaleString('id-ID')}</p>
+            <button 
+              onClick={() => {
+                setViewingOrder(newOrderAlert);
+                setNewOrderAlert(null);
+              }}
+              className="text-[#EB1C24] font-bold mt-2 hover:underline block"
+            >
+              Lihat Detail Formulir &rarr;
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Admin Subheader & Navigation tabs */}
+      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+        <div>
+          <h2 className="text-lg font-bold text-slate-900 font-sans flex items-center gap-2">
+            <LayoutDashboard className="w-5 h-5 text-[#EB1C24]" /> NakulaGarage Backoffice
+          </h2>
+          <p className="text-xs text-slate-500">Kelola katalog retro, pantau invoice otomatis, dan jalankan simulasi kurir 3PL.</p>
+        </div>
+
+        <div className="flex bg-slate-100 p-1 rounded-lg border border-slate-200 self-stretch md:self-auto">
+          <button
+            onClick={() => setActiveTab('overview')}
+            className={`flex-1 md:flex-initial px-4 py-2 rounded-md text-xs font-mono font-bold transition flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'overview' ? 'bg-[#EB1C24] text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Layers className="w-3.5 h-3.5" /> Overview
+          </button>
+          <button
+            onClick={() => setActiveTab('orders')}
+            className={`flex-1 md:flex-initial px-4 py-2 rounded-md text-xs font-mono font-bold transition flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'orders' ? 'bg-[#EB1C24] text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <ShoppingBag className="w-3.5 h-3.5" /> Transaksi ({orders.length})
+          </button>
+          <button
+            onClick={() => setActiveTab('inventory')}
+            className={`flex-1 md:flex-initial px-4 py-2 rounded-md text-xs font-mono font-bold transition flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'inventory' ? 'bg-[#EB1C24] text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Package className="w-3.5 h-3.5" /> Stok & Katalog
+          </button>
+        </div>
+      </div>
+
+      {successMsg && (
+        <div className="bg-emerald-50 border border-emerald-200 text-emerald-700 px-5 py-3 rounded-lg text-sm font-mono flex items-center gap-2">
+          <CheckSquare className="w-4 h-4" /> {successMsg}
+        </div>
+      )}
+
+      {/* Tab 1: Overview Dashboard */}
+      {activeTab === 'overview' && (
+        <div className="flex flex-col gap-6">
+          {/* Sales Counters Row */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="bg-white border border-slate-200 rounded-xl p-5 flex items-center justify-between shadow-sm">
+              <div>
+                <p className="text-xs font-mono text-slate-500 uppercase">Total Pendapatan</p>
+                <h3 className="text-xl font-bold text-slate-900 mt-1 font-sans">Rp {(metrics?.totalRevenue ?? 0).toLocaleString('id-ID')}</h3>
+              </div>
+              <div className="w-10 h-10 rounded-full bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600">
+                <DollarSign className="w-5 h-5" />
+              </div>
+            </div>
+
+            <div className="bg-white border border-slate-200 rounded-xl p-5 flex items-center justify-between shadow-sm">
+              <div>
+                <p className="text-xs font-mono text-slate-500 uppercase">Jumlah Invoice</p>
+                <h3 className="text-xl font-bold text-slate-900 mt-1 font-sans">{metrics.totalOrders} Transaksi</h3>
+              </div>
+              <div className="w-10 h-10 rounded-full bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-600">
+                <ShoppingBag className="w-5 h-5" />
+              </div>
+            </div>
+
+            <div className="bg-white border border-slate-200 rounded-xl p-5 flex items-center justify-between shadow-sm">
+              <div>
+                <p className="text-xs font-mono text-slate-500 uppercase">Suku Cadang Terjual</p>
+                <h3 className="text-xl font-bold text-slate-900 mt-1 font-sans">{metrics.totalItemsSold} Unit</h3>
+              </div>
+              <div className="w-10 h-10 rounded-full bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-600">
+                <Package className="w-5 h-5" />
+              </div>
+            </div>
+
+            <div className="bg-white border border-slate-200 rounded-xl p-5 flex items-center justify-between shadow-sm">
+              <div>
+                <p className="text-xs font-mono text-slate-500 uppercase">Peringatan Stok Low</p>
+                <h3 className={`text-xl font-bold mt-1 font-sans ${lowStockProducts.length > 0 ? 'text-[#EB1C24] animate-pulse' : 'text-slate-900'}`}>
+                  {lowStockProducts.length} Items
+                </h3>
+              </div>
+              <div className="w-10 h-10 rounded-full bg-red-50 border border-red-200 flex items-center justify-center text-[#EB1C24]">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+            </div>
+          </div>
+
+          {/* Sales Charts Section */}
+          <div className="flex flex-col gap-6">
+            {/* Weekly Sales Line Chart */}
+            <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-sm font-bold text-slate-900 font-sans uppercase tracking-wider flex items-center gap-1.5">
+                  <Activity className="w-4 h-4 text-[#EB1C24]" /> Penjualan Mingguan (7 Hari Terakhir)
+                </h3>
+                {chartLoading && <div className="animate-pulse flex items-center gap-1 text-xs text-slate-500"><div className="w-4 h-4 border-2 border-[#EB1C24] border-t-transparent rounded-full" /> Memuat...</div>}
+              </div>
+              {salesWeekly.length === 0 ? (
+                <p className="text-xs text-slate-400 italic py-8 text-center">Belum ada data penjualan mingguan.</p>
+              ) : (
+                <ResponsiveContainer width="100%" height={280}>
+                  <LineChart data={salesWeekly} margin={{ top: 5, right: 30, left: 20, bottom: 5 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                    <XAxis dataKey="name" tick={{ fontSize: 10, fill: '#64748b' }} axisLine={{ stroke: '#e2e8f0' }} tickLine={false} />
+                    <YAxis tick={{ fontSize: 10, fill: '#64748b' }} axisLine={false} tickLine={false} tickFormatter={(val) => `Rp ${(val/1000).toFixed(0)}k`} />
+                    <Tooltip 
+                      contentStyle={{ backgroundColor: '#1e293b', border: 'none', borderRadius: '8px', color: 'white' }}
+                      formatter={(value: number) => [`Rp ${value.toLocaleString('id-ID')}`, 'Omset']}
+                      labelFormatter={(label) => `Hari: ${label}`}
+                    />
+                    <Legend />
+                    <Line 
+                      type="monotone" 
+                      dataKey="revenue" 
+                      stroke="#EB1C24" 
+                      strokeWidth={2} 
+                      dot={{ r: 4, fill: '#EB1C24', strokeWidth: 2 }}
+                      activeDot={{ r: 6, fill: '#EB1C24' }}
+                      name="Omset (Rp)"
+                    />
+                    <Line 
+                      type="monotone" 
+                      dataKey="orders" 
+                      stroke="#3b82f6" 
+                      strokeWidth={2} 
+                      strokeDasharray="5 5"
+                      dot={{ r: 3, fill: '#3b82f6', strokeWidth: 2 }}
+                      activeDot={{ r: 5, fill: '#3b82f6' }}
+                      name="Jumlah Order"
+                      yAxisId="right"
+                    />
+                  </LineChart>
+                </ResponsiveContainer>
+              )}
+            </div>
+
+            {/* Monthly Sales Bar Chart */}
+            <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-sm font-bold text-slate-900 font-sans uppercase tracking-wider flex items-center gap-1.5">
+                  <BarChart3 className="w-4 h-4 text-[#EB1C24]" /> Penjualan Bulanan (12 Bulan Terakhir)
+                </h3>
+              </div>
+              {salesMonthly.length === 0 ? (
+                <p className="text-xs text-slate-400 italic py-8 text-center">Belum ada data penjualan bulanan.</p>
+              ) : (
+                <ResponsiveContainer width="100%" height={280}>
+                  <BarChart data={salesMonthly} margin={{ top: 5, right: 30, left: 20, bottom: 5 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                    <XAxis dataKey="name" tick={{ fontSize: 10, fill: '#64748b' }} axisLine={{ stroke: '#e2e8f0' }} tickLine={false} />
+                    <YAxis tick={{ fontSize: 10, fill: '#64748b' }} axisLine={false} tickLine={false} tickFormatter={(val) => `Rp ${(val/1000000).toFixed(1)}M`} />
+                    <Tooltip 
+                      contentStyle={{ backgroundColor: '#1e293b', border: 'none', borderRadius: '8px', color: 'white' }}
+                      formatter={(value: number) => [`Rp ${value.toLocaleString('id-ID')}`, 'Omset']}
+                      labelFormatter={(label) => `Bulan: ${label}`}
+                    />
+                    <Legend />
+                    <Bar dataKey="revenue" fill="#EB1C24" radius={[4, 4, 0, 0]} name="Omset (Rp)" />
+                    <Bar dataKey="orders" fill="#3b82f6" radius={[4, 4, 0, 0]} name="Jumlah Order" />
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
+            </div>
+
+            {/* Yearly Sales Area Chart */}
+            <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-sm font-bold text-slate-900 font-sans uppercase tracking-wider flex items-center gap-1.5">
+                  <TrendingUp className="w-4 h-4 text-[#EB1C24]" /> Penjualan Tahunan (5 Tahun Terakhir)
+                </h3>
+              </div>
+              {salesYearly.length === 0 ? (
+                <p className="text-xs text-slate-400 italic py-8 text-center">Belum ada data penjualan tahunan.</p>
+              ) : (
+                <ResponsiveContainer width="100%" height={280}>
+                  <AreaChart data={salesYearly} margin={{ top: 5, right: 30, left: 20, bottom: 5 }}>
+                    <defs>
+                      <linearGradient id="colorRevenue" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="#EB1C24" stopOpacity={0.3}/>
+                        <stop offset="95%" stopColor="#EB1C24" stopOpacity={0}/>
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                    <XAxis dataKey="name" tick={{ fontSize: 10, fill: '#64748b' }} axisLine={{ stroke: '#e2e8f0' }} tickLine={false} />
+                    <YAxis tick={{ fontSize: 10, fill: '#64748b' }} axisLine={false} tickLine={false} tickFormatter={(val) => `Rp ${(val/1000000).toFixed(1)}M`} />
+                    <Tooltip 
+                      contentStyle={{ backgroundColor: '#1e293b', border: 'none', borderRadius: '8px', color: 'white' }}
+                      formatter={(value: number) => [`Rp ${value.toLocaleString('id-ID')}`, 'Omset']}
+                      labelFormatter={(label) => `Tahun: ${label}`}
+                    />
+                    <Legend />
+                    <Area 
+                      type="monotone" 
+                      dataKey="revenue" 
+                      stroke="#EB1C24" 
+                      strokeWidth={2} 
+                      fillOpacity={1} 
+                      fill="url(#colorRevenue)"
+                      name="Omset (Rp)"
+                    />
+                  </AreaChart>
+                </ResponsiveContainer>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {/* Top Products SVG Chart Card */}
+            <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+              <h3 className="text-sm font-bold text-slate-900 mb-4 font-sans uppercase tracking-wider">Top Selling Parts (Berdasarkan Omset)</h3>
+              
+              {metrics.topProducts.length === 0 ? (
+                <p className="text-xs text-slate-400 italic py-8 text-center">Belum ada data penjualan suku cadang yang dilunasi.</p>
+              ) : (
+                <div className="flex flex-col gap-4">
+                  {metrics.topProducts.slice(0, 4).map((item, idx) => {
+                    const maxRevenue = Math.max(...metrics.topProducts.map(p => p.revenue)) || 1;
+                    const pct = (item.revenue / maxRevenue) * 100;
+                    return (
+                      <div key={idx} className="flex flex-col gap-1">
+                        <div className="flex justify-between items-center text-xs">
+                          <span className="text-slate-800 font-medium truncate max-w-[240px]">{item.name}</span>
+                          <span className="text-[#EB1C24] font-mono font-bold">Rp {(item?.revenue ?? 0).toLocaleString('id-ID')}</span>
+                        </div>
+                        <div className="flex items-center gap-3">
+                          <div className="flex-1 h-2 bg-slate-100 rounded-full overflow-hidden">
+                            <div className="h-full bg-gradient-to-r from-[#EB1C24] to-red-500 rounded-full" style={{ width: `${pct}%` }} />
+                          </div>
+                          <span className="text-[10px] text-slate-500 font-mono truncate">{item.quantity} Unit</span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Critical Low Stock Inventory Warnings */}
+            <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+              <h3 className="text-sm font-bold text-slate-900 mb-4 font-sans uppercase tracking-wider flex items-center gap-1.5 text-[#EB1C24]">
+                <AlertTriangle className="w-4 h-4 text-[#EB1C24]" /> Restock Alert (Sisa &lt;= 5 Pcs)
+              </h3>
+
+              <div className="flex flex-col gap-2">
+                {lowStockProducts.length === 0 ? (
+                  <p className="text-xs text-emerald-600 italic py-8 text-center">Seluruh persediaan suku cadang retro dalam kondisi aman.</p>
+                ) : (
+                  lowStockProducts.map(p => (
+                    <div key={p.id} className="flex justify-between items-center bg-slate-50 p-3 rounded-lg border border-slate-100 font-mono text-xs">
+                      <div>
+                        <p className="text-slate-800 font-medium">{p.name}</p>
+                        <p className="text-[10px] text-slate-400 mt-1">Part No: {p.partNumber}</p>
+                      </div>
+                      <div className="text-right">
+                        <span className="px-2 py-0.5 bg-red-50 border border-red-200 text-[#EB1C24] font-bold rounded">
+                          Sisa: {p.stock} pcs
+                        </span>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Tab 2: Orders List & Tracking Simulator */}
+      {activeTab === 'orders' && (
+        <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+          <div className="flex justify-between items-center mb-4">
+            <h3 className="text-sm font-bold text-slate-900 font-sans uppercase tracking-wider">Daftar Transaksi Suku Cadang</h3>
+            <p className="text-xs font-mono text-slate-500">Total Invoice: {orders.length}</p>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs font-mono">
+              <thead>
+                <tr className="border-b border-slate-200 text-slate-500 uppercase tracking-wider">
+                  <th className="py-3 px-4">Invoice ID</th>
+                  <th className="py-3 px-4">Pelanggan</th>
+                  <th className="py-3 px-4">Sparepart</th>
+                  <th className="py-3 px-4">Metode Bayar</th>
+                  <th className="py-3 px-4">Total</th>
+                  <th className="py-3 px-4">Logistik 3PL</th>
+                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4 text-center">Aksi Simulasi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-slate-700">
+                {orders.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="py-8 text-center text-slate-400 italic">Belum ada transaksi pembelian.</td>
+                  </tr>
+                ) : (
+                  orders.map((o) => (
+                    <tr key={o.id} className="hover:bg-slate-50/80 transition">
+                      <td className="py-3 px-4 font-bold text-slate-800">{o.id}</td>
+                      <td className="py-3 px-4 font-sans">
+                        <p className="font-bold text-slate-800">{o.customerName}</p>
+                        <p className="text-[10px] text-slate-400 mt-0.5 font-mono">{o.customerEmail}</p>
+                      </td>
+                      <td className="py-3 px-4">
+                        {o.items.map((item, idx) => (
+                          <div key={idx} className="truncate max-w-[150px] text-slate-600 font-sans" title={item.product.name}>
+                            • {item.product.name} (x{item.quantity})
+                          </div>
+                        ))}
+                      </td>
+                      <td className="py-3 px-4 text-[11px] font-sans">
+                        <span className="text-slate-800 font-semibold">{o.paymentMethod}</span>
+                        {o.paymentMethod === 'Virtual Account' && (
+                          <span className="block text-[9px] text-[#EB1C24] mt-0.5 font-mono">{o.paymentDetails.bankCode}: {o.paymentDetails.vaNumber}</span>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 text-[#EB1C24] font-bold">
+                        Rp {(o.total ?? 0).toLocaleString('id-ID')}
+                      </td>
+                      <td className="py-3 px-4 font-sans">
+                        <span className="text-slate-800 font-bold">{o.shippingCourier}</span>
+                        {o.trackingNumber ? (
+                          <span className="block text-[9px] text-[#EB1C24] mt-0.5 font-mono">{o.trackingNumber}</span>
+                        ) : (
+                          <span className="block text-[9px] text-slate-400 mt-0.5 font-mono">Menunggu pickup</span>
+                        )}
+                      </td>
+                      <td className="py-3 px-4">
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                          o.status === 'Delivered'
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            : o.status === 'Shipped'
+                            ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                            : o.status === 'Pending'
+                            ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                            : 'bg-slate-100 text-slate-700 border border-slate-200'
+                        }`}>
+                          {o.status}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 flex flex-col gap-1 items-stretch max-w-[150px] mx-auto">
+                        <button
+                          onClick={() => setViewingOrder(o)}
+                          className="bg-slate-900 hover:bg-slate-850 text-white font-sans text-[10px] font-bold py-1 px-2 rounded transition text-center cursor-pointer flex items-center justify-center gap-1"
+                        >
+                          <FileText className="w-3 h-3" /> Lihat Formulir
+                        </button>
+                        
+                        {o.status === 'Pending' && (
+                          <button
+                            onClick={() => handleSimulatePayment(o.id)}
+                            className="bg-emerald-600 hover:bg-emerald-700 text-white font-sans text-[10px] font-bold py-1 px-2 rounded transition text-center cursor-pointer"
+                          >
+                            Simulasi Bayar 💸
+                          </button>
+                        )}
+                        {o.status !== 'Delivered' && (
+                          <button
+                            onClick={() => handleSimulateTrackingClick(o.id)}
+                            className="bg-[#EB1C24] hover:bg-[#CC141B] text-white font-sans text-[10px] font-bold py-1 px-2 rounded transition text-center flex items-center justify-center gap-1 cursor-pointer"
+                          >
+                            <Truck className="w-3.5 h-3.5" /> Maju Kurir ⚡
+                          </button>
+                        )}
+                        <button
+                          onClick={() => {
+                            setUpdatingOrderId(o.id);
+                            setOrderStatusVal(o.status);
+                          }}
+                          className="bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 font-sans text-[10px] py-1 px-2 rounded transition text-center cursor-pointer"
+                        >
+                          Ubah Status Manual
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Tab 3: Products Catalog Inventory Management */}
+      {activeTab === 'inventory' && (
+        <div className="flex flex-col gap-6">
+          {/* Full-width catalog table header */}
+          <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+            <div>
+              <h3 className="text-base font-bold text-slate-900 font-sans uppercase tracking-wider flex items-center gap-1.5">
+                <Package className="w-5 h-5 text-[#EB1C24]" /> Katalog Inventori
+              </h3>
+              <p className="text-xs text-slate-500 mt-1">Kelola stok, detail suku cadang, unggah foto, dan kecocokan model retro.</p>
+            </div>
+            <button
+              onClick={() => {
+                resetForm();
+                setIsAddingNew(true);
+              }}
+              className="px-5 py-3 bg-[#EB1C24] hover:bg-[#CC141B] text-white text-xs font-bold uppercase tracking-wider rounded-xl shadow-md shadow-red-600/10 transition flex items-center gap-2 cursor-pointer self-stretch sm:self-auto justify-center"
+            >
+              <PlusCircle className="w-4 h-4" /> Tambah Suku Cadang Baru
+            </button>
+          </div>
+
+          {/* Search & Filter Bar */}
+          <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-col sm:flex-row gap-4">
+            <div className="flex-1 relative">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+              <input
+                type="text"
+                placeholder="Cari nama, part number, kategori..."
+                value={productSearch}
+                onChange={(e) => setProductSearch(e.target.value)}
+                className="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm font-mono text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#EB1C24] focus:ring-2 focus:ring-[#EB1C24]/10 transition-all"
+              />
+            </div>
+            <select
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              className="sm:w-48 px-4 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm font-mono text-slate-800 focus:outline-none focus:border-[#EB1C24] focus:ring-2 focus:ring-[#EB1C24]/10 transition-all"
+            >
+              <option value="">Semua Kategori</option>
+              {Array.from(new Set(products.map(p => p.category))).map(cat => (
+                <option key={cat} value={cat}>{cat}</option>
+              ))}
+            </select>
+          </div>
+
+          {/* Full-width Product list table */}
+          <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+            <div className="flex justify-between items-center mb-4 pb-3 border-b border-slate-100">
+              <h4 className="text-xs font-mono font-bold text-slate-500 uppercase">DAFTAR AKTIF INVENTORI ({filteredProducts.length} ITEM)</h4>
+              <span className="text-[11px] text-slate-400 font-mono italic">Pencet ikon ubah/hapus di kanan untuk mengelola item</span>
+            </div>
+            
+            <div className="overflow-y-auto max-h-[600px] pr-2">
+              <div className="flex flex-col gap-3">
+                {filteredProducts.length === 0 ? (
+                  <p className="text-xs text-slate-400 italic py-12 text-center font-mono">Tidak ada suku cadang yang cocok dengan filter.</p>
+                ) : (
+                  filteredProducts.map((p) => (
+                    <div key={p.id} className="bg-slate-50 border border-slate-200 hover:border-slate-300 rounded-xl p-4 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 transition">
+                      <div className="flex items-center gap-4">
+                        <div className="relative shrink-0">
+                          <img
+                            src={p.image}
+                            alt={p.name}
+                            className="w-16 h-16 object-cover rounded-lg border border-slate-200 bg-white"
+                            referrerPolicy="no-referrer"
+                          />
+                          {p.images && p.images.length > 1 && (
+                            <span className="absolute -bottom-1 -right-1 bg-slate-900 text-white font-mono font-bold text-[9px] px-1.5 py-0.5 rounded-full border border-white">
+                              +{p.images.length}
+                            </span>
+                          )}
+                        </div>
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="px-1.5 py-0.5 bg-red-50 text-[#EB1C24] font-mono font-bold text-[9px] border border-red-100 rounded">
+                              {p.category}
+                            </span>
+                            <span className="font-mono text-[10px] text-slate-500 font-bold bg-white px-1.5 py-0.5 rounded border border-slate-200">
+                              Part OEM: {p.partNumber}
+                            </span>
+                          </div>
+                          <h4 className="font-bold text-slate-900 text-sm mt-1.5 font-sans leading-tight">{p.name}</h4>
+                          <p className="text-[11px] font-mono text-slate-500 mt-1">
+                            Kecocokan: <span className="text-slate-700 font-semibold">{p.compatibility}</span>
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between sm:justify-end gap-6 w-full sm:w-auto font-mono text-xs">
+                        <div className="text-left sm:text-right">
+                          <p className="text-[#EB1C24] font-bold text-sm">Rp {(p?.price ?? 0).toLocaleString('id-ID')}</p>
+                          <p className={`text-[10px] mt-1 ${p.stock <= 5 ? 'text-[#EB1C24] font-bold' : 'text-slate-500'}`}>
+                            Stok: <span className="font-bold">{p.stock}</span> pcs • Berat: {p.weight}g
+                          </p>
+                          <p className="text-[9px] text-slate-400 font-mono mt-0.5">
+                            Ukuran: {p.length || 0} x {p.width || 0} x {p.height || 0} cm
+                          </p>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <button
+                            onClick={() => handleEditClick(p)}
+                            className="p-2.5 bg-white border border-slate-200 text-slate-600 hover:border-[#EB1C24] hover:text-[#EB1C24] rounded-lg transition cursor-pointer shadow-xs"
+                            title="Ubah Suku Cadang"
+                          >
+                            <Edit className="w-4 h-4" />
+                          </button>
+                          <button
+                            onClick={() => handleDeleteClick(p.id)}
+                            className="p-2.5 bg-white border border-slate-200 text-red-600 hover:border-red-400 hover:bg-red-50 rounded-lg transition cursor-pointer shadow-xs"
+                            title="Hapus Suku Cadang"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* DEDICATED FULL FOCUS MODAL FOR ADDING & EDITING PRODUCTS */}
+          {isAddingNew && (
+            <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-md flex items-center justify-center p-4 sm:p-6 z-50 overflow-y-auto">
+              <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-5xl shadow-2xl flex flex-col my-8">
+                {/* Modal Header */}
+                <div className="p-6 border-b border-slate-200 flex justify-between items-center bg-slate-50 rounded-t-2xl">
+                  <div>
+                    <h3 className="text-base font-bold text-slate-900 uppercase tracking-wider flex items-center gap-2">
+                      {isEditing ? <Edit className="w-5 h-5 text-[#EB1C24]" /> : <PlusCircle className="w-5 h-5 text-[#EB1C24]" />}
+                      {isEditing ? 'Ubah Informasi Suku Cadang JDM' : 'Tambahkan Suku Cadang Baru'}
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-1">Fokus input detail spesifikasi restorasi suku cadang retro dengan performa optimal.</p>
+                  </div>
+                  <button
+                    onClick={resetForm}
+                    className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition cursor-pointer"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+
+                {/* Modal Content Form */}
+                <form onSubmit={handleProductSubmit} className="flex-1 overflow-y-auto p-6 sm:p-8 max-h-[72vh]">
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+                    
+                    {/* Left Column: Multi-Photo Finder Uploader (5 Cols) */}
+                    <div className="lg:col-span-5 flex flex-col gap-4">
+                      <div>
+                        <label className="text-slate-800 text-xs font-bold uppercase tracking-wider block mb-1">
+                          Galeri Foto Produk ({formImages.length} / 9) <span className="text-[#EB1C24]">*</span>
+                        </label>
+                        <p className="text-[11px] text-slate-500">Mendukung unggahan maksimal 9 foto. Foto pertama otomatis menjadi cover utama di katalog.</p>
+                        {isUploadingImages && (
+                          <p className="text-[11px] text-[#EB1C24] font-semibold mt-1">Mengunggah foto ke cloud storage...</p>
+                        )}
+                      </div>
+
+                      {/* Hidden input file for Native Finder */}
+                      <input
+                        type="file"
+                        id="product-images-input"
+                        multiple
+                        accept="image/*"
+                        onChange={handleImageFileChange}
+                        disabled={isUploadingImages}
+                        className="hidden"
+                      />
+
+                      {/* Upload Box Dropzone / Button */}
+                      {formImages.length === 0 ? (
+                        <label
+                          htmlFor="product-images-input"
+                          className="border-2 border-dashed border-slate-300 hover:border-[#EB1C24] rounded-2xl p-8 flex flex-col items-center justify-center gap-3 text-center transition cursor-pointer bg-slate-50 hover:bg-red-50/20 group h-64"
+                        >
+                          <div className="w-12 h-12 rounded-full bg-white border border-slate-200 group-hover:bg-red-50 flex items-center justify-center text-slate-400 group-hover:text-[#EB1C24] transition shadow-xs">
+                            <Camera className="w-6 h-6" />
+                          </div>
+                          <div>
+                            <p className="font-bold text-slate-800 text-sm">MASUKKAN FOTO PRODUK</p>
+                            <p className="text-[11px] text-slate-500 mt-1 font-mono leading-tight">Tekan untuk membuka pencari berkas (finder).<br />Maksimal 9 foto.</p>
+                          </div>
+                        </label>
+                      ) : (
+                        <div className="flex flex-col gap-3">
+                          {/* Image Grid Preview */}
+                          <div className="grid grid-cols-3 gap-3">
+                            {formImages.map((img, idx) => (
+                              <div key={idx} className="relative aspect-square bg-slate-100 rounded-xl overflow-hidden border border-slate-200 group">
+                                <img src={img} alt={`Preview ${idx + 1}`} className="w-full h-full object-cover" />
+                                
+                                {/* Primary Cover Stamp */}
+                                {idx === 0 && (
+                                  <span className="absolute top-1 left-1 bg-[#EB1C24] text-white text-[8px] font-bold font-mono px-1.5 py-0.5 rounded shadow-xs uppercase tracking-wider scale-95 origin-top-left">
+                                    Cover Utama
+                                  </span>
+                                )}
+
+                                <span className="absolute bottom-1 left-1 bg-slate-900/60 text-white text-[8px] font-bold font-mono px-1 py-0.5 rounded scale-95 origin-bottom-left">
+                                  {idx + 1}/9
+                                </span>
+
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveImage(idx)}
+                                  className="absolute top-1 right-1 p-1 bg-white hover:bg-[#EB1C24] text-slate-700 hover:text-white rounded-full transition shadow-sm cursor-pointer"
+                                  title="Hapus Foto"
+                                >
+                                  <X className="w-3 h-3" />
+                                </button>
+                              </div>
+                            ))}
+
+                            {/* Additional trigger inside grid if count < 9 */}
+                            {formImages.length < 9 && (
+                              <label
+                                htmlFor="product-images-input"
+                                className="aspect-square border-2 border-dashed border-slate-300 hover:border-[#EB1C24] rounded-xl flex flex-col items-center justify-center gap-1.5 cursor-pointer transition bg-slate-50 hover:bg-red-50/10 text-slate-400 hover:text-[#EB1C24]"
+                              >
+                                <Camera className="w-5 h-5" />
+                                <span className="text-[9px] font-bold uppercase tracking-wider font-mono">Tambah Foto</span>
+                              </label>
+                            )}
+                          </div>
+
+                          <div className="flex justify-between items-center bg-slate-50 border border-slate-200 rounded-lg p-2.5 mt-1">
+                            <span className="text-[10px] text-slate-500 font-mono">Bisa tambah foto lagi hingga maksimal 9 foto</span>
+                            <label
+                              htmlFor="product-images-input"
+                              className="text-[10px] bg-white border border-slate-200 hover:border-[#EB1C24] hover:text-[#EB1C24] font-bold py-1 px-2.5 rounded transition cursor-pointer text-[#EB1C24]"
+                            >
+                              Buka Finder
+                            </label>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Right Column: Detailed form inputs (7 Cols) */}
+                    <div className="lg:col-span-7 flex flex-col gap-4 text-xs">
+                      
+                      {/* Product Name */}
+                      <div className="flex flex-col gap-1">
+                        <label className="text-slate-800 font-bold font-mono">Nama Suku Cadang *</label>
+                        <input
+                          type="text"
+                          required
+                          value={formName}
+                          onChange={(e) => setFormName(e.target.value)}
+                          placeholder="Contoh: Lampu Depan Sprinter Trueno AE86 Retractable"
+                          className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 text-xs focus:outline-none focus:border-[#EB1C24] focus:ring-1 focus:ring-[#EB1C24] transition font-sans text-sm"
+                        />
+                      </div>
+
+                      {/* Price and Stock */}
+                      <div className="grid grid-cols-2 gap-4">
+                        <div className="flex flex-col gap-1">
+                          <label className="text-slate-800 font-bold font-mono">Harga (Rupiah) *</label>
+                          <div className="relative">
+                            <span className="absolute left-3 top-2 text-slate-400 font-sans font-bold">Rp</span>
+                            <input
+                              type="number"
+                              required
+                              value={formPrice}
+                              onChange={(e) => setFormPrice(e.target.value)}
+                              placeholder="Contoh: 1200000"
+                              className="w-full bg-slate-50 border border-slate-200 rounded-lg pl-9 pr-3 py-2 text-slate-800 focus:outline-none focus:border-[#EB1C24] focus:ring-1 focus:ring-[#EB1C24] transition font-mono font-bold"
+                            />
+                          </div>
+                        </div>
+                        <div className="flex flex-col gap-1">
+                          <label className="text-slate-800 font-bold font-mono">Stok Persediaan *</label>
+                          <input
+                            type="number"
+                            required
+                            value={formStock}
+                            onChange={(e) => setFormStock(e.target.value)}
+                            placeholder="Contoh: 10"
+                            className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-[#EB1C24] focus:ring-1 focus:ring-[#EB1C24] transition font-mono font-bold"
+                          />
+                        </div>
+                      </div>
+
+                      {/* DITAMBAHKAN: Kondisi Barang & Diskon Special Deals */}
+                      <div className="grid grid-cols-2 gap-4">
+                        <div className="flex flex-col gap-1">
+                          <label className="text-slate-800 font-bold font-mono">Kondisi Barang *</label>
+                          <select
+                            required
+                            value={formCondition}
+                            onChange={(e) => setFormCondition(e.target.value as 'New' | 'Used' | 'NOS')}
+                            className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-[#EB1C24] focus:ring-1 focus:ring-[#EB1C24] transition font-sans text-xs"
+                          >
+                            <option value="New">Baru (New)</option>
+                            <option value="Used">Bekas (Used)</option>
+                            <option value="NOS">NOS (New Old Stock)</option>
+                          </select>
+                        </div>
+                        <div className="flex flex-col gap-1">
+                          <label className="text-slate-800 font-bold font-mono">Diskon Special Deals (%)</label>
+                          <div className="relative">
+                            <input
+                              type="number"
+                              min={0}
+                              max={100}
+                              value={formDiscountPercent}
+                              onChange={(e) => setFormDiscountPercent(e.target.value)}
+                              placeholder="Contoh: 15 (kosongkan jika tidak diskon)"
+                              className="w-full bg-slate-50 border border-slate-200 rounded-lg pl-3 pr-8 py-2 text-slate-800 focus:outline-none focus:border-[#EB1C24] focus:ring-1 focus:ring-[#EB1C24] transition font-mono font-bold"
+                            />
+                            <span className="absolute right-3 top-2 text-slate-400 font-mono text-[10px]">%</span>
+                          </div>
+                          <span className="text-[10px] text-slate-400 mt-0.5">
+                            Isi 0 atau kosongkan untuk harga normal. Isi &gt; 0 supaya suku cadang otomatis tampil di bagian "Special Deals Parts" di katalog.
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Part Number and Weight */}
+                      <div className="grid grid-cols-2 gap-4">
+                        <div className="flex flex-col gap-1">
+                          <label className="text-slate-800 font-bold font-mono">Part Number</label>
+                          <input
+                            type="text"
+                            value={formPartNumber}
+                            onChange={(e) => setFormPartNumber(e.target.value)}
+                            placeholder="Contoh: 81510-12160"
+                            className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-[#EB1C24] focus:ring-1 focus:ring-[#EB1C24] transition font-mono"
+                          />
+                        </div>
+                        <div className="flex flex-col gap-1">
+                          <label className="text-slate-800 font-bold font-mono">Estimasi Berat Suku Cadang (Gram) *</label>
+                          <div className="relative">
+                            <input
+                              type="number"
+                              required
+                              value={formWeight}
+                              onChange={(e) => setFormWeight(e.target.value)}
+                              placeholder="Contoh: 1200"
+                              className="w-full bg-slate-50 border border-slate-200 rounded-lg pl-3 pr-12 py-2 text-slate-800 focus:outline-none focus:border-[#EB1C24] focus:ring-1 focus:ring-[#EB1C24] transition font-mono"
+                            />
+                            <span className="absolute right-3 top-2 text-slate-400 font-mono text-[10px]">Gram</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Category and Compatibility */}
+                      <div className="grid grid-cols-2 gap-4">
+                        <div className="flex flex-col gap-1">
+                          <label className="text-slate-800 font-bold font-mono">Kategori Suku Cadang</label>
+                          <select
+                            value={formCategory}
+                            onChange={(e) => setFormCategory(e.target.value)}
+                            className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-[#EB1C24] focus:ring-1 focus:ring-[#EB1C24] transition font-sans text-xs"
+                          >
+                            {categories.map((cat, i) => (
+                              <option key={i} value={cat}>{cat}</option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="flex flex-col gap-1">
+                          <label className="text-slate-800 font-bold font-mono">Kecocokan Mobil</label>
+                          <input
+                            type="text"
+                            value={formCompatibility}
+                            onChange={(e) => setFormCompatibility(e.target.value)}
+                            placeholder="Contoh: Toyota Corolla Levin AE86 GT-Apex"
+                            className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-[#EB1C24] focus:ring-1 focus:ring-[#EB1C24] transition font-sans"
+                          />
+                        </div>
+                      </div>
+
+                      {/* DITAMBAHKAN: Kolom Input Baru untuk Dimensi Suku Cadang (Panjang, Lebar, Tinggi) */}
+                      <div className="grid grid-cols-3 gap-3">
+                        <div className="flex flex-col gap-1">
+                          <label className="text-slate-800 font-bold font-mono">Panjang *</label>
+                          <div className="relative">
+                            <input
+                              type="number"
+                              required
+                              value={formLength}
+                              onChange={(e) => setFormLength(e.target.value)}
+                              placeholder="cm"
+                              className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-[#EB1C24] transition font-mono"
+                            />
+                            <span className="absolute right-2 top-2 text-slate-400 font-mono text-[9px]">cm</span>
+                          </div>
+                        </div>
+                        <div className="flex flex-col gap-1">
+                          <label className="text-slate-800 font-bold font-mono">Lebar *</label>
+                          <div className="relative">
+                            <input
+                              type="number"
+                              required
+                              value={formWidth}
+                              onChange={(e) => setFormWidth(e.target.value)}
+                              placeholder="cm"
+                              className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-[#EB1C24] transition font-mono"
+                            />
+                            <span className="absolute right-2 top-2 text-slate-400 font-mono text-[9px]">cm</span>
+                          </div>
+                        </div>
+                        <div className="flex flex-col gap-1">
+                          <label className="text-slate-800 font-bold font-mono">Tinggi *</label>
+                          <div className="relative">
+                            <input
+                              type="number"
+                              required
+                              value={formHeight}
+                              onChange={(e) => setFormHeight(e.target.value)}
+                              placeholder="cm"
+                              className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-[#EB1C24] transition font-mono"
+                            />
+                            <span className="absolute right-2 top-2 text-slate-400 font-mono text-[9px]">m</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Description */}
+                      <div className="flex flex-col gap-1">
+                        <label className="text-slate-800 font-bold font-mono">Deskripsi & Spesifikasi Lengkap Suku Cadang</label>
+                        <textarea
+                          rows={5}
+                          value={formDesc}
+                          onChange={(e) => setFormDesc(e.target.value)}
+                          placeholder="Berikan spesifikasi teknis restorasi yang mendalam, petunjuk instalasi, dan kondisi fisik suku cadang secara detail..."
+                          className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-[#EB1C24] focus:ring-1 focus:ring-[#EB1C24] transition font-sans text-xs leading-relaxed"
+                        />
+                      </div>
+
+                    </div>
+                  </div>
+
+                  {/* Modal Action Buttons Footer */}
+                  <div className="flex gap-3 justify-end pt-6 mt-6 border-t border-slate-200">
+                    <button
+                      type="button"
+                      onClick={resetForm}
+                      className="px-5 py-3 bg-slate-100 border border-slate-200 hover:bg-slate-200 text-slate-700 font-bold rounded-xl transition cursor-pointer text-xs"
+                    >
+                      Batal
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={isUploadingImages}
+                      className="px-6 py-3 bg-[#EB1C24] hover:bg-[#CC141B] disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold rounded-xl transition flex items-center gap-1.5 cursor-pointer text-xs uppercase tracking-wider"
+                    >
+                      <Save className="w-4 h-4" />
+                      {isUploadingImages ? 'Menunggu Upload Foto...' : (isEditing ? 'Simpan Perubahan Suku Cadang' : 'Publish Suku Cadang Baru')}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Manual Status Modification Overlay */}
+      {updatingOrderId && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+          <div className="bg-white border border-slate-200 rounded-xl p-6 w-full max-w-md shadow-xl">
+            <h3 className="text-sm font-bold text-slate-900 font-sans mb-3 flex items-center gap-1.5 uppercase">
+              <RefreshCcw className="w-4 h-4 text-[#EB1C24]" /> Ubah Status Transaksi {updatingOrderId}
+            </h3>
+
+            <form onSubmit={handleUpdateStatusSubmit} className="flex flex-col gap-4 text-xs font-mono">
+              <div className="flex flex-col gap-1">
+                <label className="text-slate-500">Pilih Status Utama *</label>
+                <select
+                  value={orderStatusVal}
+                  onChange={(e) => setOrderStatusVal(e.target.value as OrderStatus)}
+                  className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 text-xs focus:outline-none focus:border-[#EB1C24]"
+                >
+                  <option value="Pending">Pending (Menunggu Pembayaran)</option>
+                  <option value="Paid">Paid (Pembayaran Otomatis Lunas)</option>
+                  <option value="Processing">Processing (Sedang Dipacking)</option>
+                  <option value="Shipped">Shipped (Sudah di Kurir)</option>
+                  <option value="Delivered">Delivered (Telah Diterima)</option>
+                </select>
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <label className="text-slate-500">Lokasi Aktivitas (Opsional)</label>
+                <input
+                  type="text"
+                  value={orderLocVal}
+                  onChange={(e) => setOrderLocVal(e.target.value)}
+                  placeholder="Contoh: Jakarta Transit Hub"
+                  className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-[#EB1C24]"
+                />
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <label className="text-slate-500">Deskripsi Riwayat Aktivitas (Opsional)</label>
+                <textarea
+                  rows={3}
+                  value={orderDescVal}
+                  onChange={(e) => setOrderDescVal(e.target.value)}
+                  placeholder="Contoh: Paket sedang dipindahkan ke armada JNE..."
+                  className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-[#EB1C24]"
+                />
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <label className="text-slate-500">Nomor Resi (Opsional)</label>
+                <input
+                  type="text"
+                  value={orderTrackingVal}
+                  onChange={(e) => setOrderTrackingVal(e.target.value)}
+                  placeholder="Contoh: JNE-1234567890"
+                  className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-[#EB1C24] font-mono text-xs"
+                />
+                <p className="text-[10px] text-slate-400 mt-0.5">Biarkan kosong agar sistem generate otomatis saat status = Shipped</p>
+              </div>
+
+              <div className="flex gap-2.5 justify-end">
+                <button
+                  type="button"
+                  onClick={() => setUpdatingOrderId(null)}
+                  className="px-4 py-2 bg-slate-100 border border-slate-200 hover:bg-slate-200 text-slate-700 rounded-lg transition cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 bg-[#EB1C24] hover:bg-[#CC141B] text-white font-bold rounded-lg transition cursor-pointer"
+                >
+                  Simpan Status
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* DETAIL FORMULIR: Jendela modal pop-up lengkap untuk melihat data sensitif pelanggan */}
+      {viewingOrder && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-md flex items-center justify-center p-4 z-50 overflow-y-auto">
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-2xl shadow-2xl flex flex-col my-8 font-sans">
+            
+            {/* Modal Header */}
+            <div className="p-6 border-b border-slate-200 flex justify-between items-center bg-slate-50 rounded-t-2xl">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 uppercase tracking-wider flex items-center gap-2">
+                  <FileText className="w-5 h-5 text-[#EB1C24]" />
+                  Detail Formulir Pemesanan {viewingOrder.id}
+                </h3>
+                <p className="text-xs text-slate-500 mt-1">Data identitas lengkap pembeli dan alamat pengiriman logistik 3PL.</p>
+              </div>
+              <button
+                onClick={() => setViewingOrder(null)}
+                className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Modal Content */}
+            <div className="p-6 sm:p-8 space-y-6 text-xs leading-relaxed">
+              
+              {/* Seksi 1: Data Identitas Pelanggan */}
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
+                <h4 className="font-bold text-slate-900 uppercase tracking-wider border-b border-slate-200 pb-1.5 flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-emerald-600" /> Identitas Pelanggan
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-slate-700">
+                  <div>
+                    <span className="text-slate-400 font-mono">Nama Lengkap:</span>
+                    <p className="font-bold text-slate-900 text-sm mt-0.5">{viewingOrder.customerName}</p>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 font-mono">No. Telepon:</span>
+                    <p className="font-bold text-slate-900 text-sm mt-0.5 flex items-center gap-1">
+                      <Phone className="w-3.5 h-3.5 text-[#EB1C24]" /> {viewingOrder.customerPhone}
+                    </p>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <span className="text-slate-400 font-mono">Alamat Email:</span>
+                    <p className="font-bold text-slate-900 text-sm mt-0.5 flex items-center gap-1">
+                      <Mail className="w-3.5 h-3.5 text-slate-500" /> {viewingOrder.customerEmail}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Seksi 2: Alamat Pengiriman (Sangat Sensitif) */}
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
+                <h4 className="font-bold text-slate-900 uppercase tracking-wider border-b border-slate-200 pb-1.5 flex items-center gap-1.5">
+                  <MapPin className="w-4 h-4 text-[#EB1C24]" /> Alamat Pengiriman
+                </h4>
+                <div className="text-slate-800 bg-white border border-slate-200 p-4 rounded-lg flex items-start gap-2.5">
+                  <MapPin className="w-5 h-5 text-[#EB1C24] shrink-0 mt-0.5 animate-bounce" />
+                  <p className="font-sans text-sm font-semibold leading-relaxed">{viewingOrder.customerAddress}</p>
+                </div>
+              </div>
+
+              {/* Seksi 3: Daftar Suku Cadang JDM yang Dibeli */}
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
+                <h4 className="font-bold text-slate-900 uppercase tracking-wider border-b border-slate-200 pb-1.5 flex items-center gap-1.5">
+                  <Package className="w-4 h-4 text-[#EB1C24]" /> Rincian Keranjang Belanja
+                </h4>
+                <div className="space-y-2">
+                  {viewingOrder.items.map((item, idx) => (
+                    <div key={idx} className="bg-white border border-slate-200 rounded-lg p-3 flex justify-between items-center">
+                      <div>
+                        <p className="font-bold text-slate-900 text-sm">{item.product.name}</p>
+                        <p className="text-[10px] text-slate-400 mt-0.5 font-mono">Part No: {item.product.partNumber} • {item.product.category}</p>
+                      </div>
+                      <div className="text-right font-mono">
+                        <p className="font-bold text-slate-800">{item.quantity} Unit</p>
+                        <p className="text-[10px] text-slate-400">Rp {((item.product?.price ?? 0) * item.quantity).toLocaleString('id-ID')}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Seksi 4: Finansial & Pembayaran */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2 font-mono">
+                  <p className="font-sans font-bold text-slate-900 uppercase tracking-wider border-b border-slate-200 pb-1.5">Informasi Bayar</p>
+                  <div className="flex justify-between">
+                    <span className="text-slate-400">Metode:</span>
+                    <span className="text-slate-800 font-bold">{viewingOrder.paymentMethod}</span>
+                  </div>
+                  {viewingOrder.paymentMethod === 'Virtual Account' && (
+                    <div className="flex justify-between">
+                      <span className="text-slate-400">VA:</span>
+                      <span className="text-slate-800 font-bold">{viewingOrder.paymentDetails.bankCode}: {viewingOrder.paymentDetails.vaNumber}</span>
+                    </div>
+                  )}
+                  <div className="flex justify-between">
+                    <span className="text-slate-400">Status Sesi:</span>
+                    <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                      viewingOrder.status === 'Delivered' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'
+                    }`}>{viewingOrder.status}</span>
+                  </div>
+                </div>
+
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2 font-mono text-right">
+                  <p className="font-sans font-bold text-slate-900 uppercase tracking-wider border-b border-slate-200 pb-1.5 text-left sm:text-right">Biaya Invoice</p>
+                  <div className="flex justify-between sm:justify-end sm:gap-4">
+                    <span className="text-slate-400">Subtotal:</span>
+                    <span className="text-slate-800 font-bold">Rp {(viewingOrder?.subtotal ?? 0).toLocaleString('id-ID')}</span>
+                  </div>
+                  <div className="flex justify-between sm:justify-end sm:gap-4">
+                    <span className="text-slate-400">Ongkir:</span>
+                    <span className="text-slate-800">Rp {(viewingOrder?.shippingFee ?? 0).toLocaleString('id-ID')}</span>
+                  </div>
+                  <div className="h-px bg-slate-200 my-1" />
+                  <div className="flex justify-between sm:justify-end sm:gap-4 items-center">
+                    <span className="font-sans font-bold text-slate-900">TOTAL NET:</span>
+                    <span className="text-[#EB1C24] font-black text-sm">Rp {(viewingOrder?.total ?? 0).toLocaleString('id-ID')}</span>
+                  </div>
+                </div>
+              </div>
+
+            </div>
+
+            {/* Modal Footer */}
+            <div className="p-6 border-t border-slate-200 bg-slate-50 rounded-b-2xl flex justify-end">
+              <button
+                onClick={() => setViewingOrder(null)}
+                className="px-5 py-2.5 bg-slate-950 hover:bg-slate-900 text-white font-bold rounded-xl transition cursor-pointer text-xs uppercase tracking-wider"
+              >
+                Tutup Detail
+              </button>
+            </div>
+
+          </div>
+        </div>
+      )}
+
+    </div>
+  );
+}
