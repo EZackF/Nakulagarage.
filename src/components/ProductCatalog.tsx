@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { Product } from '../types';
 import { SPAREPART_CATEGORIES } from './CategoryPanel';
+import { matchesBrand, matchesModel } from '../lib/carFilter';
 
 interface ProductCatalogProps {
   products: Product[];
@@ -25,6 +26,11 @@ interface ProductCatalogProps {
   onToggleLike?: (id: string) => void;
   /** When true, only show liked products */
   isWishlistView?: boolean;
+  /** Filter merek & model mobil (dikelola App.tsx) */
+  selectedBrand?: string;
+  selectedModel?: string;
+  onSelectCar?: (brand: string, model: string) => void;
+  onResetFilters?: () => void;
 }
 
 const categories = [
@@ -33,23 +39,24 @@ const categories = [
   'Special Deals Parts',
 ];
 
-const popularToyotas = [
-  { name: 'Corolla DX KE70', image: 'https://images.unsplash.com/photo-1502161254066-6c74afbf07aa?auto=format&fit=crop&q=80&w=250', query: 'Corolla' },
-  { name: 'Sprinter Trueno AE86', image: 'https://images.unsplash.com/photo-1617814076367-b759c7d7e738?auto=format&fit=crop&q=80&w=250', query: 'AE86' },
-  { name: 'Starlet KP61', image: 'https://images.unsplash.com/photo-1511919884226-fd3cad34687c?auto=format&fit=crop&q=80&w=250', query: 'Starlet' },
-  { name: 'Land Cruiser FJ40', image: 'https://images.unsplash.com/photo-1494976388531-d1058494cdd8?auto=format&fit=crop&q=80&w=250', query: 'Cruiser' },
-  { name: 'Hilux Retro RN20', image: 'https://images.unsplash.com/photo-1553440569-bcc63803a83d?auto=format&fit=crop&q=80&w=250', query: 'Hilux' },
-  { name: 'Celica TA22', image: 'https://images.unsplash.com/photo-1544636331-e26879cd4d9b?auto=format&fit=crop&q=80&w=250', query: 'Celica' },
-  { name: 'Crown S120', image: 'https://images.unsplash.com/photo-1555215695-3004980ad54e?auto=format&fit=crop&q=80&w=250', query: 'Crown' },
-  { name: 'Supra MK2', image: 'https://images.unsplash.com/photo-1542362567-b07e54358753?auto=format&fit=crop&q=80&w=250', query: 'Supra' },
-  { name: 'MR2 AW11', image: 'https://images.unsplash.com/photo-1568605117036-5fe5e7bab0b7?auto=format&fit=crop&q=80&w=250', query: 'MR2' },
-  { name: 'Cressida MX63', image: 'https://images.unsplash.com/photo-1583267746897-2cf415887172?auto=format&fit=crop&q=80&w=250', query: 'Cressida' },
-  { name: 'Corolla Levin AE92', image: 'https://images.unsplash.com/photo-1525609004556-c46c7d6cf023?auto=format&fit=crop&q=80&w=250', query: 'Levin' },
-  { name: 'Chaser X100', image: 'https://images.unsplash.com/photo-1492144534655-ae79c964c9d7?auto=format&fit=crop&q=80&w=250', query: 'Chaser' },
-  { name: 'Soarer Z20', image: 'https://images.unsplash.com/photo-1583121274602-3e2820c69888?auto=format&fit=crop&q=80&w=250', query: 'Soarer' },
-  { name: 'Mark II GX71', image: 'https://images.unsplash.com/photo-1519245659620-e859806a8d3b?auto=format&fit=crop&q=80&w=250', query: 'Mark II' },
-  { name: 'Camry V20', image: 'https://images.unsplash.com/photo-1518987048-93e29699e79a?auto=format&fit=crop&q=80&w=250', query: 'Camry' },
-  { name: 'Corolla E90', image: 'https://images.unsplash.com/photo-1571607388263-1044f9ea01dd?auto=format&fit=crop&q=80&w=250', query: 'Corolla' },
+/** Slider "Popular Models": setiap item memilih filter merek + model dari src/data/carBrands.ts */
+const popularModels = [
+  { name: 'Corolla DX KE70', image: 'https://images.unsplash.com/photo-1502161254066-6c74afbf07aa?auto=format&fit=crop&q=80&w=250', brand: 'Toyota', model: 'Corolla' },
+  { name: 'Sprinter Trueno AE86', image: 'https://images.unsplash.com/photo-1617814076367-b759c7d7e738?auto=format&fit=crop&q=80&w=250', brand: 'Toyota', model: 'Corolla Levin / Trueno AE86' },
+  { name: 'Starlet KP61', image: 'https://images.unsplash.com/photo-1511919884226-fd3cad34687c?auto=format&fit=crop&q=80&w=250', brand: 'Toyota', model: 'Starlet' },
+  { name: 'Land Cruiser FJ40', image: 'https://images.unsplash.com/photo-1494976388531-d1058494cdd8?auto=format&fit=crop&q=80&w=250', brand: 'Toyota', model: 'Land Cruiser' },
+  { name: 'Hilux Retro RN20', image: 'https://images.unsplash.com/photo-1553440569-bcc63803a83d?auto=format&fit=crop&q=80&w=250', brand: 'Toyota', model: 'Hilux' },
+  { name: 'Celica TA22', image: 'https://images.unsplash.com/photo-1544636331-e26879cd4d9b?auto=format&fit=crop&q=80&w=250', brand: 'Toyota', model: 'Celica' },
+  { name: 'Crown S120', image: 'https://images.unsplash.com/photo-1555215695-3004980ad54e?auto=format&fit=crop&q=80&w=250', brand: 'Toyota', model: 'Crown' },
+  { name: 'Supra MK2', image: 'https://images.unsplash.com/photo-1542362567-b07e54358753?auto=format&fit=crop&q=80&w=250', brand: 'Toyota', model: 'Supra' },
+  { name: 'MR2 AW11', image: 'https://images.unsplash.com/photo-1568605117036-5fe5e7bab0b7?auto=format&fit=crop&q=80&w=250', brand: 'Toyota', model: 'MR2' },
+  { name: 'Cressida MX63', image: 'https://images.unsplash.com/photo-1583267746897-2cf415887172?auto=format&fit=crop&q=80&w=250', brand: 'Toyota', model: 'Cressida' },
+  { name: 'Mark II / Chaser', image: 'https://images.unsplash.com/photo-1492144534655-ae79c964c9d7?auto=format&fit=crop&q=80&w=250', brand: 'Toyota', model: 'Mark II / Chaser' },
+  { name: 'Soarer Z20', image: 'https://images.unsplash.com/photo-1583121274602-3e2820c69888?auto=format&fit=crop&q=80&w=250', brand: 'Toyota', model: 'Soarer' },
+  { name: 'Camry V20', image: 'https://images.unsplash.com/photo-1518987048-93e29699e79a?auto=format&fit=crop&q=80&w=250', brand: 'Toyota', model: 'Camry' },
+  { name: 'Kijang Super', image: 'https://images.unsplash.com/photo-1519245659620-e859806a8d3b?auto=format&fit=crop&q=80&w=250', brand: 'Toyota', model: 'Kijang' },
+  { name: 'Daihatsu Taft', image: 'https://images.unsplash.com/photo-1525609004556-c46c7d6cf023?auto=format&fit=crop&q=80&w=250', brand: 'Daihatsu', model: 'Taft' },
+  { name: 'Suzuki Jimny', image: 'https://images.unsplash.com/photo-1571607388263-1044f9ea01dd?auto=format&fit=crop&q=80&w=250', brand: 'Suzuki', model: 'Jimny / Katana' },
 ];
 
 const FALLBACK_IMG = 'data:image/svg+xml;base64,' + btoa(
@@ -70,6 +77,10 @@ export default function ProductCatalog({
   wishlistIds = [],
   onToggleLike,
   onOpenCategory,
+  selectedBrand = '',
+  selectedModel = '',
+  onSelectCar,
+  onResetFilters,
 }: ProductCatalogProps) {
   const [detailProduct, setDetailProduct] = useState<Product | null>(null);
   const [activeImageIdx, setActiveImageIdx] = useState(0);
@@ -94,10 +105,17 @@ export default function ProductCatalog({
         : selectedCategory === 'Special Deals Parts' ? p.discountPercent > 0
         : p.category === selectedCategory;
       const matchesWishlist = isWishlistView ? wishlistIds.includes(p.id) : true;
-      return matchesSearch && matchesCategory && matchesWishlist;
+      const matchesCar = matchesBrand(p, selectedBrand) && matchesModel(p, selectedBrand, selectedModel);
+      return matchesSearch && matchesCategory && matchesWishlist && matchesCar;
     }),
-    [products, searchTerm, selectedCategory, isWishlistView, wishlistIds]
+    [products, searchTerm, selectedCategory, isWishlistView, wishlistIds, selectedBrand, selectedModel]
   );
+
+  const carLabel = selectedModel ? `${selectedBrand} ${selectedModel}` : selectedBrand ? `Semua ${selectedBrand}` : '';
+  const resetAll = () => {
+    if (onResetFilters) onResetFilters();
+    else { setSelectedCategory('Semua'); setSearchTerm(''); }
+  };
 
   const categoryCounts = useMemo(() => {
     const counts: Record<string, number> = { 'Semua': products.length };
@@ -413,11 +431,12 @@ export default function ProductCatalog({
       </div>
 
       {/* Active Filter Indicator */}
-      {selectedCategory !== 'Semua' && (
-        <div className="flex items-center gap-2 mb-6 bg-red-50 border border-red-100 rounded-lg px-3 py-2 min-w-0">
-          <span className="text-[10px] text-[#EB1C24] font-bold uppercase tracking-wider shrink-0">Filter Aktif:</span>
-          <span className="text-[10px] font-mono text-slate-700 font-semibold truncate">{selectedCategory}</span>
-          <button onClick={() => setSelectedCategory('Semua')} className="ml-auto shrink-0 text-[10px] text-slate-500 hover:text-[#EB1C24] underline font-bold cursor-pointer py-1">
+      {(selectedCategory !== 'Semua' || selectedBrand) && (
+        <div className="flex flex-wrap items-center gap-1.5 mb-6 bg-red-50 border border-red-100 rounded-lg px-3 py-2 min-w-0">
+          <span className="text-[10px] text-[#EB1C24] font-bold uppercase tracking-wider shrink-0 mr-1">Filter Aktif:</span>
+          {selectedBrand && <FilterChip label={carLabel} onRemove={() => onSelectCar?.('', '')} />}
+          {selectedCategory !== 'Semua' && <FilterChip label={selectedCategory} onRemove={() => setSelectedCategory('Semua')} />}
+          <button onClick={resetAll} className="ml-auto shrink-0 text-[10px] text-slate-500 hover:text-[#EB1C24] underline font-bold cursor-pointer py-1">
             Reset
           </button>
         </div>
@@ -437,16 +456,20 @@ export default function ProductCatalog({
           </div>
         </div>
         <div ref={sliderRef} className="flex gap-2 sm:gap-3 overflow-x-auto scroll-smooth pb-1 scrollbar-none snap-x -mx-4 px-4 sm:mx-0 sm:px-0">
-          {popularToyotas.map((t, i) => (
-            <button key={i} onClick={() => { setSearchTerm(t.query); setSelectedCategory('Semua'); }}
-              className="flex flex-col items-center gap-2 min-w-[108px] sm:min-w-[130px] p-2.5 sm:p-3 bg-white border border-slate-200 rounded-xl hover:border-red-200 hover:shadow-sm transition-all cursor-pointer group shrink-0 snap-start">
+          {popularModels.map((t) => {
+            const active = selectedBrand === t.brand && selectedModel === t.model;
+            return (
+            <button key={t.name} onClick={() => { setSearchTerm(''); onSelectCar?.(t.brand, t.model); }}
+              aria-pressed={active}
+              className={`flex flex-col items-center gap-2 min-w-[108px] sm:min-w-[130px] p-2.5 sm:p-3 bg-white border rounded-xl hover:border-red-200 hover:shadow-sm transition-all cursor-pointer group shrink-0 snap-start ${active ? 'border-[#EB1C24] ring-1 ring-red-200' : 'border-slate-200'}`}>
               <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full overflow-hidden border-2 border-slate-100 group-hover:border-[#EB1C24] transition">
                 <img src={t.image} alt={t.name} className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
                   onError={(e) => { e.currentTarget.src = FALLBACK_IMG; e.currentTarget.onerror = null; }} />
               </div>
               <span className="text-[10px] font-bold text-slate-700 text-center uppercase leading-tight">{t.name}</span>
             </button>
-          ))}
+            );
+          })}
         </div>
       </div>
 
@@ -485,11 +508,11 @@ export default function ProductCatalog({
       <div ref={productGridRef} className="flex items-center justify-between gap-3 mb-4 border-b border-slate-200 pb-3">
         <h3 className="text-sm font-black uppercase tracking-wider text-slate-900 flex items-center gap-2 min-w-0">
           <Package className="w-4 h-4 text-[#EB1C24] shrink-0" />
-          <span className="truncate">{isWishlistView ? 'Produk Disukai' : selectedCategory === 'Semua' ? 'Semua Parts' : selectedCategory}</span>
+          <span className="truncate">{isWishlistView ? 'Produk Disukai' : carLabel || (selectedCategory === 'Semua' ? 'Semua Parts' : selectedCategory)}</span>
           <span className="text-[10px] font-mono text-slate-400 font-normal shrink-0">({filteredProducts.length})</span>
         </h3>
-        {(selectedCategory !== 'Semua' || searchTerm || isWishlistView) && (
-          <button onClick={() => { setSelectedCategory('Semua'); setSearchTerm(''); }} className="text-[10px] text-[#EB1C24] font-bold hover:underline cursor-pointer shrink-0 py-1">
+        {(selectedCategory !== 'Semua' || searchTerm || selectedBrand) && (
+          <button onClick={resetAll} className="text-[10px] text-[#EB1C24] font-bold hover:underline cursor-pointer shrink-0 py-1">
             Reset Filter
           </button>
         )}
@@ -501,8 +524,12 @@ export default function ProductCatalog({
           <div className="col-span-full bg-white border border-slate-200 rounded-2xl p-8 sm:p-12 text-center">
             <AlertCircle className="w-12 h-12 text-slate-300 mx-auto mb-3" />
             <p className="text-sm text-slate-500 font-semibold">Tidak ada produk ditemukan</p>
-            <p className="text-xs text-slate-400 mt-1">Coba ubah kata kunci atau filter kategori</p>
-            <button onClick={() => { setSelectedCategory('Semua'); setSearchTerm(''); }} className="btn-primary mt-4 px-6 py-2 text-xs cursor-pointer">
+            <p className="text-xs text-slate-400 mt-1">
+              {selectedBrand
+                ? `Belum ada part untuk ${carLabel.replace('Semua ', '')}. Coba model lain atau chat admin untuk pesan part.`
+                : 'Coba ubah kata kunci atau filter kategori'}
+            </p>
+            <button onClick={resetAll} className="btn-primary mt-4 px-6 py-2 text-xs cursor-pointer">
               Tampilkan Semua
             </button>
           </div>
@@ -511,5 +538,16 @@ export default function ProductCatalog({
         )}
       </div>
     </div>
+  );
+}
+
+function FilterChip({ label, onRemove }: { label: string; onRemove: () => void }) {
+  return (
+    <span className="inline-flex items-center gap-1 bg-white border border-red-200 text-slate-700 text-[10px] font-mono font-semibold rounded-full pl-2.5 pr-1 py-0.5 max-w-full">
+      <span className="truncate">{label}</span>
+      <button onClick={onRemove} aria-label={`Hapus filter ${label}`} className="p-1 rounded-full text-slate-400 hover:text-[#EB1C24] hover:bg-red-50 cursor-pointer">
+        <X className="w-3 h-3" />
+      </button>
+    </span>
   );
 }

@@ -23,6 +23,11 @@ export default function App() {
   // BARU: State Kategori Merek Global agar bisa dikendalikan murni lewat Google Bookmark Bar di Header
   const [selectedCategoryGlobal, setSelectedCategoryGlobal] = useState('Semua');
 
+  // Filter merek & model mobil (daftar di src/data/carBrands.ts). Terpisah dari kategori sparepart
+  // sehingga bisa dikombinasikan, mis. "Toyota Kijang" + "Kaki-Kaki & Rem".
+  const [selectedBrandGlobal, setSelectedBrandGlobal] = useState('');
+  const [selectedModelGlobal, setSelectedModelGlobal] = useState('');
+
   // API Synced States
   const [products, setProducts] = useState<Product[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
@@ -88,19 +93,15 @@ export default function App() {
   const [authError, setAuthError] = useState('');
   const [isAuthLoading, setIsAuthLoading] = useState(false);
 
-  // BARU: Struktur Data Merek dan Seri Klasik JDM (Dipindah ke App.tsx untuk Bookmark)
-  const brandModels: Record<string, string[]> = {
-    'Toyota': ['Corolla', 'Corona', 'Carina', 'Celica', 'Soluna', 'Land Cruiser', 'Starlet', 'Levin', 'Trueno'],
-    'Mitsubishi': ['Lancer', 'Galant', 'Pajero', 'Colt', 'Eterna'],
-    'Suzuki': ['Jimny', 'Carry', 'Swift', 'Katana', 'Forsa'],
-    'Daihatsu': ['Charade', 'Taft', 'Zebra', 'Feroza', 'Hijet'],
-    'Honda': ['Civic', 'Accord', 'Prelude', 'CR-X', 'Integra', 'NSX', 'Super Cub'],
-    'Yamaha': ['RX-King', 'F1ZR', 'TZR', 'SR400', 'Alfa']
-  } as Record<string, string[]>;
-
   const resetCatalogFilters = () => {
     setSelectedCategoryGlobal('Semua');
     setSearchTermGlobal('');
+    setSelectedBrandGlobal('');
+    setSelectedModelGlobal('');
+  };
+  const selectCar = (brand: string, model: string) => {
+    setSelectedBrandGlobal(brand);
+    setSelectedModelGlobal(brand ? model : '');
   };
 
   // Debounce timer ref for city search
@@ -950,13 +951,12 @@ export default function App() {
         {/* ROW 2: Menu merek & model mobil */}
         {activeTab === 'catalog' && (
           <BrandMenu
-            brands={brandModels}
-            selectedBrand={selectedCategoryGlobal in brandModels ? selectedCategoryGlobal : ''}
-            selectedModel={searchTermGlobal}
-            isAllActive={selectedCategoryGlobal === 'Semua' && searchTermGlobal === ''}
+            selectedBrand={selectedBrandGlobal}
+            selectedModel={selectedModelGlobal}
+            isAllActive={selectedCategoryGlobal === 'Semua' && searchTermGlobal === '' && !selectedBrandGlobal}
             onSelectAll={resetCatalogFilters}
-            onSelectBrand={(brand) => { setSearchTermGlobal(''); setSelectedCategoryGlobal(brand); }}
-            onSelectModel={(_brand, model) => { setSearchTermGlobal(model); setSelectedCategoryGlobal('Semua'); }}
+            onSelectBrand={(brand) => { setSearchTermGlobal(''); selectCar(brand, ''); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+            onSelectModel={(brand, model) => { setSearchTermGlobal(''); selectCar(brand, model); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
           />
         )}
       </header>
@@ -991,6 +991,10 @@ export default function App() {
                 wishlistIds={wishlistIds}
                 onToggleLike={(id: string) => { setWishlistIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]); }}
                 onOpenCategory={() => setShowCatPanel(true)}
+                selectedBrand={selectedBrandGlobal}
+                selectedModel={selectedModelGlobal}
+                onSelectCar={selectCar}
+                onResetFilters={resetCatalogFilters}
               />
             )}
 
@@ -1009,6 +1013,10 @@ export default function App() {
                 wishlistIds={wishlistIds}
                 onToggleLike={(id: string) => { setWishlistIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]); }}
                 onOpenCategory={() => setShowCatPanel(true)}
+                selectedBrand={selectedBrandGlobal}
+                selectedModel={selectedModelGlobal}
+                onSelectCar={selectCar}
+                onResetFilters={resetCatalogFilters}
                 isWishlistView={true}
               />
             )}

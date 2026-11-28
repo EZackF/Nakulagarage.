@@ -1,9 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { CAR_BRANDS } from '../data/carBrands';
 
 interface BrandMenuProps {
-  /** Merek -> daftar model */
-  brands: Record<string, string[]>;
   selectedBrand: string;
   selectedModel: string;
   /** True jika tidak ada filter apa pun yang aktif (tombol "Semua Parts" disorot). */
@@ -14,7 +13,7 @@ interface BrandMenuProps {
 }
 
 export default function BrandMenu({
-  brands, selectedBrand, selectedModel, isAllActive, onSelectAll, onSelectBrand, onSelectModel,
+  selectedBrand, selectedModel, isAllActive, onSelectAll, onSelectBrand, onSelectModel,
 }: BrandMenuProps) {
   const [openBrand, setOpenBrand] = useState<string | null>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
@@ -36,9 +35,7 @@ export default function BrandMenu({
   }, [openBrand]);
 
   const scroll = (dir: -1 | 1) => scrollerRef.current?.scrollBy({ left: dir * 300, behavior: 'smooth' });
-  const openData = openBrand && brands[openBrand]
-    ? { brand: openBrand, models: brands[openBrand].map((name) => ({ name })) }
-    : null;
+  const openData = CAR_BRANDS.find((b) => b.brand === openBrand);
 
   return (
     <div ref={wrapperRef} className="bookmark-bar relative">
@@ -63,7 +60,7 @@ export default function BrandMenu({
         </button>
 
         <div ref={scrollerRef} className="flex gap-1 overflow-x-auto scrollbar-none scroll-smooth flex-1 min-w-0 snap-x">
-          {Object.keys(brands).map((brand) => {
+          {CAR_BRANDS.map(({ brand }) => {
             const active = openBrand === brand || selectedBrand === brand;
             return (
               <button
@@ -91,7 +88,7 @@ export default function BrandMenu({
       {/* Panel model: lebar penuh di bawah bar, tidak ikut terpotong oleh area scroll */}
       {openData && (
         <div className="absolute left-0 right-0 top-full z-50 px-2 sm:px-6 lg:px-8 xl:px-12 animate-scale-in">
-          <div className="dropdown-glass max-w-[1600px] mx-auto rounded-b-2xl sm:rounded-2xl sm:mt-1 p-3 sm:p-4 text-slate-800">
+          <div className="dropdown-glass !bg-white max-w-[1600px] mx-auto rounded-b-2xl sm:rounded-2xl sm:mt-1 p-3 sm:p-4 text-slate-800">
             <div className="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-slate-100">
               <div className="min-w-0">
                 <p className="text-sm font-extrabold uppercase tracking-wide truncate">{openData.brand}</p>
@@ -119,7 +116,7 @@ export default function BrandMenu({
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-1 max-h-[55dvh] overflow-y-auto overscroll-contain">
               {openData.models.map((m) => {
-                const active = selectedModel.toLowerCase() === m.name.toLowerCase();
+                const active = selectedBrand === openData.brand && selectedModel === m.name;
                 return (
                   <button
                     key={m.name}
