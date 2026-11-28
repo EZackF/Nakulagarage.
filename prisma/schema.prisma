@@ -1,0 +1,320 @@
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
+}
+
+// ============= MODELS =============
+model Product {
+  id              String   @id @default(uuid())
+  name            String   @db.VarChar(255)
+  price           Float
+  description     String   @db.Text
+  image           String   @db.VarChar(500)
+  images          String   @db.Text
+  category        String   @db.VarChar(100)
+  subcategory     String?  @db.VarChar(100)
+  partNumber      String   @db.VarChar(100) @unique
+  compatibility   String   @db.VarChar(255)
+  stock           Int      @default(0)
+  weight          Int      @default(0)
+  length          Int      @default(0)
+  width           Int      @default(0)
+  height          Int      @default(0)
+  condition       String   @default("New")
+  discountPercent Int      @default(0)
+  isFeatured      Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  bundleItems          ProductBundleItem[]
+  sourceRecommendations ProductRecommendation[] @relation("SourceRecommendations")
+  targetRecommendations ProductRecommendation[] @relation("TargetRecommendations")
+  reviews              Review[]
+  warehouseStocks      WarehouseStock[]
+
+  @@index([category])
+  @@index([category, stock])
+  @@index([partNumber])
+  @@index([discountPercent])
+  @@index([isFeatured, discountPercent])
+  @@fulltext([name, description, partNumber, compatibility])
+}
+
+model User {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  password  String
+  name      String   @db.VarChar(255)
+  phone     String?  @db.VarChar(20)
+  address   String?  @db.Text
+  city      String?  @db.VarChar(100)
+  district  String?  @db.VarChar(100)
+  subDistrict String? @db.VarChar(100)
+  postalCode String?  @db.VarChar(10)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  orders         Order[]           @relation("UserOrders")
+  rewardPoints   RewardPoint[]
+  referrals      Referral[]        @relation("Referrer")
+  referredBy     Referral?         @relation("Referred")
+  reviews        Review[]
+  luckyDraws     LuckyDrawEntry[]
+  abTestAssignments ABTestAssignment[]
+  featureSuggestions FeatureSuggestion[]
+}
+
+model Order {
+  id                   String   @id @default(uuid())
+  customerName         String   @db.VarChar(255)
+  customerEmail        String   @db.VarChar(255)
+  customerPhone        String   @db.VarChar(20)
+  customerAddress      String   @db.Text
+  destinationCityId    String?  @db.VarChar(10)
+  destinationCityName  String?  @db.VarChar(255)
+  destinationProvince  String?  @db.VarChar(255)
+  selectedService      String?  @db.VarChar(50)
+  selectedServiceEtd   String?  @db.VarChar(50)
+  items                String   @db.Text
+  subtotal             Float
+  shippingFee          Float?
+  total                Float
+  status               String   @default("Pending")
+  paymentMethod        String?  @db.VarChar(50)
+  paymentDetails       String?  @db.Text
+  shippingCourier      String?  @db.VarChar(50)
+  trackingNumber       String   @db.VarChar(100) @default("")
+  trackingHistory      String   @db.Text
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  userId               String?
+  user                 User?      @relation("UserOrders", fields: [userId], references: [id])
+
+  @@index([status])
+  @@index([createdAt(sort: Desc)])
+  @@index([customerEmail])
+  @@index([userId])
+}
+
+// ============= NEW MODELS =============
+
+model RewardPoint {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  points    Int
+  type      String   // EARN, REDEEM, EXPIRE, BONUS
+  reference String?  // orderId, promoCode, etc.
+  description String?
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([userId, createdAt])
+}
+
+model Referral {
+  id              String   @id @default(uuid())
+  referrerId      String
+  referrer        User     @relation("Referrer", fields: [referrerId], references: [id], onDelete: Cascade)
+  referredId      String   @unique
+  referred        User     @relation("Referred", fields: [referredId], references: [id], onDelete: Cascade)
+  code            String   @unique
+  status          String   @default("PENDING") // PENDING, COMPLETED, REWARDED
+  rewardPoints    Int      @default(0)
+  completedAt     DateTime?
+  createdAt       DateTime @default(now())
+
+  @@index([referrerId])
+  @@index([code])
+}
+
+model ProductBundle {
+  id            String   @id @default(uuid())
+  name          String   @db.VarChar(255)
+  description   String   @db.Text
+  image         String?  @db.VarChar(500)
+  discountPercent Int    @default(0)
+  isActive      Boolean  @default(true)
+  modelCode     String?  @db.VarChar(50) // AE86, KE70, etc.
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  items         ProductBundleItem[]
+}
+
+model ProductBundleItem {
+  id          String   @id @default(uuid())
+  bundleId    String
+  bundle      ProductBundle @relation(fields: [bundleId], references: [id], onDelete: Cascade)
+  productId   String
+  product     Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  quantity    Int      @default(1)
+
+  @@unique([bundleId, productId])
+}
+
+model ProductRecommendation {
+  id              String   @id @default(uuid())
+  sourceProductId String
+  sourceProduct   Product  @relation("SourceRecommendations", fields: [sourceProductId], references: [id], onDelete: Cascade)
+  targetProductId String
+  targetProduct   Product  @relation("TargetRecommendations", fields: [targetProductId], references: [id], onDelete: Cascade)
+  score           Float    // Confidence score
+  type            String   // CO_BOUGHT, SIMILAR, COMPATIBLE, UPSELL
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([sourceProductId, targetProductId])
+  @@index([sourceProductId, type])
+}
+
+model Review {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  orderId   String?
+  rating    Int      // 1-5
+  title     String?  @db.VarChar(255)
+  content   String   @db.Text
+  isVerified Boolean @default(false)
+  helpful   Int      @default(0)
+  aiSummary String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([productId])
+  @@index([userId])
+  @@index([rating])
+}
+
+// ==========================================
+model FeatureSuggestion {
+  id          String   @id @default(uuid())
+  partName    String   @db.VarChar(255)
+  brand       String   @db.VarChar(100)
+  model       String   @db.VarChar(100)
+  notes       String?  @db.Text
+  contactInfo String   @db.VarChar(255)
+  status      String   @default("pending") // pending, planned, in stock, discontinued
+  userId      String?
+  user        User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([userId])
+  @@index([status])
+}
+
+model LuckyDraw {
+  id          String   @id @default(uuid())
+  name        String   @db.VarChar(255)
+  description String   @db.Text
+  prizes      String   @db.Text // JSON array of prizes
+  startDate   DateTime
+  endDate     DateTime
+  isActive    Boolean  @default(true)
+  minPurchase Float    @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  entries     LuckyDrawEntry[]
+}
+
+model LuckyDrawEntry {
+  id         String   @id @default(uuid())
+  drawId     String
+  draw       LuckyDraw @relation(fields: [drawId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  orderId    String?
+  prizeWon   String?
+  status     String   @default("PENDING") // PENDING, WON, LOST
+  createdAt  DateTime @default(now())
+
+  @@index([drawId])
+  @@index([userId])
+}
+
+model ABTest {
+  id          String   @id @default(uuid())
+  name        String   @db.VarChar(255)
+  description String   @db.Text
+  variantA    String   @db.Text // JSON config
+  variantB    String   @db.Text // JSON config
+  trafficSplit Float   @default(50) // percentage for variant A
+  isActive    Boolean  @default(true)
+  startDate   DateTime
+  endDate     DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  assignments ABTestAssignment[]
+}
+
+model ABTestAssignment {
+  id        String   @id @default(uuid())
+  testId    String
+  test      ABTest   @relation(fields: [testId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  variant   String   // A or B
+  createdAt DateTime @default(now())
+
+  @@unique([testId, userId])
+}
+
+model Warehouse {
+  id          String   @id @default(uuid())
+  name        String   @db.VarChar(255)
+  code        String   @unique @db.VarChar(20)
+  address     String   @db.Text
+  city        String   @db.VarChar(100)
+  province    String   @db.VarChar(100)
+  isDefault   Boolean  @default(false)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  stocks      WarehouseStock[]
+}
+
+model WarehouseStock {
+  id           String   @id @default(uuid())
+  warehouseId  String
+  warehouse    Warehouse @relation(fields: [warehouseId], references: [id], onDelete: Cascade)
+  productId    String
+  product      Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  stock        Int      @default(0)
+  reserved     Int      @default(0)
+  updatedAt    DateTime @updatedAt
+
+  @@unique([warehouseId, productId])
+}
+
+model CSVImportLog {
+  id          String   @id @default(uuid())
+  filename    String   @db.VarChar(255)
+  status      String   @default("PROCESSING") // PROCESSING, COMPLETED, FAILED
+  totalRows   Int      @default(0)
+  successRows Int      @default(0)
+  failedRows  Int      @default(0)
+  errors      String?  @db.Text // JSON array
+  createdAt   DateTime @default(now())
+  completedAt DateTime?
+}
+
+model NewsletterSubscriber {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}

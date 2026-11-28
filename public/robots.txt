@@ -1,0 +1,13 @@
+# NakulaGarage — Retro & Classic Toyota Spare Parts
+# Allowed bots
+User-agent: *
+Allow: /
+
+# Disallow admin / private
+Disallow: /api/
+Disallow: /cart
+Disallow: /auth
+Disallow: /admin
+
+# Sitemap
+Sitemap: https://nakulagarage-wixr-one.vercel.app/sitemap.xml
