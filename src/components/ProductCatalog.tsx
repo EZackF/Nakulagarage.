@@ -7,6 +7,7 @@ import {
 import { Product } from '../types';
 import { SPAREPART_CATEGORIES } from './CategoryPanel';
 import { matchesBrand, matchesModel } from '../lib/carFilter';
+import { matchesCategory as matchesSparepartCategory, resolveCategoryId } from '../lib/categoryFilter';
 
 interface ProductCatalogProps {
   products: Product[];
@@ -100,10 +101,7 @@ export default function ProductCatalog({
         p.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
         p.partNumber.toLowerCase().includes(searchTerm.toLowerCase()) ||
         p.compatibility.toLowerCase().includes(searchTerm.toLowerCase());
-      const matchesCategory =
-        selectedCategory === 'Semua' ? true
-        : selectedCategory === 'Special Deals Parts' ? p.discountPercent > 0
-        : p.category === selectedCategory;
+      const matchesCategory = matchesSparepartCategory(p, selectedCategory);
       const matchesWishlist = isWishlistView ? wishlistIds.includes(p.id) : true;
       const matchesCar = matchesBrand(p, selectedBrand) && matchesModel(p, selectedBrand, selectedModel);
       return matchesSearch && matchesCategory && matchesWishlist && matchesCar;
@@ -120,9 +118,7 @@ export default function ProductCatalog({
   const categoryCounts = useMemo(() => {
     const counts: Record<string, number> = { 'Semua': products.length };
     categories.slice(1).forEach(cat => {
-      counts[cat] = cat === 'Special Deals Parts'
-        ? products.filter(p => p.discountPercent > 0).length
-        : products.filter(p => p.category === cat).length;
+      counts[cat] = products.filter(p => matchesSparepartCategory(p, cat)).length;
     });
     return counts;
   }, [products]);
@@ -156,8 +152,10 @@ export default function ProductCatalog({
   const getRelatedProducts = () => {
     if (!detailProduct) return [];
     // Tampilkan hingga 8 produk terkait (kategori sama atau produk lain jika kurang)
-    const sameCat = products.filter(p => p.category === detailProduct.category && p.id !== detailProduct.id);
-    const others = products.filter(p => p.category !== detailProduct.category && p.id !== detailProduct.id);
+    const detailCatId = resolveCategoryId(detailProduct.category) ?? detailProduct.category;
+    const sameCategory = (p: Product) => (resolveCategoryId(p.category) ?? p.category) === detailCatId;
+    const sameCat = products.filter(p => sameCategory(p) && p.id !== detailProduct.id);
+    const others = products.filter(p => !sameCategory(p) && p.id !== detailProduct.id);
     const combined = [...sameCat, ...others];
     return combined.slice(0, 8);
   };
