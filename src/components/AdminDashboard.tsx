@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { LayoutDashboard, ShoppingBag, PlusCircle, Trash2, Edit, DollarSign, Package, CheckSquare, Layers, RefreshCcw, AlertTriangle, Truck, Save, X, Camera, Eye, MapPin, Phone, Mail, FileText, Bell, ShieldCheck, Navigation, Search, TrendingUp, BarChart3, Activity } from 'lucide-react';
 import { Product, Order, SalesMetrics, OrderStatus } from '../types';
 import { SPAREPART_CATEGORIES } from './CategoryPanel';
+import { toOfficialCategoryLabel } from '../lib/categoryFilter';
 import { LineChart, Line, BarChart, Bar, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend, Cell } from 'recharts';
 
 interface AdminDashboardProps {
@@ -45,7 +46,7 @@ export default function AdminDashboard({
   const [formDesc, setFormDesc] = useState('');
   const [formImages, setFormImages] = useState<string[]>([]);
   const [isUploadingImages, setIsUploadingImages] = useState(false);
-  const [formCategory, setFormCategory] = useState('Mesin');
+  const [formCategory, setFormCategory] = useState(SPAREPART_CATEGORIES[0].label);
   const [formPartNumber, setFormPartNumber] = useState('');
   const [formCompatibility, setFormCompatibility] = useState('');
   const [formStock, setFormStock] = useState('');
@@ -176,7 +177,7 @@ export default function AdminDashboard({
     setFormPrice('');
     setFormDesc('');
     setFormImages([]);
-    setFormCategory('Mesin');
+    setFormCategory(SPAREPART_CATEGORIES[0].label);
     setFormPartNumber('');
     setFormCompatibility('');
     setFormStock('');
@@ -307,7 +308,7 @@ export default function AdminDashboard({
     setFormPrice(p.price.toString());
     setFormDesc(p.description);
     setFormImages(p.images || (p.image ? [p.image] : []));
-    setFormCategory(p.category);
+    setFormCategory(toOfficialCategoryLabel(p.category));
     setFormPartNumber(p.partNumber);
     setFormCompatibility(p.compatibility);
     setFormStock(p.stock.toString());
