@@ -7,6 +7,7 @@ import {
 import { Product } from '../types';
 import { SPAREPART_CATEGORIES } from './CategoryPanel';
 import { matchesBrand, matchesModel } from '../lib/carFilter';
+import { MODEL_PHOTOS, modelPhotoSrc } from '../data/modelPhotos';
 import { matchesCategory as matchesSparepartCategory, resolveCategoryId } from '../lib/categoryFilter';
 
 interface ProductCatalogProps {
@@ -42,22 +43,22 @@ const categories = [
 
 /** Slider "Popular Models": setiap item memilih filter merek + model dari src/data/carBrands.ts */
 const popularModels = [
-  { name: 'Corolla DX KE70', image: 'https://images.unsplash.com/photo-1502161254066-6c74afbf07aa?auto=format&fit=crop&q=80&w=250', brand: 'Toyota', model: 'Corolla' },
-  { name: 'Sprinter Trueno AE86', image: 'https://images.unsplash.com/photo-1617814076367-b759c7d7e738?auto=format&fit=crop&q=80&w=250', brand: 'Toyota', model: 'Corolla Levin / Trueno AE86' },
-  { name: 'Starlet KP61', image: 'https://images.unsplash.com/photo-1511919884226-fd3cad34687c?auto=format&fit=crop&q=80&w=250', brand: 'Toyota', model: 'Starlet' },
-  { name: 'Land Cruiser FJ40', image: 'https://images.unsplash.com/photo-1494976388531-d1058494cdd8?auto=format&fit=crop&q=80&w=250', brand: 'Toyota', model: 'Land Cruiser' },
-  { name: 'Hilux Retro RN20', image: 'https://images.unsplash.com/photo-1553440569-bcc63803a83d?auto=format&fit=crop&q=80&w=250', brand: 'Toyota', model: 'Hilux' },
-  { name: 'Celica TA22', image: 'https://images.unsplash.com/photo-1544636331-e26879cd4d9b?auto=format&fit=crop&q=80&w=250', brand: 'Toyota', model: 'Celica' },
-  { name: 'Crown S120', image: 'https://images.unsplash.com/photo-1555215695-3004980ad54e?auto=format&fit=crop&q=80&w=250', brand: 'Toyota', model: 'Crown' },
-  { name: 'Supra MK2', image: 'https://images.unsplash.com/photo-1542362567-b07e54358753?auto=format&fit=crop&q=80&w=250', brand: 'Toyota', model: 'Supra' },
-  { name: 'MR2 AW11', image: 'https://images.unsplash.com/photo-1568605117036-5fe5e7bab0b7?auto=format&fit=crop&q=80&w=250', brand: 'Toyota', model: 'MR2' },
-  { name: 'Cressida MX63', image: 'https://images.unsplash.com/photo-1583267746897-2cf415887172?auto=format&fit=crop&q=80&w=250', brand: 'Toyota', model: 'Cressida' },
-  { name: 'Mark II / Chaser', image: 'https://images.unsplash.com/photo-1492144534655-ae79c964c9d7?auto=format&fit=crop&q=80&w=250', brand: 'Toyota', model: 'Mark II / Chaser' },
-  { name: 'Soarer Z20', image: 'https://images.unsplash.com/photo-1583121274602-3e2820c69888?auto=format&fit=crop&q=80&w=250', brand: 'Toyota', model: 'Soarer' },
-  { name: 'Camry V20', image: 'https://images.unsplash.com/photo-1518987048-93e29699e79a?auto=format&fit=crop&q=80&w=250', brand: 'Toyota', model: 'Camry' },
-  { name: 'Kijang Super', image: 'https://images.unsplash.com/photo-1519245659620-e859806a8d3b?auto=format&fit=crop&q=80&w=250', brand: 'Toyota', model: 'Kijang' },
-  { name: 'Daihatsu Taft', image: 'https://images.unsplash.com/photo-1525609004556-c46c7d6cf023?auto=format&fit=crop&q=80&w=250', brand: 'Daihatsu', model: 'Taft' },
-  { name: 'Suzuki Jimny', image: 'https://images.unsplash.com/photo-1571607388263-1044f9ea01dd?auto=format&fit=crop&q=80&w=250', brand: 'Suzuki', model: 'Jimny / Katana' },
+  { name: 'Corolla DX KE70', photo: 'corolla-ke70', brand: 'Toyota', model: 'Corolla' },
+  { name: 'Sprinter Trueno AE86', photo: 'ae86-trueno', brand: 'Toyota', model: 'Corolla Levin / Trueno AE86' },
+  { name: 'Starlet KP61', photo: 'starlet-kp61', brand: 'Toyota', model: 'Starlet' },
+  { name: 'Land Cruiser FJ40', photo: 'land-cruiser-fj40', brand: 'Toyota', model: 'Land Cruiser' },
+  { name: 'Hilux Retro RN20', photo: 'hilux-n20', brand: 'Toyota', model: 'Hilux' },
+  { name: 'Celica TA22', photo: 'celica-ta22', brand: 'Toyota', model: 'Celica' },
+  { name: 'Crown S120', photo: 'crown-s120', brand: 'Toyota', model: 'Crown' },
+  { name: 'Supra MK2', photo: 'supra-mk2', brand: 'Toyota', model: 'Supra' },
+  { name: 'MR2 AW11', photo: 'mr2-aw11', brand: 'Toyota', model: 'MR2' },
+  { name: 'Cressida MX63', photo: 'cressida-mx63', brand: 'Toyota', model: 'Cressida' },
+  { name: 'Mark II / Chaser', photo: 'mark-ii-chaser', brand: 'Toyota', model: 'Mark II / Chaser' },
+  { name: 'Soarer Z20', photo: 'soarer-z20', brand: 'Toyota', model: 'Soarer' },
+  { name: 'Camry V20', photo: 'camry-v20', brand: 'Toyota', model: 'Camry' },
+  { name: 'Kijang Super', photo: 'kijang-super', brand: 'Toyota', model: 'Kijang' },
+  { name: 'Daihatsu Taft', photo: 'daihatsu-taft', brand: 'Daihatsu', model: 'Taft' },
+  { name: 'Suzuki Jimny', photo: 'suzuki-jimny', brand: 'Suzuki', model: 'Jimny / Katana' },
 ];
 
 const FALLBACK_IMG = 'data:image/svg+xml;base64,' + btoa(
@@ -460,8 +461,10 @@ export default function ProductCatalog({
             <button key={t.name} onClick={() => { setSearchTerm(''); onSelectCar?.(t.brand, t.model); }}
               aria-pressed={active}
               className={`flex flex-col items-center gap-2 min-w-[108px] sm:min-w-[130px] p-2.5 sm:p-3 bg-white border rounded-xl hover:border-red-200 hover:shadow-sm transition-all cursor-pointer group shrink-0 snap-start ${active ? 'border-[#EB1C24] ring-1 ring-red-200' : 'border-slate-200'}`}>
-              <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full overflow-hidden border-2 border-slate-100 group-hover:border-[#EB1C24] transition">
-                <img src={t.image} alt={t.name} className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
+              <div className="w-24 h-16 sm:w-28 sm:h-[4.75rem] rounded-lg overflow-hidden bg-slate-100 border border-slate-100 group-hover:border-[#EB1C24] transition">
+                <img src={modelPhotoSrc(t.photo)} alt={t.name} loading="lazy" decoding="async" width={250} height={167}
+                  title={MODEL_PHOTOS[t.photo] ? `Foto: ${MODEL_PHOTOS[t.photo].author} (${MODEL_PHOTOS[t.photo].license})` : undefined}
+                  className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
                   onError={(e) => { e.currentTarget.src = FALLBACK_IMG; e.currentTarget.onerror = null; }} />
               </div>
               <span className="text-[10px] font-bold text-slate-700 text-center uppercase leading-tight">{t.name}</span>
@@ -469,6 +472,7 @@ export default function ProductCatalog({
             );
           })}
         </div>
+        <PhotoCredits />
       </div>
 
       {/* Special Deals Section */}
@@ -547,5 +551,36 @@ function FilterChip({ label, onRemove }: { label: string; onRemove: () => void }
         <X className="w-3 h-3" />
       </button>
     </span>
+  );
+}
+
+/** Kredit foto Popular Models (wajib untuk lisensi CC BY / CC BY-SA). */
+function PhotoCredits() {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="mt-2">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        className="text-[10px] text-slate-400 hover:text-slate-600 underline underline-offset-2 cursor-pointer"
+      >
+        {open ? 'Tutup kredit foto' : 'Kredit foto'}
+      </button>
+      {open && (
+        <ul className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-[10px] text-slate-500 bg-white border border-slate-200 rounded-lg p-3">
+          {Object.values(MODEL_PHOTOS).map((c) => (
+            <li key={c.source} className="break-words">
+              <a href={c.source} target="_blank" rel="noopener noreferrer" className="hover:text-[#EB1C24] underline underline-offset-2">{c.file}</a>
+              {' '}oleh {c.author},{' '}
+              {c.licenseUrl
+                ? <a href={c.licenseUrl} target="_blank" rel="noopener noreferrer" className="hover:text-[#EB1C24] underline underline-offset-2">{c.license}</a>
+                : c.license}
+              , via Wikimedia Commons
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
