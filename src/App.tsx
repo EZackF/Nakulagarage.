@@ -7,6 +7,7 @@ import OrderHistory from './components/OrderHistory'; // Mengimpor Komponen Riwa
 import UserProfile from './components/UserProfile'; // Mengimpor Komponen Edit Profil & Alamat
 import CategoryPanel from './components/CategoryPanel';
 import BrandMenu from './components/BrandMenu';
+import AuthScreen from './components/AuthScreen';
 
 export default function App() {
   // DIPERBARUI: Menambahkan tab 'wishlist' ke daftar tipe tab yang valid
@@ -690,8 +691,6 @@ export default function App() {
       ? { email: authEmail, password: authPassword }
       : { email: authEmail, password: authPassword, name: authName, phone: authPhone, address: authAddress };
 
-    console.log("Mengirim request autentikasi ke:", endpoint, "dengan data:", payload);
-
     try {
       const res = await fetch(endpoint, {
         method: 'POST',
@@ -700,7 +699,6 @@ export default function App() {
       });
       
       const data = await res.json();
-      console.log("Respons diterima dari server:", data);
 
       if (res.ok) {
         if (authMode === 'login') {
@@ -709,6 +707,8 @@ export default function App() {
           setCurrentUser(data.user);
           setShowAuthPanel(false);
           resetAuthForm();
+          setActiveTab('catalog');
+          triggerToast(`Selamat datang, ${data.user?.name?.split(' ')[0] ?? 'member'}!`, 'success');
         } else {
           triggerToast('Registrasi berhasil! Silakan masuk kembali.', 'success');
           switchAuthMode('login');
@@ -1576,86 +1576,23 @@ export default function App() {
         </div>
       )}
 
-      {/* AUTH TAB — one viewport, no card container */}
+      {/* AUTH TAB */}
       {activeTab === 'auth' && (
-        <div className="fixed inset-0 z-[60] h-[100dvh] w-full overflow-y-auto overscroll-contain md:overflow-hidden bg-gradient-to-b from-white via-slate-50 to-red-50/40 font-sans text-slate-800">
-          <div className="flex min-h-full md:h-full w-full flex-col gap-4 md:overflow-hidden px-4 py-4 sm:py-5 sm:px-8 pt-safe pb-safe">
-            <section className="shrink-0 rounded-xl md:rounded-none bg-gradient-to-r from-[#80080C] via-[#C01620] to-[#EB1C24] px-4 py-4 text-white sm:px-8">
-              <div className="mx-auto flex max-w-6xl items-center gap-3">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/15 ring-1 ring-white/25">
-                  <UserIcon className="h-5 w-5" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <h3 className="text-xl sm:text-2xl font-extrabold leading-tight">SIGN IN</h3>
-                  <p className="text-xs sm:text-sm text-red-100">Masuk untuk checkout kilat, lacak paket, dan klaim deal member eksklusif.</p>
-                </div>
-                <button type="button" onClick={closeAuth} aria-label="Kembali ke katalog" className="md:hidden shrink-0 rounded-lg bg-white/15 px-3 py-2 text-xs font-bold">✕</button>
-              </div>
-            </section>
-
-            <section className="mx-auto hidden md:grid w-full max-w-6xl shrink-0 grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-3 px-2 sm:gap-x-6">
-              <div className="flex gap-2"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-50 text-[#EB1C24]"><CheckCircle className="h-4 w-4" /></span><div><p className="text-sm font-bold">Checkout sekali klik</p><p className="text-xs text-slate-500">Alamat & pengiriman otomatis terisi — tanpa isi form ulang.</p></div></div>
-              <div className="flex gap-2"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-50 text-[#EB1C24]"><MapPin className="h-4 w-4" /></span><div><p className="text-sm font-bold">Alamat tersimpan</p><p className="text-xs text-slate-500">Simpan rumah, bengkel, & workshop — ganti tujuan tinggal pilih.</p></div></div>
-              <div className="flex gap-2"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-50 text-[#EB1C24]"><Clock className="h-4 w-4" /></span><div><p className="text-sm font-bold">Riwayat pesanan</p><p className="text-xs text-slate-500">Semua order part klasikmu tercatat rapi — gampang diurut ulang.</p></div></div>
-              <div className="flex gap-2"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-50 text-[#EB1C24]"><Truck className="h-4 w-4" /></span><div><p className="text-sm font-bold">Lacak paket real-time</p><p className="text-xs text-slate-500">Status kurir terpantau langsung — tahu persis part kamu sampai mana.</p></div></div>
-              <div className="flex gap-2"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-50 text-[#EB1C24]"><Heart className="h-4 w-4" /></span><div><p className="text-sm font-bold">Wishlist tersimpan</p><p className="text-xs text-slate-500">Part incaranmu aman di wishlist — pantau harga & stok kapan saja.</p></div></div>
-              <div className="flex gap-2"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-50 text-[#EB1C24]"><Sparkles className="h-4 w-4" /></span><div><p className="text-sm font-bold">Deal eksklusif member</p><p className="text-xs text-slate-500">Harga khusus & promo part JDM yang hanya buat member.</p></div></div>
-            </section>
-
-            <section className="mx-auto grid min-h-0 w-full max-w-6xl flex-1 grid-cols-1 md:grid-cols-2 gap-6 md:gap-12 md:border-t border-slate-200 px-1 sm:px-3 md:pt-4">
-              <div className="order-2 md:order-1 flex flex-col justify-center gap-3 sm:gap-4 border-t md:border-t-0 border-slate-200 pt-5 md:pt-0">
-                <div><p className="text-sm font-bold uppercase tracking-widest text-[#EB1C24]">New Customer?</p><h4 className="mt-1 text-xl font-extrabold text-slate-900">Buat akun gratis</h4><p className="mt-1 text-sm text-slate-600">Checkout kilat, part incaran tersimpan, promo member — semua gratis. Daftar sekarang.</p></div>
-                <button type="button" onClick={() => switchAuthMode('register', { clearForm: true })} className="w-fit rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white transition hover:bg-emerald-700">Create Account</button>
-                <button type="button" onClick={closeAuth} className="w-fit text-sm font-bold text-slate-600 hover:text-[#EB1C24]">← Kembali ke Katalog</button>
-              </div>
-
-              <div className="order-1 md:order-2 flex min-h-0 flex-col justify-center">
-                {authMode === 'forgot' ? (
-                  <form onSubmit={handleUserAuthSubmit} className="space-y-3">
-                    <div><h4 className="text-xl font-extrabold">Lupa password?</h4><p className="mt-1 text-sm text-slate-500">Masukkan email untuk mendapatkan link reset.</p></div>
-                    <label className="block text-sm font-bold">Email Address<input type="email" required value={authEmail} onChange={(e) => setAuthEmail(e.target.value)} placeholder="nama@email.com" className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-[#EB1C24]" /></label>
-                    {authError && <p className="flex items-center gap-1 text-xs font-bold text-red-600"><ShieldAlert className="h-4 w-4" />{authError}</p>}
-                    <div className="flex items-center justify-between gap-3"><button type="button" onClick={() => { switchAuthMode('login'); }} className="text-xs font-bold text-[#EB1C24] hover:underline">← Kembali ke Sign In</button><button type="submit" disabled={isAuthLoading} className="rounded-lg bg-[#EB1C24] px-4 py-2 text-sm font-bold text-white disabled:opacity-60">{isAuthLoading ? 'Mengirim...' : 'Kirim Link'}</button></div>
-                    {devResetLink && (
-                      <div className="rounded-lg border border-amber-300 bg-amber-50 p-3">
-                        <p className="text-xs font-bold text-amber-800">🔧 Mode Dev (email belum dikonfigurasi) — link reset:</p>
-                        <a href={devResetLink} className="mt-1 block break-all text-xs font-bold text-[#EB1C24] underline">{devResetLink}</a>
-                      </div>
-                    )}
-                  </form>
-                ) : authMode === 'register' ? (
-                  <form onSubmit={handleUserAuthSubmit} className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-2">
-                    <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2"><h4 className="text-xl font-extrabold">Buat Akun Baru</h4><button type="button" onClick={() => { switchAuthMode('login', { clearForm: true }); }} className="text-xs font-bold text-[#EB1C24] hover:underline">Sudah punya akun?</button></div>
-                    <label className="text-sm font-bold">Nama Lengkap<input type="text" required value={authName} onChange={(e) => setAuthName(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm outline-none focus:border-[#EB1C24]" /></label>
-                    <label className="text-sm font-bold">No. Telepon / WA<input type="tel" required value={authPhone} onChange={(e) => setAuthPhone(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm outline-none focus:border-[#EB1C24]" /></label>
-                    <label className="text-sm font-bold">Email Address<input type="email" required value={authEmail} onChange={(e) => setAuthEmail(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm outline-none focus:border-[#EB1C24]" /></label>
-                    <label className="text-sm font-bold">Password<input type="password" required value={authPassword} onChange={(e) => setAuthPassword(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm outline-none focus:border-[#EB1C24]" /></label>
-                    <label className="sm:col-span-2 text-sm font-bold">Alamat Pengiriman<textarea required rows={2} value={authAddress} onChange={(e) => setAuthAddress(e.target.value)} className="mt-1 w-full resize-none rounded-lg border border-slate-300 px-3 py-1.5 text-sm outline-none focus:border-[#EB1C24]" /></label>
-                    {authError && <p className="sm:col-span-2 flex items-center gap-1 text-xs font-bold text-red-600"><ShieldAlert className="h-4 w-4" />{authError}</p>}
-                    <button type="submit" disabled={isAuthLoading} className="sm:col-span-2 mt-1 rounded-lg bg-[#EB1C24] py-2.5 text-sm font-bold text-white disabled:opacity-60">{isAuthLoading ? 'Memproses...' : 'Daftar Sekarang'}</button>
-                  </form>
-                ) : authMode === 'reset' ? (
-                  <form onSubmit={handleUserAuthSubmit} className="space-y-3">
-                    <h4 className="text-xl font-extrabold">Reset Password</h4>
-                    <label className="block text-sm font-bold">Token Reset<input type="text" required value={authToken} onChange={(e) => setAuthToken(e.target.value)} placeholder="Masukkan token dari email" className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-[#EB1C24]" /></label>
-                    <label className="block text-sm font-bold">Password Baru<input type="password" required value={authPassword} onChange={(e) => setAuthPassword(e.target.value)} placeholder="Password baru" className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-[#EB1C24]" /></label>
-                    {authError && <p className="flex items-center gap-1 text-xs font-bold text-red-600"><ShieldAlert className="h-4 w-4" />{authError}</p>}
-                    <div className="flex items-center justify-between gap-3"><button type="button" onClick={() => { switchAuthMode('login', { clearForm: true }); }} className="text-xs font-bold text-[#EB1C24] hover:underline">← Kembali ke Sign in</button><button type="submit" disabled={isAuthLoading} className="rounded-lg bg-[#EB1C24] px-4 py-2 text-sm font-bold text-white disabled:opacity-60">{isAuthLoading ? 'Memproses...' : 'Reset Password'}</button></div>
-                  </form>
-                ) : (
-                  <form onSubmit={handleUserAuthSubmit} className="space-y-3">
-                    <h4 className="text-xl font-extrabold">Masuk ke akun Anda</h4>
-                    <label className="block text-sm font-bold">Email Address<input type="email" required value={authEmail} onChange={(e) => setAuthEmail(e.target.value)} placeholder="nama@email.com" className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-[#EB1C24]" /></label>
-                    <label className="block text-sm font-bold">Password<input type="password" required value={authPassword} onChange={(e) => setAuthPassword(e.target.value)} placeholder="Masukkan password" className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-[#EB1C24]" /></label>
-                    {authError && <p className="flex items-center gap-1 text-xs font-bold text-red-600"><ShieldAlert className="h-4 w-4" />{authError}</p>}
-                    <div className="flex items-center justify-between gap-3"><button type="button" onClick={() => { switchAuthMode('forgot'); }} className="text-xs font-bold text-[#EB1C24] hover:underline">Lupa password?</button><button type="submit" disabled={isAuthLoading} className="rounded-lg bg-[#EB1C24] px-5 py-2 text-sm font-bold text-white disabled:opacity-60">{isAuthLoading ? 'Memproses...' : 'Sign In'}</button></div>
-                    <button type="button" onClick={() => { switchAuthMode('register', { clearForm: true }); }} className="block text-xs font-bold text-[#EB1C24] hover:underline">Belum punya akun? Daftar di sini</button>
-                  </form>
-                )}
-              </div>
-            </section>
-          </div>
-        </div>
+        <AuthScreen
+          mode={authMode}
+          onSwitchMode={switchAuthMode}
+          onSubmit={handleUserAuthSubmit}
+          onClose={closeAuth}
+          isLoading={isAuthLoading}
+          error={authError}
+          devResetLink={devResetLink}
+          email={authEmail} setEmail={setAuthEmail}
+          password={authPassword} setPassword={setAuthPassword}
+          name={authName} setName={setAuthName}
+          phone={authPhone} setPhone={setAuthPhone}
+          address={authAddress} setAddress={setAuthAddress}
+          token={authToken} setToken={setAuthToken}
+        />
       )}
 
       {/* CHECKOUT SUCCESS MODAL */}
