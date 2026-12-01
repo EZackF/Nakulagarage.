@@ -1,4 +1,4 @@
-import React, { useRef, useState, useMemo } from 'react';
+import React, { useRef, useState, useMemo, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Package, ArrowLeft, Plus, Minus, Heart, ChevronLeft, ChevronRight,
@@ -88,6 +88,11 @@ export default function ProductCatalog({
   const [activeImageIdx, setActiveImageIdx] = useState(0);
   const [purchaseQty, setPurchaseQty] = useState(1);
   const [successMsg, setSuccessMsg] = useState('');
+  // Sembunyikan tombol WhatsApp melayang saat halaman detail dibuka (di HP ia menutupi bar beli)
+  useEffect(() => {
+    document.body.classList.toggle('product-detail-open', !!detailProduct);
+    return () => document.body.classList.remove('product-detail-open');
+  }, [detailProduct]);
   const sliderRef = useRef<HTMLDivElement>(null);
   const productGridRef = useRef<HTMLDivElement>(null);
 
@@ -232,7 +237,7 @@ export default function ProductCatalog({
     const discountedPrice = dp.discountPercent > 0 ? dp.price * (1 - dp.discountPercent / 100) : dp.price;
 
     return (
-      <div className="animate-fade-in">
+      <div className="animate-fade-in pb-32 lg:pb-0">
         <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 lg:p-8 shadow-sm">
           <div className="flex flex-wrap items-center gap-2 pb-4 border-b border-slate-100 mb-6">
             <button onClick={() => setDetailProduct(null)} className="btn-ghost flex items-center gap-1.5 text-xs font-bold cursor-pointer">
@@ -377,6 +382,33 @@ export default function ProductCatalog({
               </div>
             </div>
           )}
+        </div>
+
+        {/* Bar beli menempel di bawah layar — hanya di HP, tepat di atas navigasi bawah */}
+        <div className="lg:hidden fixed left-0 right-0 bottom-mobile-fab z-30 px-3 pointer-events-none">
+          <div className="pointer-events-auto bg-white/95 backdrop-blur border border-slate-200 rounded-2xl shadow-xl shadow-slate-900/10 p-2.5 flex items-center gap-2 max-w-xl mx-auto">
+            <div className="min-w-0 pl-1.5">
+              {dp.discountPercent > 0 && (
+                <p className="text-[9px] text-slate-400 line-through leading-none">Rp {(dp.price ?? 0).toLocaleString('id-ID')}</p>
+              )}
+              <p className="price-current text-sm leading-tight truncate">Rp {(discountedPrice ?? 0).toLocaleString('id-ID')}</p>
+              <p className={`text-[9px] font-mono leading-tight ${dp.stock <= 5 ? 'text-[#EB1C24] font-bold' : 'text-slate-400'}`}>
+                {dp.stock > 0 ? `Sisa ${dp.stock}` : 'Stok habis'}
+              </p>
+            </div>
+            <div className="ml-auto flex gap-1.5 shrink-0">
+              <motion.button onClick={handleAddToCartFromDetail} disabled={dp.stock <= 0}
+                whileTap={{ scale: 0.93 }}
+                className="btn-primary px-3.5 py-2.5 text-[11px] disabled:bg-slate-100 disabled:text-slate-400 disabled:shadow-none">
+                + Keranjang
+              </motion.button>
+              <motion.button onClick={() => { if (dp.stock > 0) onBuyNow(dp, purchaseQty); }} disabled={dp.stock <= 0}
+                whileTap={{ scale: 0.93 }}
+                className="btn-secondary px-3.5 py-2.5 text-[11px] bg-slate-900 text-white hover:bg-slate-800 disabled:bg-slate-100 disabled:text-slate-400">
+                Beli
+              </motion.button>
+            </div>
+          </div>
         </div>
       </div>
     );
