@@ -10,4 +10,4 @@ Disallow: /auth
 Disallow: /admin
 
 # Sitemap
-Sitemap: https://nakulagarage-wixr-one.vercel.app/sitemap.xml
+Sitemap: https://nakulagarage-ezackfs-projects.vercel.app/sitemap.xml

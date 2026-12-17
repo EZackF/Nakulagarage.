@@ -12,6 +12,7 @@ interface CategoryPanelProps {
   isOpen: boolean;
   onClose: () => void;
   onSelect: (label: string) => void;
+  selectedCategory?: string;
 }
 
 export const SPAREPART_CATEGORIES: Category[] = [
@@ -30,7 +31,7 @@ export const SPAREPART_CATEGORIES: Category[] = [
   { id: 'fluids', icon: '🧴', label: 'Cairan & Pelumas', en: 'Fluids & Maintenance' },
 ];
 
-export default function CategoryPanel({ isOpen, onClose, onSelect }: CategoryPanelProps) {
+export default function CategoryPanel({ isOpen, onClose, onSelect, selectedCategory }: CategoryPanelProps) {
   const [search, setSearch] = useState('');
 
   if (!isOpen) return null;
@@ -44,20 +45,21 @@ export default function CategoryPanel({ isOpen, onClose, onSelect }: CategoryPan
     <>
       {/* Backdrop */}
       <div
-        className="fixed inset-0 bg-black/30 backdrop-blur-sm z-40 transition-opacity duration-300"
+        className="fixed inset-0 bg-black/30 backdrop-blur-sm z-[60] transition-opacity duration-300"
         onClick={onClose}
       />
 
       {/* Panel */}
-      <div className="fixed right-0 top-0 h-full w-full max-w-md bg-white shadow-2xl z-50 flex flex-col animate-slide-in-right">
+      <div role="dialog" aria-modal="true" aria-label="Kategori Sparepart" className="fixed right-0 top-0 h-[100dvh] w-full sm:max-w-md bg-white shadow-2xl z-[70] flex flex-col animate-slide-in-right">
         {/* Header */}
-        <div className="bg-gradient-to-r from-[#80080C] via-[#C01620] to-[#EB1C24] p-5 flex items-center justify-between shrink-0">
+        <div className="bg-gradient-to-r from-[#80080C] via-[#C01620] to-[#EB1C24] p-4 sm:p-5 flex items-center justify-between shrink-0 pt-safe">
           <div>
             <h2 className="text-base font-extrabold text-white uppercase tracking-wide">Kategori Sparepart</h2>
             <p className="text-white/70 text-[10px] font-mono mt-0.5">{SPAREPART_CATEGORIES.length} kategori</p>
           </div>
           <button
             onClick={onClose}
+            aria-label="Tutup"
             className="p-2 text-white/80 hover:text-white hover:bg-white/10 rounded-lg transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
@@ -69,7 +71,7 @@ export default function CategoryPanel({ isOpen, onClose, onSelect }: CategoryPan
           <div className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
             <input
-              type="text"
+              type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Cari kategori..."
@@ -79,18 +81,18 @@ export default function CategoryPanel({ isOpen, onClose, onSelect }: CategoryPan
         </div>
 
         {/* Category List */}
-        <div className="flex-1 overflow-y-auto px-4 pb-4">
+        <div className="flex-1 overflow-y-auto overscroll-contain px-4 pb-4">
           {filtered.length === 0 ? (
             <div className="text-center py-12">
               <p className="text-xs text-slate-400 font-semibold">Tidak ada kategori ditemukan</p>
             </div>
           ) : (
-            <div className="space-y-1.5">
+            <div className="grid grid-cols-1 min-[400px]:grid-cols-2 sm:grid-cols-1 gap-1.5">
               {filtered.map((cat) => (
                 <button
                   key={cat.id}
                   onClick={() => { onSelect(cat.label); onClose(); }}
-                  className="w-full flex items-center gap-3 p-3 border border-slate-100 rounded-xl hover:bg-slate-50 hover:border-[#EB1C24]/30 transition-all cursor-pointer text-left"
+                  className={`w-full flex items-center gap-3 p-3 border rounded-xl transition-all cursor-pointer text-left ${selectedCategory === cat.label ? 'border-[#EB1C24] bg-red-50' : 'border-slate-100 hover:bg-slate-50 hover:border-[#EB1C24]/30'}`}
                 >
                   <span className="text-xl shrink-0 w-8 text-center">{cat.icon}</span>
                   <div className="flex-1 min-w-0">
@@ -104,10 +106,10 @@ export default function CategoryPanel({ isOpen, onClose, onSelect }: CategoryPan
         </div>
 
         {/* Footer */}
-        <div className="px-4 py-3 border-t border-slate-100 bg-slate-50 shrink-0">
+        <div className="px-4 py-3 border-t border-slate-100 bg-slate-50 shrink-0 pb-safe">
           <button
             onClick={() => { onSelect('Semua'); onClose(); }}
-            className="w-full py-2.5 bg-[#EB1C24] hover:bg-[#D11A2A] text-white text-xs font-bold rounded-xl transition-all cursor-pointer"
+            className="w-full py-3 bg-[#EB1C24] hover:bg-[#D11A2A] text-white text-xs font-bold rounded-xl transition-all cursor-pointer"
           >
             Tampilkan Semua Produk
           </button>

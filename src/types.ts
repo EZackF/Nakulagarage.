@@ -17,6 +17,7 @@ export interface Product {
   height: number; // DITAMBAHKAN: dalam cm
   condition: ProductCondition; // Baru / Bekas / NOS (New Old Stock)
   discountPercent: number; // 0-100. Kalau > 0, produk masuk ke "Special Deals Parts"
+  isFeatured?: boolean; // Produk unggulan untuk "Classic of the Month"
 }
 
 export interface CartItem {
@@ -65,4 +66,12 @@ export interface SalesMetrics {
   totalOrders: number;
   totalItemsSold: number;
   topProducts: { name: string; quantity: number; revenue: number }[];
+}
+
+export interface ChatMessage {
+  id: string;
+  sender: 'user' | 'assistant';
+  text: string;
+  thinking?: string;
+  createdAt: string;
 }

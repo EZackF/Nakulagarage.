@@ -1,0 +1,315 @@
+/**
+ * Daftar merek & model mobil yang beredar di Indonesia (klasik dan modern).
+ *
+ * - `name`     : label yang tampil di menu.
+ * - `keywords` : kata yang dicari di nama produk & kolom "compatibility".
+ *                Jika kosong, `name` dipakai sebagai kata kunci.
+ *                Untuk nama model yang umum (mis. "City", "Go", "Every"),
+ *                kata kunci ditulis bersama mereknya agar tidak salah cocok.
+ */
+export interface CarModel {
+  name: string;
+  keywords?: string[];
+}
+
+export interface CarBrand {
+  brand: string;
+  /** Nama lain merek ini yang mungkin ditulis di data produk. */
+  aliases?: string[];
+  models: CarModel[];
+}
+
+export const CAR_BRANDS: CarBrand[] = [
+  {
+    brand: 'Toyota',
+    models: [
+      { name: 'Kijang', keywords: ['kijang', 'kf10', 'kf20', 'kf40', 'kf50', 'kf60', 'kf70', 'kf80', 'kijang super', 'grand extra'] },
+      { name: 'Kijang Innova', keywords: ['innova', 'kijang innova', 'innova reborn', 'innova zenix'] },
+      { name: 'Avanza', keywords: ['avanza'] },
+      { name: 'Veloz', keywords: ['veloz'] },
+      { name: 'Rush', keywords: ['toyota rush'] },
+      { name: 'Agya', keywords: ['agya'] },
+      { name: 'Calya', keywords: ['calya'] },
+      { name: 'Raize', keywords: ['raize'] },
+      { name: 'Yaris', keywords: ['yaris'] },
+      { name: 'Vios / Limo', keywords: ['vios', 'limo'] },
+      { name: 'Soluna', keywords: ['soluna'] },
+      { name: 'Corolla', keywords: ['corolla', 'ke20', 'ke30', 'ke70', 'ae92', 'ae101', 'great corolla', 'corolla altis', 'altis'] },
+      { name: 'Corolla Levin / Trueno AE86', keywords: ['ae86', 'levin', 'trueno', 'hachiroku'] },
+      { name: 'Corona', keywords: ['corona', 'rt40', 'rt81', 'st191', 'corona absolute', 'exsior'] },
+      { name: 'Carina', keywords: ['carina'] },
+      { name: 'Cressida', keywords: ['cressida', 'mx63', 'mx73', 'mx83'] },
+      { name: 'Crown', keywords: ['crown', 's110', 's120', 's130'] },
+      { name: 'Camry', keywords: ['camry'] },
+      { name: 'Mark II / Chaser', keywords: ['mark ii', 'mark 2', 'chaser', 'cresta', 'gx71', 'jzx90', 'jzx100'] },
+      { name: 'Starlet', keywords: ['starlet', 'kp61', 'ep71', 'ep82'] },
+      { name: 'Celica', keywords: ['celica', 'ta22', 'ra28', 'st162', 'st185'] },
+      { name: 'Supra', keywords: ['supra', 'ma61', 'ma70', 'jza80'] },
+      { name: 'MR2', keywords: ['mr2', 'aw11', 'sw20'] },
+      { name: 'Soarer', keywords: ['soarer'] },
+      { name: 'Land Cruiser', keywords: ['land cruiser', 'landcruiser', 'hardtop', 'fj40', 'bj40', 'fj55', 'fj60', 'hj61', 'fj80', 'vx80'] },
+      { name: 'Hilux', keywords: ['hilux', 'rn20', 'rn30', 'ln40'] },
+      { name: 'Fortuner', keywords: ['fortuner'] },
+      { name: 'Hiace', keywords: ['hiace'] },
+      { name: 'Dyna', keywords: ['dyna'] },
+      { name: 'Alphard / Vellfire', keywords: ['alphard', 'vellfire'] },
+      { name: 'Sienta', keywords: ['sienta'] },
+      { name: 'Voxy / Nav1', keywords: ['voxy', 'nav1'] },
+    ],
+  },
+  {
+    brand: 'Daihatsu',
+    models: [
+      { name: 'Taft', keywords: ['taft', 'hiline', 'f50', 'f70', 'f75', 'taft rocky', 'taft gt'] },
+      { name: 'Feroza', keywords: ['feroza'] },
+      { name: 'Rocky', keywords: ['daihatsu rocky', 'rocky'] },
+      { name: 'Charade', keywords: ['charade', 'g10', 'g11'] },
+      { name: 'Classy', keywords: ['charade classy', 'daihatsu classy'] },
+      { name: 'Zebra / Espass', keywords: ['zebra', 'espass'] },
+      { name: 'Hijet', keywords: ['hijet'] },
+      { name: 'Ceria', keywords: ['daihatsu ceria'] },
+      { name: 'Taruna', keywords: ['taruna'] },
+      { name: 'Xenia', keywords: ['xenia'] },
+      { name: 'Terios', keywords: ['terios'] },
+      { name: 'Ayla', keywords: ['ayla'] },
+      { name: 'Sigra', keywords: ['sigra'] },
+      { name: 'Gran Max', keywords: ['gran max', 'granmax'] },
+      { name: 'Luxio', keywords: ['luxio'] },
+      { name: 'Sirion', keywords: ['sirion'] },
+    ],
+  },
+  {
+    brand: 'Honda',
+    models: [
+      { name: 'Civic', keywords: ['civic', 'civic wonder', 'civic excellent', 'grand civic', 'civic ferio', 'civic genio', 'civic estilo', 'civic nouva'] },
+      { name: 'Accord', keywords: ['accord', 'accord prestige', 'accord maestro', 'accord cielo'] },
+      { name: 'City', keywords: ['honda city', 'city z', 'city vtec'] },
+      { name: 'Jazz', keywords: ['jazz', 'honda fit'] },
+      { name: 'Brio', keywords: ['brio'] },
+      { name: 'Mobilio', keywords: ['mobilio'] },
+      { name: 'Freed', keywords: ['honda freed', 'freed'] },
+      { name: 'Stream', keywords: ['honda stream'] },
+      { name: 'Odyssey', keywords: ['odyssey'] },
+      { name: 'BR-V', keywords: ['br-v'] },
+      { name: 'HR-V', keywords: ['hr-v'] },
+      { name: 'CR-V', keywords: ['cr-v'] },
+      { name: 'WR-V', keywords: ['wr-v'] },
+      { name: 'CR-X', keywords: ['cr-x'] },
+      { name: 'Prelude', keywords: ['prelude'] },
+      { name: 'Integra', keywords: ['integra'] },
+      { name: 'NSX', keywords: ['nsx'] },
+    ],
+  },
+  {
+    brand: 'Suzuki',
+    models: [
+      { name: 'Carry / Futura', keywords: ['carry', 'futura', 'st20', 'st100'] },
+      { name: 'Jimny / Katana', keywords: ['jimny', 'katana', 'sj410', 'sj413', 'sierra'] },
+      { name: 'Forsa', keywords: ['forsa'] },
+      { name: 'Esteem', keywords: ['esteem'] },
+      { name: 'Baleno', keywords: ['baleno'] },
+      { name: 'Amenity', keywords: ['amenity'] },
+      { name: 'Escudo / Vitara', keywords: ['escudo', 'vitara', 'sidekick', 'grand vitara'] },
+      { name: 'Every', keywords: ['suzuki every'] },
+      { name: 'Karimun', keywords: ['karimun', 'karimun wagon r', 'wagon r'] },
+      { name: 'APV', keywords: ['apv'] },
+      { name: 'Aerio', keywords: ['aerio'] },
+      { name: 'Swift', keywords: ['swift'] },
+      { name: 'Splash', keywords: ['suzuki splash'] },
+      { name: 'SX4', keywords: ['sx4'] },
+      { name: 'Ertiga', keywords: ['ertiga'] },
+      { name: 'XL7', keywords: ['xl7'] },
+      { name: 'Ignis', keywords: ['ignis'] },
+      { name: 'S-Presso', keywords: ['s-presso', 'spresso'] },
+    ],
+  },
+  {
+    brand: 'Mitsubishi',
+    models: [
+      { name: 'Colt T120 / T120SS', keywords: ['t120', 't120ss', 'colt t120'] },
+      { name: 'L300 / Colt Diesel', keywords: ['l300', 'colt l300', 'colt diesel', 'canter'] },
+      { name: 'Lancer', keywords: ['lancer', 'lancer evo', 'dangan', 'lancer sl', 'lancer fz'] },
+      { name: 'Galant', keywords: ['galant', 'galant v6'] },
+      { name: 'Eterna', keywords: ['eterna'] },
+      { name: 'Mirage', keywords: ['mirage'] },
+      { name: 'Kuda', keywords: ['mitsubishi kuda'] },
+      { name: 'Pajero / Pajero Sport', keywords: ['pajero', 'pajero sport'] },
+      { name: 'Strada / Triton', keywords: ['strada', 'triton'] },
+      { name: 'Xpander', keywords: ['xpander'] },
+      { name: 'Outlander', keywords: ['outlander'] },
+      { name: 'Grandis', keywords: ['grandis'] },
+      { name: 'Delica', keywords: ['delica'] },
+    ],
+  },
+  {
+    brand: 'Nissan',
+    models: [
+      { name: 'Sunny', keywords: ['nissan sunny', 'sunny'] },
+      { name: 'Sentra', keywords: ['sentra'] },
+      { name: 'Cefiro', keywords: ['cefiro'] },
+      { name: 'Skyline', keywords: ['skyline', 'gt-r', 'r32', 'r33', 'r34'] },
+      { name: 'Silvia', keywords: ['silvia', 's13', 's14', 's15'] },
+      { name: 'Fairlady Z', keywords: ['fairlady', '300zx', '350z'] },
+      { name: 'Terrano', keywords: ['terrano'] },
+      { name: 'Patrol / Safari', keywords: ['patrol', 'nissan safari'] },
+      { name: 'X-Trail', keywords: ['x-trail', 'xtrail'] },
+      { name: 'Serena', keywords: ['serena'] },
+      { name: 'Livina / Grand Livina', keywords: ['livina', 'grand livina'] },
+      { name: 'March', keywords: ['nissan march'] },
+      { name: 'Juke', keywords: ['juke'] },
+      { name: 'Evalia', keywords: ['evalia'] },
+      { name: 'Navara', keywords: ['navara'] },
+      { name: 'Kicks', keywords: ['nissan kicks'] },
+      { name: 'Magnite', keywords: ['magnite'] },
+    ],
+  },
+  {
+    brand: 'Datsun',
+    models: [
+      { name: '510 / Bluebird', keywords: ['datsun 510', 'bluebird'] },
+      { name: '620 Pickup', keywords: ['datsun 620'] },
+      { name: 'GO / GO+', keywords: ['datsun go', 'go+', 'go panca'] },
+      { name: 'Cross', keywords: ['datsun cross'] },
+    ],
+  },
+  {
+    brand: 'Mazda',
+    models: [
+      { name: '323 / Familia', keywords: ['mazda 323', 'familia', 'interplay'] },
+      { name: '626 / Capella', keywords: ['mazda 626', 'capella', 'cronos'] },
+      { name: 'RX-7', keywords: ['rx-7', 'savanna'] },
+      { name: 'RX-8', keywords: ['rx-8'] },
+      { name: 'MX-5 / Miata', keywords: ['mx-5', 'miata'] },
+      { name: 'Vantrend', keywords: ['vantrend'] },
+      { name: 'Mazda 2', keywords: ['mazda 2', 'mazda2'] },
+      { name: 'Mazda 3', keywords: ['mazda 3', 'mazda3'] },
+      { name: 'Mazda 6', keywords: ['mazda 6', 'mazda6'] },
+      { name: 'Biante', keywords: ['biante'] },
+      { name: 'CX-3', keywords: ['cx-3'] },
+      { name: 'CX-5', keywords: ['cx-5'] },
+      { name: 'CX-30', keywords: ['cx-30'] },
+    ],
+  },
+  {
+    brand: 'Isuzu',
+    models: [
+      { name: 'Panther', keywords: ['panther'] },
+      { name: 'Bellel / Gemini', keywords: ['bellel', 'isuzu gemini'] },
+      { name: 'Trooper', keywords: ['trooper'] },
+      { name: 'Elf', keywords: ['isuzu elf', 'elf'] },
+      { name: 'D-Max', keywords: ['d-max', 'dmax'] },
+      { name: 'MU-X', keywords: ['mu-x', 'mux'] },
+    ],
+  },
+  {
+    brand: 'Hyundai',
+    models: [
+      { name: 'Atoz', keywords: ['atoz'] },
+      { name: 'Accent', keywords: ['hyundai accent', 'accent'] },
+      { name: 'Getz', keywords: ['getz'] },
+      { name: 'Avega', keywords: ['avega'] },
+      { name: 'Elantra', keywords: ['elantra'] },
+      { name: 'Tucson', keywords: ['tucson'] },
+      { name: 'Santa Fe', keywords: ['santa fe', 'santafe'] },
+      { name: 'H-1 / Starex', keywords: ['h-1', 'starex'] },
+      { name: 'Creta', keywords: ['creta'] },
+      { name: 'Stargazer', keywords: ['stargazer'] },
+      { name: 'Ioniq 5', keywords: ['ioniq'] },
+    ],
+  },
+  {
+    brand: 'Kia',
+    models: [
+      { name: 'Visto', keywords: ['visto'] },
+      { name: 'Picanto', keywords: ['picanto'] },
+      { name: 'Rio', keywords: ['kia rio'] },
+      { name: 'Carens', keywords: ['carens'] },
+      { name: 'Sportage', keywords: ['sportage'] },
+      { name: 'Sorento', keywords: ['sorento'] },
+      { name: 'Carnival / Pregio', keywords: ['carnival', 'pregio'] },
+      { name: 'Sonet', keywords: ['sonet'] },
+      { name: 'Seltos', keywords: ['seltos'] },
+    ],
+  },
+  {
+    brand: 'Timor',
+    models: [
+      { name: 'S515 / S516', keywords: ['timor', 's515', 's516'] },
+    ],
+  },
+  {
+    brand: 'Wuling',
+    models: [
+      { name: 'Confero', keywords: ['confero'] },
+      { name: 'Cortez', keywords: ['cortez'] },
+      { name: 'Almaz', keywords: ['almaz'] },
+      { name: 'Formo', keywords: ['formo'] },
+      { name: 'Air ev', keywords: ['air ev', 'wuling air'] },
+      { name: 'Alvez', keywords: ['alvez'] },
+      { name: 'BinguoEV', keywords: ['binguo'] },
+    ],
+  },
+  {
+    brand: 'Chevrolet',
+    models: [
+      { name: 'Spin', keywords: ['chevrolet spin'] },
+      { name: 'Aveo / Kalos', keywords: ['aveo', 'kalos'] },
+      { name: 'Optra', keywords: ['optra'] },
+      { name: 'Captiva', keywords: ['captiva'] },
+      { name: 'Trax', keywords: ['trax'] },
+      { name: 'Colorado', keywords: ['colorado'] },
+      { name: 'Trailblazer', keywords: ['trailblazer'] },
+    ],
+  },
+  {
+    brand: 'Mercedes-Benz',
+    aliases: ['mercedes', 'mercy', 'benz'],
+    models: [
+      { name: 'W115 / W114 (Mercy Pagoda Sedan)', keywords: ['w114', 'w115'] },
+      { name: 'W123 (Tiger)', keywords: ['w123', 'mercy tiger', 'mercedes tiger'] },
+      { name: 'W124 (Boxer)', keywords: ['w124', 'mercy boxer', 'mercedes boxer'] },
+      { name: 'W126 (S-Class Klasik)', keywords: ['w126'] },
+      { name: 'W201 (190E)', keywords: ['w201', '190e'] },
+      { name: 'W140', keywords: ['w140'] },
+      { name: 'W202 / W203 / W204 (C-Class)', keywords: ['w202', 'w203', 'w204', 'c-class', 'c class'] },
+      { name: 'W210 / W211 / W212 (E-Class)', keywords: ['w210', 'w211', 'w212', 'e-class', 'e class'] },
+    ],
+  },
+  {
+    brand: 'BMW',
+    models: [
+      { name: 'E30 (Seri 3)', keywords: ['e30'] },
+      { name: 'E36 (Seri 3)', keywords: ['e36'] },
+      { name: 'E46 (Seri 3)', keywords: ['e46'] },
+      { name: 'E90 / F30 (Seri 3)', keywords: ['e90', 'f30'] },
+      { name: 'E28 / E34 (Seri 5)', keywords: ['e28', 'e34'] },
+      { name: 'E39 / E60 (Seri 5)', keywords: ['e39', 'e60'] },
+      { name: 'X1 / X3 / X5', keywords: ['bmw x1', 'bmw x3', 'bmw x5'] },
+    ],
+  },
+  {
+    brand: 'Volkswagen',
+    aliases: ['vw'],
+    models: [
+      { name: 'Beetle (Kodok)', keywords: ['beetle', 'vw kodok', 'kodok'] },
+      { name: 'Kombi / Transporter', keywords: ['kombi', 'combi', 'transporter'] },
+      { name: 'Safari (VW 181)', keywords: ['vw safari', 'vw 181'] },
+      { name: 'Golf', keywords: ['vw golf', 'golf mk'] },
+      { name: 'Polo', keywords: ['vw polo'] },
+    ],
+  },
+  {
+    brand: 'Subaru',
+    models: [
+      { name: 'Impreza / WRX', keywords: ['impreza', 'wrx'] },
+      { name: 'Legacy', keywords: ['subaru legacy'] },
+      { name: 'Forester', keywords: ['forester'] },
+      { name: 'XV / Crosstrek', keywords: ['subaru xv', 'crosstrek'] },
+      { name: 'BRZ', keywords: ['brz'] },
+    ],
+  },
+];
+
+export function findBrand(brand: string): CarBrand | undefined {
+  return CAR_BRANDS.find((b) => b.brand === brand);
+}
