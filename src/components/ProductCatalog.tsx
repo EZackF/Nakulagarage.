@@ -1,10 +1,10 @@
 import React, { useRef, useState, useMemo } from 'react';
+import { motion } from 'motion/react';
 import {
   Package, ArrowLeft, Plus, Minus, Heart, ChevronLeft, ChevronRight,
   Search, Star, AlertCircle, Grid3x3,
 } from 'lucide-react';
 import { Product } from '../types';
-import { SPAREPART_CATEGORIES } from './CategoryPanel';
 
 interface ProductCatalogProps {
   products: Product[];
@@ -25,12 +25,6 @@ interface ProductCatalogProps {
   /** When true, only show liked products */
   isWishlistView?: boolean;
 }
-
-const categories = [
-  'Semua',
-  ...SPAREPART_CATEGORIES.map(cat => cat.label),
-  'Special Deals Parts',
-];
 
 const popularToyotas = [
   { name: 'Corolla DX KE70', image: 'https://images.unsplash.com/photo-1502161254066-6c74afbf07aa?auto=format&fit=crop&q=80&w=250', query: 'Corolla' },
@@ -75,7 +69,6 @@ export default function ProductCatalog({
   const [purchaseQty, setPurchaseQty] = useState(1);
   const [successMsg, setSuccessMsg] = useState('');
   const sliderRef = useRef<HTMLDivElement>(null);
-  const productGridRef = useRef<HTMLDivElement>(null);
 
   const specialDeals = useMemo(
     () => products.filter((p) => p.discountPercent > 0).sort((a, b) => b.discountPercent - a.discountPercent),
@@ -97,16 +90,6 @@ export default function ProductCatalog({
     }),
     [products, searchTerm, selectedCategory, isWishlistView, wishlistIds]
   );
-
-  const categoryCounts = useMemo(() => {
-    const counts: Record<string, number> = { 'Semua': products.length };
-    categories.slice(1).forEach(cat => {
-      counts[cat] = cat === 'Special Deals Parts'
-        ? products.filter(p => p.discountPercent > 0).length
-        : products.filter(p => p.category === cat).length;
-    });
-    return counts;
-  }, [products]);
 
   const handleOpenDetail = (p: Product) => {
     setDetailProduct(p);
@@ -136,8 +119,11 @@ export default function ProductCatalog({
 
   const getRelatedProducts = () => {
     if (!detailProduct) return [];
-    const matched = products.filter(p => p.category === detailProduct.category && p.id !== detailProduct.id);
-    return matched.length > 0 ? matched.slice(0, 4) : products.filter(p => p.id !== detailProduct.id).slice(0, 4);
+    // Tampilkan hingga 8 produk terkait (kategori sama atau produk lain jika kurang)
+    const sameCat = products.filter(p => p.category === detailProduct.category && p.id !== detailProduct.id);
+    const others = products.filter(p => p.category !== detailProduct.category && p.id !== detailProduct.id);
+    const combined = [...sameCat, ...others];
+    return combined.slice(0, 8);
   };
 
   const ConditionBadge = ({ condition }: { condition: string }) => {
@@ -154,16 +140,23 @@ export default function ProductCatalog({
   const ProductCard = ({ product: p }: { product: Product }) => {
     const isFav = wishlistIds.includes(p.id);
     return (
-      <div onClick={() => handleOpenDetail(p)} className="card-hover flex flex-col overflow-hidden cursor-pointer group relative">
+    <motion.div
+      onClick={() => handleOpenDetail(p)}
+      className="card-hover flex flex-col overflow-hidden cursor-pointer group relative"
+      whileHover={{ y: -4, boxShadow: '0 12px 24px rgba(0,0,0,0.1)' }}
+      whileTap={{ scale: 0.97 }}
+      transition={{ type: 'spring', stiffness: 400, damping: 25 }}
+    >
         <div className="product-image-zoom aspect-[4/3] bg-slate-50 relative">
           <img src={p.image} alt={p.name} className="w-full h-full object-cover"
             onError={(e) => { e.currentTarget.src = FALLBACK_IMG; e.currentTarget.onerror = null; }} />
           <div className="absolute top-2 left-2 z-10"><ConditionBadge condition={p.condition} /></div>
           {p.discountPercent > 0 && <span className="absolute top-2 right-2 z-10 badge-discount">-{p.discountPercent}%</span>}
-          <button onClick={(e) => toggleFavorite(p.id, e)}
+          <motion.button onClick={(e) => toggleFavorite(p.id, e)}
+            whileTap={{ scale: 1.2 }}
             className="absolute bottom-2 right-2 z-10 p-1.5 rounded-full bg-white/80 backdrop-blur-sm border border-slate-200 opacity-0 group-hover:opacity-100 transition-all duration-200 hover:bg-white hover:text-[#EB1C24] cursor-pointer">
             <Heart className={`w-3.5 h-3.5 ${isFav ? 'fill-[#EB1C24] text-[#EB1C24]' : 'text-slate-500'}`} />
-          </button>
+          </motion.button>
           {p.stock <= 0 && (
             <div className="absolute inset-0 bg-slate-900/40 flex items-center justify-center">
               <span className="bg-white text-slate-800 text-[10px] font-bold px-3 py-1 rounded-full shadow-sm">HABIS</span>
@@ -184,13 +177,14 @@ export default function ProductCatalog({
               <span className="price-current text-sm">Rp {(p.price ?? 0).toLocaleString('id-ID')}</span>
             )}
           </div>
-          <button onClick={(e) => { e.stopPropagation(); if (p.stock > 0) onAddToCart(p, 1); }}
+          <motion.button onClick={(e) => { e.stopPropagation(); if (p.stock > 0) onAddToCart(p, 1); }}
             disabled={p.stock <= 0}
+            whileTap={{ scale: 0.93 }}
             className="btn-primary w-full py-1.5 text-[11px] mt-1 disabled:bg-slate-100 disabled:text-slate-400 disabled:shadow-none disabled:cursor-not-allowed">
             {p.stock <= 0 ? 'Stok Habis' : '+ Keranjang'}
-          </button>
+          </motion.button>
         </div>
-      </div>
+      </motion.div>
     );
   };
 
@@ -278,14 +272,16 @@ export default function ProductCatalog({
               </div>
 
               <div className="grid grid-cols-2 gap-3">
-                <button onClick={handleAddToCartFromDetail} disabled={dp.stock <= 0}
+                <motion.button onClick={handleAddToCartFromDetail} disabled={dp.stock <= 0}
+                  whileTap={{ scale: 0.93 }}
                   className="btn-primary py-3 text-xs tracking-wider disabled:bg-slate-100 disabled:text-slate-400 disabled:shadow-none">
                   Masukkan Keranjang
-                </button>
-                <button onClick={() => { if (dp.stock > 0) onBuyNow(dp, purchaseQty); }} disabled={dp.stock <= 0}
+                </motion.button>
+                <motion.button onClick={() => { if (dp.stock > 0) onBuyNow(dp, purchaseQty); }} disabled={dp.stock <= 0}
+                  whileTap={{ scale: 0.93 }}
                   className="btn-secondary py-3 text-xs tracking-wider bg-slate-900 text-white hover:bg-slate-800 disabled:bg-slate-100 disabled:text-slate-400">
                   Beli Langsung
-                </button>
+                </motion.button>
               </div>
 
               <div className="bg-slate-50 border border-slate-200 rounded-xl p-4">
@@ -321,18 +317,24 @@ export default function ProductCatalog({
 
           {relatedProducts.length > 0 && (
             <div className="mt-8 pt-6 border-t border-slate-100">
-              <h4 className="font-bold text-slate-900 text-xs uppercase tracking-wider mb-4">Produk Terkait</h4>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <h4 className="font-bold text-slate-900 text-xs uppercase tracking-wider mb-4">Produk Terkait Lainnya</h4>
+              <div className="flex gap-3 overflow-x-auto pb-4 snap-x scrollbar-hide">
                 {relatedProducts.map((rp) => (
                   <div key={rp.id} onClick={() => handleOpenDetail(rp)}
-                    className="border border-slate-200 rounded-xl overflow-hidden hover:border-red-200 transition cursor-pointer group">
-                    <div className="aspect-square bg-slate-50">
+                    className="w-40 shrink-0 snap-start border border-slate-200 rounded-xl overflow-hidden hover:border-red-200 transition cursor-pointer group bg-white shadow-sm">
+                    <div className="aspect-square bg-slate-50 relative overflow-hidden">
                       <img src={rp.image} alt={rp.name} className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
                         onError={(e) => { e.currentTarget.src = FALLBACK_IMG; e.currentTarget.onerror = null; }} />
+                      {rp.discountPercent > 0 && (
+                        <span className="absolute top-2 left-2 rounded-md bg-[#EB1C24] px-1.5 py-0.5 text-[9px] font-extrabold text-white">
+                          -{rp.discountPercent}%
+                        </span>
+                      )}
                     </div>
                     <div className="p-2.5">
-                      <h5 className="font-bold text-slate-800 text-xs line-clamp-1 group-hover:text-[#EB1C24] transition">{rp.name}</h5>
-                      <p className="price-current text-xs mt-1">Rp {(rp.price ?? 0).toLocaleString('id-ID')}</p>
+                      <span className="text-[9px] font-mono text-slate-400 uppercase">{rp.category}</span>
+                      <h5 className="font-bold text-slate-800 text-xs line-clamp-1 group-hover:text-[#EB1C24] transition mt-0.5">{rp.name}</h5>
+                      <p className="price-current text-xs font-extrabold mt-1">Rp {(rp.price ?? 0).toLocaleString('id-ID')}</p>
                     </div>
                   </div>
                 ))}
@@ -450,7 +452,7 @@ export default function ProductCatalog({
       )}
 
       {/* Catalog Grid Header */}
-      <div ref={productGridRef} className="flex items-center justify-between mb-4 border-b border-slate-200 pb-3">
+      <div className="flex items-center justify-between mb-4 border-b border-slate-200 pb-3">
         <h3 className="text-sm font-black uppercase tracking-wider text-slate-900 flex items-center gap-2">
           <Package className="w-4 h-4 text-[#EB1C24]" />
           {isWishlistView ? 'Produk Disukai' : selectedCategory === 'Semua' ? 'Semua Parts' : selectedCategory}

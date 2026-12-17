@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { User, Phone, MapPin, ShieldAlert, CheckCircle2 } from 'lucide-react';
+import { User, ShieldAlert, CheckCircle2 } from 'lucide-react';
 
 interface UserProfileProps {
   userToken: string;
@@ -11,6 +11,10 @@ export default function UserProfile({ userToken, currentUser, onProfileUpdate }:
   const [name, setName] = useState(currentUser?.name || '');
   const [phone, setPhone] = useState(currentUser?.phone || '');
   const [address, setAddress] = useState(currentUser?.address || '');
+  const [city, setCity] = useState(currentUser?.city || '');
+  const [district, setDistrict] = useState(currentUser?.district || '');
+  const [subDistrict, setSubDistrict] = useState(currentUser?.subDistrict || '');
+  const [postalCode, setPostalCode] = useState(currentUser?.postalCode || '');
   
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
@@ -22,6 +26,10 @@ export default function UserProfile({ userToken, currentUser, onProfileUpdate }:
       setName(currentUser.name);
       setPhone(currentUser.phone || '');
       setAddress(currentUser.address || '');
+      setCity(currentUser.city || '');
+      setDistrict(currentUser.district || '');
+      setSubDistrict(currentUser.subDistrict || '');
+      setPostalCode(currentUser.postalCode || '');
     }
   }, [currentUser]);
 
@@ -46,7 +54,7 @@ export default function UserProfile({ userToken, currentUser, onProfileUpdate }:
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${userToken}`
         },
-        body: JSON.stringify({ name, phone, address })
+        body: JSON.stringify({ name, phone, address, city, district, subDistrict, postalCode })
       });
       const data = await res.json();
 
@@ -119,12 +127,31 @@ export default function UserProfile({ userToken, currentUser, onProfileUpdate }:
           <label className="text-slate-500 font-bold">ALAMAT PENGIRIMAN BENGKEL / RUMAH *</label>
           <textarea
             required
-            rows={4}
+            rows={2}
             value={address}
             onChange={(e) => setAddress(e.target.value)}
-            placeholder="Tulis alamat kirim suku cadang secara detail..."
+            placeholder="Jalan, RT/RW..."
             className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2.5 text-slate-800 focus:outline-none focus:border-[#EB1C24] font-sans text-xs leading-relaxed"
           />
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <div className="flex flex-col gap-1">
+            <label className="text-slate-500 font-bold">KOTA/KABUPATEN *</label>
+            <input type="text" required value={city} onChange={(e) => setCity(e.target.value)} placeholder="Kota" className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2.5 text-slate-800 focus:outline-none focus:border-[#EB1C24]" />
+          </div>
+          <div className="flex flex-col gap-1">
+            <label className="text-slate-500 font-bold">KECAMATAN *</label>
+            <input type="text" required value={district} onChange={(e) => setDistrict(e.target.value)} placeholder="Kecamatan" className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2.5 text-slate-800 focus:outline-none focus:border-[#EB1C24]" />
+          </div>
+          <div className="flex flex-col gap-1">
+            <label className="text-slate-500 font-bold">KELURAHAN *</label>
+            <input type="text" required value={subDistrict} onChange={(e) => setSubDistrict(e.target.value)} placeholder="Kelurahan" className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2.5 text-slate-800 focus:outline-none focus:border-[#EB1C24]" />
+          </div>
+          <div className="flex flex-col gap-1">
+            <label className="text-slate-500 font-bold">KODE POS *</label>
+            <input type="text" required value={postalCode} onChange={(e) => setPostalCode(e.target.value)} placeholder="Kode Pos" className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2.5 text-slate-800 focus:outline-none focus:border-[#EB1C24]" />
+          </div>
         </div>
 
         {errorMsg && (

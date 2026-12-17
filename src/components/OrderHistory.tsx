@@ -1,22 +1,25 @@
 import React, { useState, useEffect } from 'react';
-import { Package, Clock, Truck, CheckCircle2, ChevronDown, ChevronUp, MapPin } from 'lucide-react';
+import { Package, Clock, ChevronDown, ChevronUp, MapPin } from 'lucide-react';
 import { Order } from '../types';
 
 interface OrderHistoryProps {
-  userEmail: string;
+  userToken: string | null;
+  defaultEmail?: string;
+  defaultPhone?: string;
 }
 
-export default function OrderHistory({ userEmail }: OrderHistoryProps) {
+// Member: riwayat berdasarkan akun. Guest: wajib email + nomor HP saat checkout (server menolak email saja).
+export default function OrderHistory({ userToken, defaultEmail = '', defaultPhone = '' }: OrderHistoryProps) {
   const [orders, setOrders] = useState<Order[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
+  const [searched, setSearched] = useState(false);
+  const [guestEmail, setGuestEmail] = useState(defaultEmail);
+  const [guestPhone, setGuestPhone] = useState(defaultPhone);
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!userEmail) {
-      setLoading(false);
-      return;
-    }
-    fetch(`/api/orders/customer?email=${encodeURIComponent(userEmail)}`)
+  const loadOrders = (query: string, headers?: Record<string, string>) => {
+    setLoading(true);
+    fetch(`/api/orders/customer${query}`, { headers })
       .then(res => {
         if (!res.ok) throw new Error('Failed to load orders');
         return res.json();
@@ -28,8 +31,36 @@ export default function OrderHistory({ userEmail }: OrderHistoryProps) {
         console.error('Order history fetch error:', err);
         setOrders([]);
       })
-      .finally(() => setLoading(false));
-  }, [userEmail]);
+      .finally(() => {
+        setLoading(false);
+        setSearched(true);
+      });
+  };
+
+  const loadGuestOrders = (email: string, phone: string) =>
+    loadOrders(`?email=${encodeURIComponent(email.trim())}&phone=${encodeURIComponent(phone.trim())}`);
+
+  useEffect(() => {
+    if (userToken) loadOrders('', { Authorization: `Bearer ${userToken}` });
+    else if (defaultEmail && defaultPhone) loadGuestOrders(defaultEmail, defaultPhone);
+  }, [userToken]);
+
+  const guestForm = !userToken && (
+    <form
+      onSubmit={(e) => { e.preventDefault(); loadGuestOrders(guestEmail, guestPhone); }}
+      className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col sm:flex-row gap-3 sm:items-end shadow-sm text-xs"
+    >
+      <label className="flex-1 flex flex-col gap-1 font-bold text-slate-600">
+        Email saat checkout
+        <input type="email" required value={guestEmail} onChange={(e) => setGuestEmail(e.target.value)} className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 font-normal text-slate-800 focus:outline-none focus:border-[#EB1C24]" />
+      </label>
+      <label className="flex-1 flex flex-col gap-1 font-bold text-slate-600">
+        No. HP saat checkout
+        <input type="tel" required value={guestPhone} onChange={(e) => setGuestPhone(e.target.value)} className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 font-normal text-slate-800 focus:outline-none focus:border-[#EB1C24]" />
+      </label>
+      <button type="submit" className="px-4 py-2 bg-[#EB1C24] hover:bg-[#CC141B] text-white font-bold rounded-lg cursor-pointer">Cari Pesanan</button>
+    </form>
+  );
 
   const toggleExpandOrder = (id: string) => {
     setExpandedOrderId(prev => (prev === id ? null : id));
@@ -57,20 +88,28 @@ export default function OrderHistory({ userEmail }: OrderHistoryProps) {
 
   if (orders.length === 0) {
     return (
-      <div className="bg-white border border-slate-200 rounded-xl p-12 text-center flex flex-col items-center justify-center gap-4 max-w-2xl mx-auto shadow-sm">
-        <Package className="w-12 h-12 text-slate-300 animate-pulse" />
-        <div>
-          <h3 className="font-bold text-slate-800 text-sm">Tidak Ada Transaksi</h3>
-          <p className="text-xs text-slate-500 mt-1 font-sans">
-            Anda belum pernah memesan suku cadang restorasi retro di NakulaGarage menggunakan akun ini.
-          </p>
-        </div>
+      <div className="flex flex-col gap-4 max-w-2xl mx-auto font-sans w-full">
+        {guestForm}
+        {(userToken || searched) && (
+          <div className="bg-white border border-slate-200 rounded-xl p-12 text-center flex flex-col items-center justify-center gap-4 shadow-sm">
+            <Package className="w-12 h-12 text-slate-300 animate-pulse" />
+            <div>
+              <h3 className="font-bold text-slate-800 text-sm">Tidak Ada Transaksi</h3>
+              <p className="text-xs text-slate-500 mt-1 font-sans">
+                {userToken
+                  ? 'Anda belum pernah memesan suku cadang restorasi retro di NakulaGarage menggunakan akun ini.'
+                  : 'Tidak ada pesanan dengan email dan nomor HP tersebut.'}
+              </p>
+            </div>
+          </div>
+        )}
       </div>
     );
   }
 
   return (
     <div className="flex flex-col gap-5 max-w-4xl mx-auto font-sans">
+      {guestForm}
       <h2 className="text-base font-bold text-slate-900 uppercase tracking-wider border-b border-slate-200 pb-3 flex items-center gap-2">
         <Clock className="w-5 h-5 text-[#EB1C24]" /> Riwayat Pembelian Suku Cadang JDM Anda
       </h2>

@@ -6,6 +6,9 @@ coverage/
 *.log
 .env*
 !.env.example
+# Accidental literal "~" home folder and personal attachments
+/~/
+.hermes/
 
 /src/generated/prisma
 .vercel

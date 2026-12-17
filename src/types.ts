@@ -66,11 +66,3 @@ export interface SalesMetrics {
   totalItemsSold: number;
   topProducts: { name: string; quantity: number; revenue: number }[];
 }
-
-export interface ChatMessage {
-  id: string;
-  sender: 'user' | 'assistant';
-  text: string;
-  thinking?: string;
-  createdAt: string;
-}

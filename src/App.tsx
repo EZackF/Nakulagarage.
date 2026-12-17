@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { ShoppingCart, Wrench, Truck, LayoutDashboard, MessageSquare, Heart, Trash2, Plus, Minus, CreditCard, QrCode, MapPin, Sparkles, Clock, ChevronRight, CheckCircle, Package, ArrowLeft, Phone, Mail, Lock, Unlock, ShieldAlert, Search, User as UserIcon, LogOut, ChevronDown, Menu, Grid3x3 } from 'lucide-react';
+import { ShoppingCart, LayoutDashboard, MessageSquare, Heart, Trash2, Plus, Minus, MapPin, Sparkles, Clock, ChevronRight, CheckCircle, Phone, Mail, Lock, Unlock, ShieldAlert, Search, User as UserIcon, LogOut, ChevronDown } from 'lucide-react';
 import { Product, CartItem, Order, OrderStatus } from './types';
 import ProductCatalog from './components/ProductCatalog';
 import AdminDashboard from './components/AdminDashboard';
 import OrderHistory from './components/OrderHistory'; // Mengimpor Komponen Riwayat Pesanan
 import UserProfile from './components/UserProfile'; // Mengimpor Komponen Edit Profil & Alamat
 import CategoryPanel from './components/CategoryPanel';
+import { calculateSubtotal, getUnitPrice, MEMBER_DISCOUNT_RATE } from './lib/pricing';
 
 export default function App() {
   // DIPERBARUI: Menambahkan tab 'wishlist' ke daftar tipe tab yang valid
@@ -49,16 +50,15 @@ export default function App() {
   const [destinationProvince, setDestinationProvince] = useState('');
   const [citySearchResults, setCitySearchResults] = useState<Array<{city_id: string; city_name: string; province: string}>>([]);
   const [citySearchQuery, setCitySearchQuery] = useState('');
-  const [showClaudeChat, setShowClaudeChat] = useState(false);
   const [isSearchingCity, setIsSearchingCity] = useState(false);
   const [realShippingCost, setRealShippingCost] = useState<number | null>(null);
+  const [selectedShippingService, setSelectedShippingService] = useState<string | null>(null);
   const [shippingOptions, setShippingOptions] = useState<Array<{service: string; description: string; cost: Array<{value: number; etd: string; note: string}>; etd: string}>>([]);
   const [isLoadingShipping, setIsLoadingShipping] = useState(false);
 
   // Checkout Completion Modal / Invoice state
   const [activeInvoice, setActiveInvoice] = useState<Order | null>(null);
   const [showCheckoutSuccess, setShowCheckoutSuccess] = useState(false);
-  const [isVerifyingPayment, setIsVerifyingPayment] = useState(false);
 
   // Loading & Toast State
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -69,9 +69,7 @@ export default function App() {
   // State untuk autentikasi customer
   const [userToken, setUserToken] = useState<string | null>(localStorage.getItem('userToken'));
   const [currentUser, setCurrentUser] = useState<any | null>(null);
-  const [showUserAuthModal, setShowUserAuthModal] = useState(false);
   const [authMode, setAuthMode] = useState<'login' | 'register' | 'forgot' | 'reset'>('login');
-  const [showAuthPanel, setShowAuthPanel] = useState(false);
   const [authToken, setAuthToken] = useState('');
   const [devResetLink, setDevResetLink] = useState<string | null>(null);
   const [wishlistIds, setWishlistIds] = useState<string[]>([]);
@@ -116,11 +114,7 @@ export default function App() {
   }, [citySearchQuery]);
 
   // Recalculate shipping when destination city or courier changes
-  useEffect(() => {
-    if (destinationCity && cartWeightGrams > 0) {
-      calculateShipping();
-    }
-  }, [destinationCity, realShippingCost]);
+
 
   useEffect(() => {
     const urlParams = new URLSearchParams(window.location.search);
@@ -135,7 +129,6 @@ export default function App() {
     if (resetToken) {
       setAuthToken(resetToken);
       setAuthMode('reset');
-      setShowAuthPanel(true);
       setActiveTab('auth');
       const newUrl = window.location.pathname;
       window.history.replaceState({}, document.title, newUrl);
@@ -197,7 +190,7 @@ export default function App() {
     try {
       const prodRes = await fetch('/api/products');
       const prodData = await prodRes.json();
-      setProducts(prodData);
+      setProducts(Array.isArray(prodData) ? prodData : []);
 
       const token = localStorage.getItem('adminToken');
       if (token) {
@@ -206,11 +199,13 @@ export default function App() {
         });
         if (orderRes.ok) {
           const orderData = await orderRes.json();
-          setOrders(orderData);
+          setOrders(Array.isArray(orderData) ? orderData : []);
         }
       }
     } catch (e) {
       console.error('Error connecting to backend API:', e);
+      setProducts([]);
+      setOrders([]);
     } finally {
       setIsLoading(false);
     }
@@ -227,13 +222,6 @@ export default function App() {
       if (res.ok) {
         const data = await res.json();
         setOrders(data);
-        
-        if (activeInvoice) {
-          const freshInvoice = data.find((o: Order) => o.id === activeInvoice.id);
-          if (freshInvoice && freshInvoice.status !== activeInvoice.status) {
-            setActiveInvoice(freshInvoice);
-          }
-        }
       }
     } catch (e) {
       console.error('Error polling fresh orders:', e);
@@ -250,8 +238,8 @@ export default function App() {
   }, [cart]);
 
   // Cart operations
-  const handleAddToCart = (product: Product) => {
-    handleAddToCartWithFeedback(product, 1, true);
+  const handleAddToCart = (product: Product, quantity: number = 1) => {
+    handleAddToCartWithFeedback(product, quantity, true);
   };
 
   const handleUpdateCartQty = (productId: string, delta: number) => {
@@ -281,7 +269,10 @@ export default function App() {
     try {
       const res = await fetch(`/api/shipping/cities?search=${encodeURIComponent(query)}`);
       const data = await res.json();
-      if (data.cities) setCitySearchResults(data.cities.slice(0, 10));
+      // Server returns an array of { id, city_name, province }
+      if (Array.isArray(data)) {
+        setCitySearchResults(data.slice(0, 10).map((c: any) => ({ city_id: String(c.id), city_name: c.city_name, province: c.province })));
+      }
     } catch (e) { console.error(e); }
     finally { setIsSearchingCity(false); }
   };
@@ -289,7 +280,6 @@ export default function App() {
   // RajaOngkir shipping cost calculator
   const calculateShipping = async () => {
     if (!destinationCity || cartWeightGrams === 0) return;
-    const courierMap: Record<string, string> = { 'JNE': 'jne', 'J&T': 'j&t', 'POS Indonesia': 'pos' };
     setIsLoadingShipping(true);
     try {
       const res = await fetch('/api/shipping/calculate', {
@@ -310,14 +300,46 @@ export default function App() {
           cost: [{ value: d.cost, etd: d.etd, note: '' }],
           etd: d.etd
         })));
-        const cheapest = data.reduce((a: any, b: any) => a.cost < b.cost ? a : b);
-        setRealShippingCost(cheapest.cost);
+        // Keep the customer's chosen service if it is still offered, otherwise the cheapest
+        const pick = data.find((d: any) => d.service === selectedShippingService)
+          ?? data.reduce((a: any, b: any) => a.cost < b.cost ? a : b);
+        setRealShippingCost(pick.cost);
+        setSelectedShippingService(pick.service);
       }
     } catch (e) { console.error('Ongkir error:', e); setRealShippingCost(null); }
     finally { setIsLoadingShipping(false); }
   };
 
   // Order Placement (Checkout)
+  const generateWaMessage = (order: Order) => {
+    const itemsText = order.items.map((item: CartItem) =>
+      `- ${item.quantity}x ${item.product.name} (Rp ${Math.round(item.product?.price ?? 0).toLocaleString('id-ID')})`
+    ).join('\n');
+
+    return [
+      '🔔 *PESANAN BARU dari NakulaGarage*',
+      '',
+      `*ID Pesanan: ${order.id || '-'}*`,
+      '*Status: Menunggu Pembayaran*',
+      '',
+      '🧾 *Detail Pesan:*',
+      `Nama: ${order.customerName}`,
+      `Email: ${order.customerEmail}`,
+      `Telepon: ${order.customerPhone}`,
+      `Alamat: ${order.customerAddress}`,
+      `Kota: ${order.destinationCityName || '-'}, ${order.destinationProvince || '-'}`,
+      '',
+      '🛒 *Barang yang Dipesan:*',
+      itemsText,
+      '',
+      `Subtotal: Rp ${Math.round(order.subtotal ?? 0).toLocaleString('id-ID')}`,
+      `Ongkir: Rp ${Math.round(order.shippingFee ?? 0).toLocaleString('id-ID')}`,
+      `*Total: Rp ${Math.round(order.total ?? 0).toLocaleString('id-ID')}*`,
+      '',
+      'Mohon konfirmasi pesanan ini dan kirimkan info pembayarannya. Terima kasih!'
+    ].join('\n');
+  };
+
   const handlePlaceOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     if (cart.length === 0) return;
@@ -329,12 +351,12 @@ export default function App() {
         customerEmail,
         customerPhone,
         customerAddress,
-        items: cart.map(item => ({
+        // Server menghitung harga, stok, dan ongkir sendiri; client hanya mengirim id + jumlah
+        items: pricedCart.map(item => ({
           product: { id: item.product.id },
-          quantity: item.quantity,
-          price: item.product?.price ?? 0
+          quantity: item.quantity
         })),
-        shippingFee: realShippingCost ?? calculatedShippingFee,
+        shippingService: selectedShippingService || undefined,
         destination_city_id: destinationCity || undefined,
         destination_city_name: destinationCityName || undefined,
         destination_province: destinationProvince || undefined
@@ -360,44 +382,8 @@ export default function App() {
         
         const prodRes = await fetch('/api/products');
         const updatedProds = await prodRes.json();
-        setProducts(updatedProds);
-
-        // Redirect ke WhatsApp dengan data form + order setelah berhasil disimpan ke DB
-        const cartItemsText = cart.map((item: CartItem) =>
-          `${item.quantity}x ${item.product.name} (Rp ${Math.round(item.product?.price ?? 0).toLocaleString('id-ID')})`
-        ).join('%0A');
-
-        const waMessage = [
-          '*🔔 PESANAN BARU dari NakulaGarage*',
-          '',
-          `*ID Pesanan: ${newOrder.id || '-'}*`,
-          '*Status: Menunggu Pembayaran*',
-          '',
-          '*🧾 Detail Pesan:*',
-          `Nama: ${customerName}`,
-          `Email: ${customerEmail}`,
-          `Telepon: ${customerPhone}`,
-          `Alamat: ${customerAddress}`,
-          `Kota: ${destinationCityName || '-'}, ${destinationProvince || '-'}`,
-          '',
-          '*🛒 Barang yang Dipesan:*',
-          cartItemsText,
-          '',
-          `Subtotal: Rp ${Math.round(cartSubtotal ?? 0).toLocaleString('id-ID')}`,
-          `Ongkir: Rp ${Math.round(realShippingCost ?? calculatedShippingFee ?? 0).toLocaleString('id-ID')}`,
-          `*Total: Rp ${Math.round(cartTotal ?? 0).toLocaleString('id-ID')}*`,
-          '',
-          
-          '',
-          'Saya sudah melakukan pembayaran via WhatsApp ini.',
-        ].join('%0A');
-
-        const waUrl = `https://wa.me/6282112770776?text=${encodeURIComponent(waMessage)}`;
-
-        // Buka tab WA + refresh produk
-        setTimeout(() => {
-          window.open(waUrl, '_blank');
-        }, 1000);
+        if (Array.isArray(updatedProds)) setProducts(updatedProds);
+        // WhatsApp dibuka dari tombol di modal sukses (klik user), supaya tidak diblokir popup blocker
       } else {
         triggerToast(newOrder.error || 'Gagal membuat pesanan', 'error');
       }
@@ -406,24 +392,6 @@ export default function App() {
       triggerToast('Terjadi kesalahan koneksi server. Periksa koneksi internet Anda.', 'error');
     } finally {
       setIsSubmitting(false);
-    }
-  };
-
-  const handleSimulateInvoicePayment = async () => {
-    if (!activeInvoice) return;
-    setIsVerifyingPayment(true);
-    try {
-      const res = await fetch(`/api/orders/${activeInvoice.id}/pay`, { method: 'POST' });
-      const data = await res.json();
-      if (res.ok) {
-        await fetchOrdersOnly();
-      } else {
-        triggerToast(data.error, 'error');
-      }
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setTimeout(() => setIsVerifyingPayment(false), 800);
     }
   };
 
@@ -653,8 +621,6 @@ export default function App() {
       ? { email: authEmail, password: authPassword }
       : { email: authEmail, password: authPassword, name: authName, phone: authPhone, address: authAddress };
 
-    console.log("Mengirim request autentikasi ke:", endpoint, "dengan data:", payload);
-
     try {
       const res = await fetch(endpoint, {
         method: 'POST',
@@ -663,15 +629,14 @@ export default function App() {
       });
       
       const data = await res.json();
-      console.log("Respons diterima dari server:", data);
 
       if (res.ok) {
         if (authMode === 'login') {
           localStorage.setItem('userToken', data.token);
           setUserToken(data.token);
           setCurrentUser(data.user);
-          setShowAuthPanel(false);
           resetAuthForm();
+          setActiveTab('catalog');
         } else {
           triggerToast('Registrasi berhasil! Silakan masuk kembali.', 'success');
           switchAuthMode('login');
@@ -707,20 +672,28 @@ export default function App() {
     setTimeout(() => setShowToast(false), 4000);
   };
 
-  // Add to cart with immediate feedback toast
+  // Add to cart with immediate feedback toast; total quantity never exceeds stock
   const handleAddToCartWithFeedback = (product: Product, quantity: number = 1, showToast: boolean = false) => {
+    const inCart = cart.find((item: CartItem) => item.product?.id === product.id)?.quantity ?? 0;
+    const added = Math.min(quantity, product.stock - inCart);
+    if (added <= 0) {
+      triggerToast(`Stok ${product.name} di keranjang sudah maksimal (${product.stock} unit).`, 'error');
+      return;
+    }
     setCart((prev: CartItem[]) => {
-      const existing = prev.find((item: CartItem) => item.product.id === product.id);
+      const existing = prev.find((item: CartItem) => item.product?.id === product.id);
       if (existing) {
-        if (existing.quantity >= product.stock) return prev;
         return prev.map((item: CartItem) =>
-          item.product.id === product.id ? { ...item, quantity: item.quantity + quantity } : item
+          item.product?.id === product.id ? { ...item, quantity: item.quantity + added } : item
         );
       }
-      return [...prev, { product, quantity }];
+      return [...prev, { product, quantity: added }];
     });
     if (showToast) {
-      triggerToast(`✓ ${product.name} dimasukkan ke keranjang`, 'success');
+      triggerToast(
+        added < quantity ? `Hanya ${added} unit ${product.name} ditambahkan (sisa stok).` : `✓ ${added} unit ${product.name} dimasukkan ke keranjang`,
+        added < quantity ? 'info' : 'success'
+      );
     }
   };
 
@@ -734,26 +707,28 @@ export default function App() {
     }
   };
 
-  const handleBuyNow = (product: Product, quantity?: number) => {
-    handleAddToCart(product);
-    if (quantity && quantity > 1) {
-      setCart((prev) =>
-        prev.map((item) =>
-          item.product.id === product.id ? { ...item, quantity: quantity } : item
-        )
-      );
-    }
+  const handleBuyNow = (product: Product, quantity: number = 1) => {
+    handleAddToCart(product, quantity);
     setActiveTab('cart');
   };
 
-  // Pricing math helper
+  // Pricing math helper — same functions the server uses (src/lib/pricing.ts)
   const isMember = !!userToken;
-  const memberDiscountRate = isMember ? 0.05 : 0;
-  const cartSubtotal = cart.reduce((sum: number, item: CartItem) => sum + ((item.product?.price ?? 0) * (1 - memberDiscountRate)) * item.quantity, 0);
-  const cartWeightGrams = cart.reduce((sum: number, item: CartItem) => sum + (item.product?.weight ?? 0) * item.quantity, 0);
+  const pricedCart = cart.filter((item: CartItem) => item?.product);
+  const subtotalBeforeMember = calculateSubtotal(pricedCart, false);
+  const cartSubtotal = calculateSubtotal(pricedCart, isMember);
+  const memberDiscount = subtotalBeforeMember - cartSubtotal;
+  const cartWeightGrams = pricedCart.reduce((sum: number, item: CartItem) => sum + (item.product.weight ?? 0) * item.quantity, 0);
   const baseCourierRate = 9000;
   const calculatedShippingFee = cart.length > 0 ? baseCourierRate * Math.ceil(cartWeightGrams / 1000) : 0;
   const cartTotal = cartSubtotal + (realShippingCost ?? calculatedShippingFee);
+
+  // Recalculate shipping when the destination or the cart weight changes (not when a service is picked)
+  useEffect(() => {
+    if (destinationCity && cartWeightGrams > 0) {
+      calculateShipping();
+    }
+  }, [destinationCity, cartWeightGrams]);
 
   // Brand dropdown state for header
   const [openHeaderBrand, setOpenHeaderBrand] = useState<string | null>(null);
@@ -772,9 +747,6 @@ export default function App() {
     }
   }, [openHeaderBrand]);
 
-  // Kategori sidebar state (removed - CategorySidebar component removed)
-  // BrandModels and header brand dropdown state (removed along with Kategori button)
-
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-slate-800 flex flex-col font-sans selection:bg-[#EB1C24] selection:text-white">
       
@@ -784,7 +756,7 @@ export default function App() {
           <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
             <span className="font-bold uppercase text-[#EB1C24]">MODE BACKOFFICE ADMIN AKTIF</span>
-            <span className="text-slate-400 hidden sm:inline">| Anda dapat memantau pesanan, mengelola inventaris, dan melacak logistik secara real-time.</span>
+            <span className="text-slate-400 hidden sm:inline">| Anda dapat memantau pesanan, mengelola inventaris, dan memperbarui status pengiriman.</span>
           </div>
           <button
             onClick={handleAdminLogout}
@@ -1052,7 +1024,7 @@ export default function App() {
             )}
 
             {/* Render Komponen Riwayat Pesanan Saya */}\n            {activeTab === 'history' && (
-              <OrderHistory userEmail={currentUser?.email || customerEmail} />
+              <OrderHistory userToken={userToken} defaultEmail={customerEmail} defaultPhone={customerPhone} />
             )}
 
             {/* Render Komponen Edit Profil & Alamat */}
@@ -1156,8 +1128,13 @@ export default function App() {
                               </div>
 
                               <div className="text-left sm:text-right min-w-[120px]">
-                                <p className="text-[#EB1C24] font-bold">Rp {((item.product?.price ?? 0) * item.quantity).toLocaleString('id-ID')}</p>
-                                <p className="text-[10px] text-slate-400 mt-0.5">Rp {(item.product?.price ?? 0).toLocaleString('id-ID')} / unit</p>
+                                <p className="text-[#EB1C24] font-bold">Rp {(getUnitPrice(item.product, false) * item.quantity).toLocaleString('id-ID')}</p>
+                                <p className="text-[10px] text-slate-400 mt-0.5">
+                                  {item.product.discountPercent > 0 && (
+                                    <span className="line-through mr-1">Rp {item.product.price.toLocaleString('id-ID')}</span>
+                                  )}
+                                  Rp {getUnitPrice(item.product, false).toLocaleString('id-ID')} / unit
+                                </p>
                               </div>
 
                               <button
@@ -1179,7 +1156,7 @@ export default function App() {
                   {cart.length > 0 && (
                     <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col gap-4 shadow-sm">
                       <h3 className="text-sm font-bold text-slate-900 font-sans uppercase tracking-wider pb-2 border-b border-slate-200">
-                        Formulir Pengiriman & Bayar Otomatis
+                        Formulir Pengiriman & Pemesanan
                       </h3>
 
                       <form onSubmit={handlePlaceOrder} className="flex flex-col gap-3 text-sm font-mono">
@@ -1316,12 +1293,13 @@ export default function App() {
                             <label className="text-slate-500 font-bold text-[11px]">PILIH LAYANAN PENGIRIMAN JNE:</label>
                             <div className="flex flex-col gap-1.5">
                               {shippingOptions.map((option, idx) => {
-                                const isSelected = realShippingCost === option.cost[0]?.value;
+                                const isSelected = selectedShippingService === option.service;
                                 return (
                                   <button
                                     key={idx}
                                     type="button"
                                     onClick={() => {
+                                      setSelectedShippingService(option.service);
                                       setRealShippingCost(option.cost[0]?.value ?? null);
                                     }}
                                     className={`w-full text-left px-3 py-2 rounded-lg border transition-all duration-200 cursor-pointer flex items-center justify-between ${
@@ -1356,19 +1334,17 @@ export default function App() {
                           </div>
                         )}
 
-                        {/* Loading shipping calculation */}
-                        {destinationCity && isLoadingShipping && (
-                          <div className="flex items-center gap-2 py-2 px-3 bg-slate-50 rounded-lg border border-slate-200">
-                            <div className="w-4 h-4 border-2 border-green-600 border-t-transparent rounded-full animate-spin" />
-                            <span className="text-[11px] text-slate-500 font-mono">Menghitung ongkos kirim...</span>
-                          </div>
-                        )}
-
                         <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 flex flex-col gap-2 font-mono text-xs mt-2">
                           <div className="flex justify-between text-slate-500">
                             <span>Subtotal Suku Cadang:</span>
-                            <span className="text-slate-800 font-bold">Rp {(cartSubtotal ?? 0).toLocaleString('id-ID')}</span>
+                            <span className="text-slate-800 font-bold">Rp {subtotalBeforeMember.toLocaleString('id-ID')}</span>
                           </div>
+                          {memberDiscount > 0 && (
+                            <div className="flex justify-between text-emerald-700">
+                              <span>Diskon Member {MEMBER_DISCOUNT_RATE * 100}%:</span>
+                              <span className="font-bold">− Rp {memberDiscount.toLocaleString('id-ID')}</span>
+                            </div>
+                          )}
                           <div className="flex justify-between text-slate-500">
                             <span>Ongkos Kirim ({Math.ceil(cartWeightGrams / 1000)} kg):</span>
                             {isLoadingShipping ? (
@@ -1474,8 +1450,6 @@ export default function App() {
           </button>
         )}
       </div>
-
-      {/* CategorySidebar removed */}
 
       {/* CategoryPanel slide-in dari kanan */}
       <CategoryPanel
@@ -1609,16 +1583,15 @@ export default function App() {
                 </div>
                 <div>
                   <h3 className="text-2xl font-extrabold leading-tight">SIGN IN</h3>
-                  <p className="text-sm text-red-100">Masuk untuk checkout kilat, lacak paket, dan klaim deal member eksklusif.</p>
+                  <p className="text-sm text-red-100">Masuk untuk checkout kilat, simpan alamat, dan klaim deal member eksklusif.</p>
                 </div>
               </div>
             </section>
 
-            <section className="mx-auto grid w-full max-w-6xl shrink-0 grid-cols-3 gap-x-4 gap-y-3 px-2 sm:gap-x-6">
+            <section className="mx-auto grid w-full max-w-6xl shrink-0 grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-3 px-2 sm:gap-x-6">
               <div className="flex gap-2"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-50 text-[#EB1C24]"><CheckCircle className="h-4 w-4" /></span><div><p className="text-sm font-bold">Checkout sekali klik</p><p className="text-xs text-slate-500">Alamat & pengiriman otomatis terisi — tanpa isi form ulang.</p></div></div>
               <div className="flex gap-2"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-50 text-[#EB1C24]"><MapPin className="h-4 w-4" /></span><div><p className="text-sm font-bold">Alamat tersimpan</p><p className="text-xs text-slate-500">Simpan rumah, bengkel, & workshop — ganti tujuan tinggal pilih.</p></div></div>
               <div className="flex gap-2"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-50 text-[#EB1C24]"><Clock className="h-4 w-4" /></span><div><p className="text-sm font-bold">Riwayat pesanan</p><p className="text-xs text-slate-500">Semua order part klasikmu tercatat rapi — gampang diurut ulang.</p></div></div>
-              <div className="flex gap-2"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-50 text-[#EB1C24]"><Truck className="h-4 w-4" /></span><div><p className="text-sm font-bold">Lacak paket real-time</p><p className="text-xs text-slate-500">Status kurir terpantau langsung — tahu persis part kamu sampai mana.</p></div></div>
               <div className="flex gap-2"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-50 text-[#EB1C24]"><Heart className="h-4 w-4" /></span><div><p className="text-sm font-bold">Wishlist tersimpan</p><p className="text-xs text-slate-500">Part incaranmu aman di wishlist — pantau harga & stok kapan saja.</p></div></div>
               <div className="flex gap-2"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-50 text-[#EB1C24]"><Sparkles className="h-4 w-4" /></span><div><p className="text-sm font-bold">Deal eksklusif member</p><p className="text-xs text-slate-500">Harga khusus & promo part JDM yang hanya buat member.</p></div></div>
             </section>
@@ -1686,10 +1659,10 @@ export default function App() {
             
             <div className="flex justify-between items-start pb-4 border-b border-slate-200 mb-4">
               <div>
-                <span className="text-[9px] bg-red-50 border border-red-200 px-2 py-0.5 rounded text-[#EB1C24] font-bold uppercase tracking-widest">
-                  PORTAL PEMBAYARAN OTOMATIS NakulaGarage
+                <span className="text-[9px] bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded text-emerald-700 font-bold uppercase tracking-widest">
+                  KONFIRMASI PESANAN WHATSAPP
                 </span>
-                <h3 className="text-base font-bold text-slate-900 mt-1 font-sans">Tagihan Suku Cadang {activeInvoice.id}</h3>
+                <h3 className="text-base font-bold text-slate-900 mt-1 font-sans">Pesanan {activeInvoice.id}</h3>
               </div>
               <div className="text-right">
                 <span className="text-[10px] text-slate-400 font-bold">TGL ORDER:</span>
@@ -1697,76 +1670,19 @@ export default function App() {
               </div>
             </div>
 
-            <div className="bg-slate-50 border border-slate-200 rounded-xl p-5 flex flex-col items-center gap-4 mb-5 text-center">
-              
-              {activeInvoice.status === 'Pending' ? (
-                <>
-                  <p className="text-xs text-slate-500 max-w-sm font-sans">
-                    Silakan transfer pembayaran otomatis Anda sebesar nilai di bawah ini untuk mengonfirmasi pengiriman.
-                  </p>
-                  
-                  <div className="text-2xl font-black text-[#EB1C24]">
-                    Rp {(activeInvoice?.total ?? 0).toLocaleString('id-ID')}
-                  </div>
-
-                  {false ? (
-                    <div className="w-full bg-white border border-slate-200 rounded-lg p-4 flex flex-col gap-2 shadow-xs">
-                      <p className="text-[10px] text-slate-400 uppercase font-bold">NOMOR VIRTUAL ACCOUNT {activeInvoice.paymentDetails.bankCode}:</p>
-                      <div className="text-base font-bold text-slate-800 tracking-widest flex items-center justify-center gap-2 bg-slate-50 border border-slate-100 py-2 rounded">
-                        <span>{activeInvoice.paymentDetails.vaNumber}</span>
-                      </div>
-                      <p className="text-[9px] text-[#EB1C24] font-bold mt-1 uppercase">Terbuka untuk verifikasi instan dari M-Banking Anda.</p>
-                    </div>
-                  ) : (
-                    <div className="flex flex-col items-center gap-2">
-                      <div className="w-40 h-40 bg-white p-3 rounded-lg flex items-center justify-center border-4 border-[#EB1C24] shadow-xs">
-                        <div className="grid grid-cols-5 gap-1.5 w-full h-full">
-                          <div className="bg-slate-950 rounded-sm" /><div className="bg-slate-950 rounded-sm" /><div className="bg-white" /><div className="bg-slate-950 rounded-sm" /><div className="bg-slate-950 rounded-sm" />
-                          <div className="bg-slate-950 rounded-sm" /><div className="bg-white" /><div className="bg-slate-950 rounded-sm" /><div className="bg-white" /><div className="bg-slate-950 rounded-sm" />
-                          <div className="bg-white" /><div className="bg-slate-950 rounded-sm" /><div className="bg-slate-950 rounded-sm" /><div className="bg-slate-950 rounded-sm" /><div className="bg-white" />
-                          <div className="bg-slate-950 rounded-sm" /><div className="bg-white" /><div className="bg-slate-950 rounded-sm" /><div className="bg-white" /><div className="bg-slate-950 rounded-sm" />
-                          <div className="bg-slate-950 rounded-sm" /><div className="bg-slate-950 rounded-sm" /><div className="bg-white" /><div className="bg-slate-950 rounded-sm" /><div className="bg-slate-950 rounded-sm" />
-                        </div>
-                      </div>
-                      <span className="text-[10px] font-bold text-[#EB1C24] bg-red-50 px-2 py-0.5 rounded border border-red-200 uppercase tracking-widest">QRIS AUTOMATIC</span>
-                    </div>
-                  )}
-
-                  <div className="w-full h-px bg-slate-200 my-1" />
-
-                  <button
-                    onClick={handleSimulateInvoicePayment}
-                    disabled={isVerifyingPayment}
-                    className="w-full py-3.5 bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-100 disabled:text-slate-400 text-white font-sans text-xs font-bold rounded-xl transition-all duration-300 ease-out hover:-translate-y-0.5 active:translate-y-0 active:scale-95 shadow-xs cursor-pointer flex items-center justify-center gap-2"
-                  >
-                    {isVerifyingPayment ? (
-                      <>
-                        <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                        <span>MEMVERIFIKASI TRANSAKSI...</span>
-                      </>
-                    ) : (
-                      <>
-                        <CheckCircle className="w-4 h-4" />
-                        <span>SIMULASIKAN PEMBAYARAN INSTAN (AUTO) ⚡</span>
-                      </>
-                    )}
-                  </button>
-                  <p className="text-[10px] text-slate-500 font-sans">Sistem NakulaGarage memantau pembayaran otomatis ini setiap 5 detik.</p>
-                </>
-              ) : (
-                <div className="py-6 flex flex-col items-center gap-4 text-emerald-600">
-                  <div className="w-16 h-16 rounded-full bg-emerald-50 border-2 border-emerald-500 flex items-center justify-center animate-bounce">
-                    <CheckCircle className="w-8 h-8 text-emerald-600" />
-                  </div>
-                  <div>
-                    <h4 className="text-base font-bold text-slate-900 font-sans uppercase">PEMBAYARAN TERVERIFIKASI!</h4>
-                    <p className="text-xs text-slate-500 mt-1 max-w-xs mx-auto font-sans">
-                      Dana otomatis dicocokkan secara real-time. Pesanan Anda dipindahkan ke divisi packing gudang logistik.
-                    </p>
-                  </div>
-                </div>
-              )}
-
+            <div className="bg-slate-50 border border-slate-200 rounded-xl p-5 flex flex-col items-center gap-3 mb-5 text-center">
+              <div className="w-14 h-14 rounded-full bg-emerald-50 border-2 border-emerald-500 flex items-center justify-center">
+                <CheckCircle className="w-7 h-7 text-emerald-600" />
+              </div>
+              <div>
+                <h4 className="text-base font-bold text-slate-900 font-sans uppercase">PESANAN BERHASIL DIBUAT!</h4>
+                <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto font-sans">
+                  Silakan lanjutkan konfirmasi & pembayaran bersama admin kami melalui WhatsApp.
+                </p>
+              </div>
+              <div className="text-2xl font-black text-[#EB1C24]">
+                Rp {(activeInvoice?.total ?? 0).toLocaleString('id-ID')}
+              </div>
             </div>
 
             <div className="flex gap-2.5 font-sans">
@@ -1775,7 +1691,7 @@ export default function App() {
                   setShowCheckoutSuccess(false);
                   setActiveTab('catalog');
                 }}
-                className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 text-xs font-bold rounded-lg transition-all duration-300 hover:bg-slate-200 active:scale-95 cursor-pointer"
+                className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 text-xs font-bold rounded-lg transition-all duration-300 active:scale-95 cursor-pointer"
               >
                 Kembali Belanja
               </button>
@@ -1783,10 +1699,12 @@ export default function App() {
               <button
                 onClick={() => {
                   setShowCheckoutSuccess(false);
+                  const waUrl = `https://wa.me/6282112770776?text=${encodeURIComponent(activeInvoice ? generateWaMessage(activeInvoice) : '')}`;
+                  window.open(waUrl, '_blank');
                 }}
-                className="flex-1 py-2.5 bg-[#EB1C24] hover:bg-[#CC141B] text-white text-xs font-bold rounded-lg transition-all duration-300 hover:-translate-y-0.5 active:scale-95 cursor-pointer flex items-center justify-center gap-1.5"
+                className="flex-1 py-2.5 bg-green-600 hover:bg-green-700 text-white text-xs font-bold rounded-lg transition-all duration-300 hover:-translate-y-0.5 active:scale-95 cursor-pointer flex items-center justify-center gap-1.5"
               >
-                Lacak Pengiriman <ChevronRight className="w-4 h-4" />
+                Lanjut ke WhatsApp <ChevronRight className="w-4 h-4" />
               </button>
             </div>
 

@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { LayoutDashboard, ShoppingBag, PlusCircle, Trash2, Edit, DollarSign, Package, CheckSquare, Layers, RefreshCcw, AlertTriangle, Truck, Save, X, Camera, Eye, MapPin, Phone, Mail, FileText, Bell, ShieldCheck, Navigation, Search } from 'lucide-react';
+import { LayoutDashboard, ShoppingBag, PlusCircle, Trash2, Edit, DollarSign, Package, CheckSquare, Layers, RefreshCcw, AlertTriangle, Truck, Save, X, Camera, MapPin, Phone, Mail, FileText, Bell, ShieldCheck, Search, TrendingUp, BarChart3, Activity } from 'lucide-react';
 import { Product, Order, SalesMetrics, OrderStatus } from '../types';
 import { SPAREPART_CATEGORIES } from './CategoryPanel';
+import { LineChart, Line, BarChart, Bar, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 
 interface AdminDashboardProps {
   products: Product[];
@@ -29,6 +30,12 @@ export default function AdminDashboard({
     totalItemsSold: 0,
     topProducts: []
   });
+
+  // Sales chart data states
+  const [salesWeekly, setSalesWeekly] = useState<{name: string; revenue: number; orders: number}[]>([]);
+  const [salesMonthly, setSalesMonthly] = useState<{name: string; revenue: number; orders: number}[]>([]);
+  const [salesYearly, setSalesYearly] = useState<{name: string; revenue: number; orders: number}[]>([]);
+  const [chartLoading, setChartLoading] = useState(false);
 
   // Product form states
   const [isEditing, setIsEditing] = useState<string | null>(null);
@@ -82,6 +89,7 @@ export default function AdminDashboard({
 
   useEffect(() => {
     fetchMetrics();
+    fetchChartData();
   }, [orders, products]);
 
   // NOTIFIKASI REAL-TIME: Efek pendeteksi pesanan baru masuk berbasis ID
@@ -133,6 +141,31 @@ export default function AdminDashboard({
       }
     } catch (e) {
       console.error('Error fetching admin metrics:', e);
+    }
+  };
+
+  // Fetch sales chart data from backend
+  const fetchChartData = async () => {
+    setChartLoading(true);
+    try {
+      const token = localStorage.getItem('adminToken');
+      const res = await fetch('/api/admin/sales-chart', {
+        method: 'GET',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        }
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setSalesWeekly(data.weekly || []);
+        setSalesMonthly(data.monthly || []);
+        setSalesYearly(data.yearly || []);
+      }
+    } catch (e) {
+      console.error('Error fetching sales chart data:', e);
+    } finally {
+      setChartLoading(false);
     }
   };
 
@@ -294,25 +327,6 @@ export default function AdminDashboard({
     }
   };
 
-  // Melampirkan token otorisasi ke request simulasi pembayaran
-  const handleSimulatePayment = async (id: string) => {
-    try {
-      const token = localStorage.getItem('adminToken');
-      const res = await fetch(`/api/orders/${id}/pay`, { 
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        }
-      });
-      if (res.ok) {
-        await onUpdateOrderStatus(id, 'Paid', 'Gateway Pembayaran Otomatis', 'Simulasi pembayaran otomatis terverifikasi.');
-      }
-    } catch (e) {
-      console.error(e);
-    }
-  };
-
   const handleSimulateTrackingClick = async (id: string) => {
     await onTriggerSimulation(id);
   };
@@ -449,6 +463,125 @@ export default function AdminDashboard({
               <div className="w-10 h-10 rounded-full bg-red-50 border border-red-200 flex items-center justify-center text-[#EB1C24]">
                 <AlertTriangle className="w-5 h-5" />
               </div>
+            </div>
+          </div>
+
+          {/* Sales Charts Section */}
+          <div className="flex flex-col gap-6">
+            {/* Weekly Sales Line Chart */}
+            <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-sm font-bold text-slate-900 font-sans uppercase tracking-wider flex items-center gap-1.5">
+                  <Activity className="w-4 h-4 text-[#EB1C24]" /> Penjualan Mingguan (7 Hari Terakhir)
+                </h3>
+                {chartLoading && <div className="animate-pulse flex items-center gap-1 text-xs text-slate-500"><div className="w-4 h-4 border-2 border-[#EB1C24] border-t-transparent rounded-full" /> Memuat...</div>}
+              </div>
+              {salesWeekly.length === 0 ? (
+                <p className="text-xs text-slate-400 italic py-8 text-center">Belum ada data penjualan mingguan.</p>
+              ) : (
+                <ResponsiveContainer width="100%" height={280}>
+                  <LineChart data={salesWeekly} margin={{ top: 5, right: 30, left: 20, bottom: 5 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                    <XAxis dataKey="name" tick={{ fontSize: 10, fill: '#64748b' }} axisLine={{ stroke: '#e2e8f0' }} tickLine={false} />
+                    <YAxis tick={{ fontSize: 10, fill: '#64748b' }} axisLine={false} tickLine={false} tickFormatter={(val) => `Rp ${(val/1000).toFixed(0)}k`} />
+                    <Tooltip 
+                      contentStyle={{ backgroundColor: '#1e293b', border: 'none', borderRadius: '8px', color: 'white' }}
+                      formatter={(value: number) => [`Rp ${value.toLocaleString('id-ID')}`, 'Omset']}
+                      labelFormatter={(label) => `Hari: ${label}`}
+                    />
+                    <Legend />
+                    <Line 
+                      type="monotone" 
+                      dataKey="revenue" 
+                      stroke="#EB1C24" 
+                      strokeWidth={2} 
+                      dot={{ r: 4, fill: '#EB1C24', strokeWidth: 2 }}
+                      activeDot={{ r: 6, fill: '#EB1C24' }}
+                      name="Omset (Rp)"
+                    />
+                    <Line 
+                      type="monotone" 
+                      dataKey="orders" 
+                      stroke="#3b82f6" 
+                      strokeWidth={2} 
+                      strokeDasharray="5 5"
+                      dot={{ r: 3, fill: '#3b82f6', strokeWidth: 2 }}
+                      activeDot={{ r: 5, fill: '#3b82f6' }}
+                      name="Jumlah Order"
+                      yAxisId="right"
+                    />
+                  </LineChart>
+                </ResponsiveContainer>
+              )}
+            </div>
+
+            {/* Monthly Sales Bar Chart */}
+            <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-sm font-bold text-slate-900 font-sans uppercase tracking-wider flex items-center gap-1.5">
+                  <BarChart3 className="w-4 h-4 text-[#EB1C24]" /> Penjualan Bulanan (12 Bulan Terakhir)
+                </h3>
+              </div>
+              {salesMonthly.length === 0 ? (
+                <p className="text-xs text-slate-400 italic py-8 text-center">Belum ada data penjualan bulanan.</p>
+              ) : (
+                <ResponsiveContainer width="100%" height={280}>
+                  <BarChart data={salesMonthly} margin={{ top: 5, right: 30, left: 20, bottom: 5 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                    <XAxis dataKey="name" tick={{ fontSize: 10, fill: '#64748b' }} axisLine={{ stroke: '#e2e8f0' }} tickLine={false} />
+                    <YAxis tick={{ fontSize: 10, fill: '#64748b' }} axisLine={false} tickLine={false} tickFormatter={(val) => `Rp ${(val/1000000).toFixed(1)}M`} />
+                    <Tooltip 
+                      contentStyle={{ backgroundColor: '#1e293b', border: 'none', borderRadius: '8px', color: 'white' }}
+                      formatter={(value: number) => [`Rp ${value.toLocaleString('id-ID')}`, 'Omset']}
+                      labelFormatter={(label) => `Bulan: ${label}`}
+                    />
+                    <Legend />
+                    <Bar dataKey="revenue" fill="#EB1C24" radius={[4, 4, 0, 0]} name="Omset (Rp)" />
+                    <Bar dataKey="orders" fill="#3b82f6" radius={[4, 4, 0, 0]} name="Jumlah Order" />
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
+            </div>
+
+            {/* Yearly Sales Area Chart */}
+            <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-sm font-bold text-slate-900 font-sans uppercase tracking-wider flex items-center gap-1.5">
+                  <TrendingUp className="w-4 h-4 text-[#EB1C24]" /> Penjualan Tahunan (5 Tahun Terakhir)
+                </h3>
+              </div>
+              {salesYearly.length === 0 ? (
+                <p className="text-xs text-slate-400 italic py-8 text-center">Belum ada data penjualan tahunan.</p>
+              ) : (
+                <ResponsiveContainer width="100%" height={280}>
+                  <AreaChart data={salesYearly} margin={{ top: 5, right: 30, left: 20, bottom: 5 }}>
+                    <defs>
+                      <linearGradient id="colorRevenue" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="#EB1C24" stopOpacity={0.3}/>
+                        <stop offset="95%" stopColor="#EB1C24" stopOpacity={0}/>
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                    <XAxis dataKey="name" tick={{ fontSize: 10, fill: '#64748b' }} axisLine={{ stroke: '#e2e8f0' }} tickLine={false} />
+                    <YAxis tick={{ fontSize: 10, fill: '#64748b' }} axisLine={false} tickLine={false} tickFormatter={(val) => `Rp ${(val/1000000).toFixed(1)}M`} />
+                    <Tooltip 
+                      contentStyle={{ backgroundColor: '#1e293b', border: 'none', borderRadius: '8px', color: 'white' }}
+                      formatter={(value: number) => [`Rp ${value.toLocaleString('id-ID')}`, 'Omset']}
+                      labelFormatter={(label) => `Tahun: ${label}`}
+                    />
+                    <Legend />
+                    <Area 
+                      type="monotone" 
+                      dataKey="revenue" 
+                      stroke="#EB1C24" 
+                      strokeWidth={2} 
+                      fillOpacity={1} 
+                      fill="url(#colorRevenue)"
+                      name="Omset (Rp)"
+                    />
+                  </AreaChart>
+                </ResponsiveContainer>
+              )}
             </div>
           </div>
 
@@ -592,15 +725,6 @@ export default function AdminDashboard({
                         >
                           <FileText className="w-3 h-3" /> Lihat Formulir
                         </button>
-                        
-                        {o.status === 'Pending' && (
-                          <button
-                            onClick={() => handleSimulatePayment(o.id)}
-                            className="bg-emerald-600 hover:bg-emerald-700 text-white font-sans text-[10px] font-bold py-1 px-2 rounded transition text-center cursor-pointer"
-                          >
-                            Simulasi Bayar 💸
-                          </button>
-                        )}
                         {o.status !== 'Delivered' && (
                           <button
                             onClick={() => handleSimulateTrackingClick(o.id)}
@@ -635,7 +759,7 @@ export default function AdminDashboard({
           <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
             <div>
               <h3 className="text-base font-bold text-slate-900 font-sans uppercase tracking-wider flex items-center gap-1.5">
-                <Package className="w-5 h-5 text-[#EB1C24]" /> Katalog Inventori JDM
+                <Package className="w-5 h-5 text-[#EB1C24]" /> Katalog Inventori
               </h3>
               <p className="text-xs text-slate-500 mt-1">Kelola stok, detail suku cadang, unggah foto, dan kecocokan model retro.</p>
             </div>
@@ -953,7 +1077,7 @@ export default function AdminDashboard({
                       {/* Part Number and Weight */}
                       <div className="grid grid-cols-2 gap-4">
                         <div className="flex flex-col gap-1">
-                          <label className="text-slate-800 font-bold font-mono">Kode Part OEM (Original Equipment Manufacturer)</label>
+                          <label className="text-slate-800 font-bold font-mono">Part Number</label>
                           <input
                             type="text"
                             value={formPartNumber}
@@ -993,7 +1117,7 @@ export default function AdminDashboard({
                           </select>
                         </div>
                         <div className="flex flex-col gap-1">
-                          <label className="text-slate-800 font-bold font-mono">Kecocokan Mobil JDM</label>
+                          <label className="text-slate-800 font-bold font-mono">Kecocokan Mobil</label>
                           <input
                             type="text"
                             value={formCompatibility}
@@ -1045,7 +1169,7 @@ export default function AdminDashboard({
                               placeholder="cm"
                               className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-[#EB1C24] transition font-mono"
                             />
-                            <span className="absolute right-2 top-2 text-slate-400 font-mono text-[9px]">cm</span>
+                            <span className="absolute right-2 top-2 text-slate-400 font-mono text-[9px]">m</span>
                           </div>
                         </div>
                       </div>
