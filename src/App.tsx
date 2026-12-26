@@ -1,23 +1,31 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { ShoppingCart, LayoutDashboard, MessageSquare, Heart, Trash2, Plus, Minus, MapPin, Sparkles, Clock, ChevronRight, CheckCircle, Phone, Mail, Lock, Unlock, ShieldAlert, Search, User as UserIcon, LogOut, ChevronDown, Menu, Grid3x3, Home, ClipboardList } from 'lucide-react';
+import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
+import { ShoppingCart, LayoutDashboard, MessageSquare, Heart, Trash2, Plus, Minus, MapPin, ChevronRight, CheckCircle, Phone, Mail, Lock, Unlock, ShieldAlert, Search, User as UserIcon, LogOut, Grid3x3, Home, ClipboardList } from 'lucide-react';
 import { Product, CartItem, Order, OrderStatus } from './types';
 import ProductCatalog from './components/ProductCatalog';
-import AdminDashboard from './components/AdminDashboard';
-import OrderHistory from './components/OrderHistory'; // Mengimpor Komponen Riwayat Pesanan
-import UserProfile from './components/UserProfile'; // Mengimpor Komponen Edit Profil & Alamat
 import CategoryPanel from './components/CategoryPanel';
 import BrandMenu from './components/BrandMenu';
-import AuthScreen from './components/AuthScreen';
 import { calculateSubtotal, getUnitPrice, MEMBER_DISCOUNT_RATE } from './lib/pricing';
+import PaymentStatus from './components/PaymentStatus';
+import { whatsappLink } from './lib/whatsapp';
+
+const AdminDashboard = lazy(() => import('./components/AdminDashboard'));
+const OrderHistory = lazy(() => import('./components/OrderHistory'));
+const UserProfile = lazy(() => import('./components/UserProfile'));
+const AuthScreen = lazy(() => import('./components/AuthScreen'));
+const SHIPPING_CONFIRMATION = 'Setelah admin mengonfirmasi ongkir, buka Pesanan untuk membayar dengan QRIS Midtrans.';
 
 export default function App() {
   // DIPERBARUI: Menambahkan tab 'wishlist' ke daftar tipe tab yang valid
   const [activeTab, setActiveTab] = useState<'catalog' | 'cart' | 'admin' | 'history' | 'profile' | 'wishlist' | 'auth'>('catalog');
   const [role, setRole] = useState<'customer' | 'admin'>('customer');
+  const [wantsAdmin] = useState(() =>
+    new URLSearchParams(window.location.search).get('admin') === 'true' || window.location.hash === '#admin-login'
+  );
   const [showAdminLogin, setShowAdminLogin] = useState(false);
   const [adminPin, setAdminPin] = useState('');
   const [pinError, setPinError] = useState('');
   const [isLoggingIn, setIsLoggingIn] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
   
   // State untuk pencarian global di header (Diletakkan di Header)
   const [searchTermGlobal, setSearchTermGlobal] = useState('');
@@ -34,6 +42,7 @@ export default function App() {
   const [products, setProducts] = useState<Product[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [catalogError, setCatalogError] = useState(false);
 
   // Cart Local State — persisted across sessions
   const [cart, setCart] = useState<CartItem[]>(() => {
@@ -69,6 +78,8 @@ export default function App() {
 
   // Loading & Toast State
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const checkoutInFlight = useRef(false);
+  const checkoutAttempt = useRef('');
   const [toastMessage, setToastMessage] = useState('');
   const [toastType, setToastType] = useState<'success' | 'error' | 'info'>('info');
   const [showToast, setShowToast] = useState(false);
@@ -78,8 +89,33 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState<any | null>(null);
   const [authMode, setAuthMode] = useState<'login' | 'register' | 'forgot' | 'reset'>('login');
   const [authToken, setAuthToken] = useState('');
-  const [devResetLink, setDevResetLink] = useState<string | null>(null);
-  const [wishlistIds, setWishlistIds] = useState<string[]>([]);
+  const [guestOrderToken, setGuestOrderToken] = useState('');
+  const [wishlist, setWishlist] = useState<{ key: string; ids: string[] } | null>(null);
+  const wishlistKey = userToken && currentUser?.id ? `ng-wishlist:${currentUser.id}` : '';
+  const wishlistIds = wishlist?.key === wishlistKey ? wishlist.ids : [];
+  useEffect(() => {
+    if (!wishlistKey) {
+      setWishlist(null);
+      return;
+    }
+    try {
+      const saved = JSON.parse(localStorage.getItem(wishlistKey) ?? '[]');
+      setWishlist({ key: wishlistKey, ids: Array.isArray(saved) ? saved.filter(id => typeof id === 'string') : [] });
+    } catch {
+      setWishlist({ key: wishlistKey, ids: [] });
+    }
+  }, [wishlistKey]);
+
+  const toggleWishlist = (id: string) => {
+    if (wishlist?.key !== wishlistKey || !wishlistKey) return;
+    const ids = wishlistIds.includes(id) ? wishlistIds.filter(item => item !== id) : [...wishlistIds, id];
+    setWishlist({ key: wishlistKey, ids });
+    try {
+      localStorage.setItem(wishlistKey, JSON.stringify(ids));
+    } catch {
+      triggerToast('Wishlist tidak bisa disimpan di browser ini.', 'error');
+    }
+  };
   // Panel kategori slide-in
   const [showCatPanel, setShowCatPanel] = useState(false);
   
@@ -102,35 +138,44 @@ export default function App() {
     setSelectedBrandGlobal(brand);
     setSelectedModelGlobal(brand ? model : '');
   };
+  const openOrderHistory = () => {
+    setGuestOrderToken('');
+    setActiveTab('history');
+  };
 
-  // Debounce timer ref for city search
-  const citySearchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  // Debounced city search effect
   useEffect(() => {
-    if (citySearchTimerRef.current) clearTimeout(citySearchTimerRef.current);
-    if (citySearchQuery.length < 2) {
-      setCitySearchResults([]);
+    const query = citySearchQuery.trim();
+    setCitySearchResults([]);
+    if (query.length < 2) {
+      setIsSearchingCity(false);
       return;
     }
-    citySearchTimerRef.current = setTimeout(() => {
-      searchCities(citySearchQuery);
-    }, 300);
+    const controller = new AbortController();
+    setIsSearchingCity(true);
+    const timer = setTimeout(() => searchCities(query, controller.signal), 300);
     return () => {
-      if (citySearchTimerRef.current) clearTimeout(citySearchTimerRef.current);
+      clearTimeout(timer);
+      controller.abort();
     };
   }, [citySearchQuery]);
 
   useEffect(() => {
     const urlParams = new URLSearchParams(window.location.search);
-    if (urlParams.get('admin') === 'true' || window.location.hash === '#admin-login') {
+    if (wantsAdmin) {
       setShowAdminLogin(true);
       const newUrl = window.location.pathname;
       window.history.replaceState({}, document.title, newUrl);
     }
 
     // Jika ada ?token= di URL (dari link email reset), langsung buka form reset & isi token
-    const resetToken = urlParams.get('token');
+    const fragment = new URLSearchParams(window.location.hash.slice(1));
+    const guestToken = fragment.get('guestOrderToken');
+    if (guestToken) {
+      setGuestOrderToken(guestToken);
+      setActiveTab('history');
+      window.history.replaceState({}, document.title, window.location.pathname);
+    }
+    const resetToken = fragment.get('token') ?? urlParams.get('token');
     if (resetToken) {
       setAuthToken(resetToken);
       setAuthMode('reset');
@@ -139,18 +184,31 @@ export default function App() {
       window.history.replaceState({}, document.title, newUrl);
     }
 
-    const token = localStorage.getItem('adminToken');
-    if (token) {
+    try { localStorage.removeItem('adminToken'); } catch { /* Legacy storage may be unavailable. */ }
+    const controller = new AbortController();
+    fetch('/api/admin/session', { signal: controller.signal }).then(res => {
+      if (!res.ok || controller.signal.aborted) return;
       setRole('admin');
-    }
-    
-    fetchInitialData();
-
-    const pollInterval = setInterval(() => {
-      fetchOrdersOnly();
-    }, 5000);
-    return () => clearInterval(pollInterval);
+      if (wantsAdmin) {
+        setActiveTab('admin');
+        setShowAdminLogin(false);
+      }
+    }).catch(() => {});
+    fetchCatalog();
+    return () => controller.abort();
   }, []);
+
+  useEffect(() => {
+    if (role !== 'admin') return;
+    const controller = new AbortController();
+    const refresh = () => fetchOrdersOnly(controller.signal);
+    void refresh();
+    const pollInterval = setInterval(refresh, 5000);
+    return () => {
+      controller.abort();
+      clearInterval(pollInterval);
+    };
+  }, [role]);
 
   // Efek untuk fetch data profil customer jika token login tersedia
   useEffect(() => {
@@ -190,46 +248,36 @@ export default function App() {
     }
   }, [currentUser]);
 
-  const fetchInitialData = async () => {
+  const fetchCatalog = async () => {
     setIsLoading(true);
+    setCatalogError(false);
     try {
       const prodRes = await fetch('/api/products');
+      if (!prodRes.ok) throw new Error('Katalog gagal dimuat');
       const prodData = await prodRes.json();
-      setProducts(Array.isArray(prodData) ? prodData : []);
-
-      const token = localStorage.getItem('adminToken');
-      if (token) {
-        const orderRes = await fetch('/api/orders', {
-          headers: { 'Authorization': `Bearer ${token}` }
-        });
-        if (orderRes.ok) {
-          const orderData = await orderRes.json();
-          setOrders(Array.isArray(orderData) ? orderData : []);
-        }
-      }
-    } catch (e) {
-      console.error('Error connecting to backend API:', e);
-      setProducts([]);
-      setOrders([]);
+      if (!Array.isArray(prodData)) throw new Error('Respons katalog tidak valid');
+      setProducts(prodData);
+    } catch {
+      setCatalogError(true);
     } finally {
       setIsLoading(false);
     }
   };
 
-  const fetchOrdersOnly = async () => {
-    const token = localStorage.getItem('adminToken');
-    if (!token) return;
-
+  const fetchOrdersOnly = async (signal: AbortSignal) => {
     try {
-      const res = await fetch('/api/orders', {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
+      const res = await fetch('/api/orders', { signal });
+      if (signal.aborted) return;
+      if (res.status === 401) {
+        clearAdminView();
+        return;
+      }
       if (res.ok) {
         const data = await res.json();
-        setOrders(data);
+        if (!signal.aborted) setOrders(data);
       }
     } catch (e) {
-      console.error('Error polling fresh orders:', e);
+      if (!signal.aborted) console.error('Error polling fresh orders:', e);
     }
   };
 
@@ -268,27 +316,25 @@ export default function App() {
   };
 
   // RajaOngkir city search function
-  const searchCities = async (query: string) => {
-    if (query.length < 2) { setCitySearchResults([]); return; }
-    setIsSearchingCity(true);
+  const searchCities = async (query: string, signal: AbortSignal) => {
     try {
-      const res = await fetch(`/api/shipping/cities?search=${encodeURIComponent(query)}`);
+      const res = await fetch(`/api/shipping/cities?search=${encodeURIComponent(query)}`, { signal });
       const data = await res.json();
       // Server returns an array of { id, city_name, province }
-      if (Array.isArray(data)) {
+      if (!signal.aborted && Array.isArray(data)) {
         setCitySearchResults(data.slice(0, 10).map((c: any) => ({ city_id: String(c.id), city_name: c.city_name, province: c.province })));
       }
-    } catch (e) { console.error(e); }
-    finally { setIsSearchingCity(false); }
+    } catch (e) { if (!signal.aborted) console.error(e); }
+    finally { if (!signal.aborted) setIsSearchingCity(false); }
   };
 
   // RajaOngkir shipping cost calculator
-  const calculateShipping = async () => {
-    if (!destinationCity || cartWeightGrams === 0) return;
+  const calculateShipping = async (signal: AbortSignal) => {
     setIsLoadingShipping(true);
     try {
       const res = await fetch('/api/shipping/calculate', {
         method: 'POST',
+        signal,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           destination: destinationCity,
@@ -297,6 +343,7 @@ export default function App() {
         })
       });
       const data = await res.json();
+      if (signal.aborted) return;
       // Backend returns array of {service, description, cost, etd}
       if (Array.isArray(data) && data.length > 0) {
         setShippingOptions(data.map((d: any) => ({
@@ -311,44 +358,20 @@ export default function App() {
         setRealShippingCost(pick.cost);
         setSelectedShippingService(pick.service);
       }
-    } catch (e) { console.error('Ongkir error:', e); setRealShippingCost(null); }
-    finally { setIsLoadingShipping(false); }
+    } catch (e) { if (!signal.aborted) console.error('Ongkir error:', e); }
+    finally { if (!signal.aborted) setIsLoadingShipping(false); }
   };
 
   // Order Placement (Checkout)
-  const generateWaMessage = (order: Order) => {
-    const itemsText = order.items.map((item: CartItem) =>
-      `- ${item.quantity}x ${item.product.name} (Rp ${Math.round(item.product?.price ?? 0).toLocaleString('id-ID')})`
-    ).join('\n');
-
-    return [
-      '🔔 *PESANAN BARU dari NakulaGarage*',
-      '',
-      `*ID Pesanan: ${order.id || '-'}*`,
-      '*Status: Menunggu Pembayaran*',
-      '',
-      '🧾 *Detail Pesan:*',
-      `Nama: ${order.customerName}`,
-      `Email: ${order.customerEmail}`,
-      `Telepon: ${order.customerPhone}`,
-      `Alamat: ${order.customerAddress}`,
-      `Kota: ${order.destinationCityName || '-'}, ${order.destinationProvince || '-'}`,
-      '',
-      '🛒 *Barang yang Dipesan:*',
-      itemsText,
-      '',
-      `Subtotal: Rp ${Math.round(order.subtotal ?? 0).toLocaleString('id-ID')}`,
-      `Ongkir: Rp ${Math.round(order.shippingFee ?? 0).toLocaleString('id-ID')}`,
-      `*Total: Rp ${Math.round(order.total ?? 0).toLocaleString('id-ID')}*`,
-      '',
-      'Mohon konfirmasi pesanan ini dan kirimkan info pembayarannya. Terima kasih!'
-    ].join('\n');
-  };
-
   const handlePlaceOrder = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (cart.length === 0) return;
+    if (checkoutInFlight.current || cart.length === 0) return;
+    if (!destinationCity) {
+      triggerToast('Pilih kota atau kabupaten tujuan dari daftar.', 'error');
+      return;
+    }
 
+    checkoutInFlight.current = true;
     setIsSubmitting(true);
     try {
       const payload = {
@@ -362,12 +385,26 @@ export default function App() {
           quantity: item.quantity
         })),
         shippingService: selectedShippingService || undefined,
-        destination_city_id: destinationCity || undefined,
-        destination_city_name: destinationCityName || undefined,
-        destination_province: destinationProvince || undefined
+        destination_city_id: destinationCity,
+        destination_city_name: destinationCityName,
+        destination_province: destinationProvince
       };
 
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      const body = JSON.stringify(payload);
+      const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body));
+      const fingerprint = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+      const storageKey = 'ng-checkout-attempt';
+      let savedAttempt = checkoutAttempt.current;
+      try {
+        savedAttempt ||= sessionStorage.getItem(storageKey) ?? '';
+      } catch { /* Keep retries in memory when storage is blocked. */ }
+      const checkoutKey = savedAttempt.startsWith(fingerprint + ':') ? savedAttempt.split(':')[1] : crypto.randomUUID();
+      checkoutAttempt.current = fingerprint + ':' + checkoutKey;
+      try {
+        sessionStorage.setItem(storageKey, checkoutAttempt.current);
+      } catch { /* The in-memory key still protects retries on this page. */ }
+
+      const headers: Record<string, string> = { 'Content-Type': 'application/json', 'Idempotency-Key': checkoutKey };
       if (userToken) {
         headers['Authorization'] = `Bearer ${userToken}`;
       }
@@ -375,41 +412,45 @@ export default function App() {
       const res = await fetch('/api/orders', {
         method: 'POST',
         headers,
-        body: JSON.stringify(payload)
+        body
       });
 
       const newOrder = await res.json();
       if (res.ok) {
-        setOrders((prev: Order[]) => [newOrder, ...prev]);
+        checkoutAttempt.current = '';
+        try {
+          sessionStorage.removeItem(storageKey);
+          if (!userToken && newOrder.paymentToken) sessionStorage.setItem('ng-guest-payment', newOrder.paymentToken);
+        } catch { /* Storage may be blocked. */ }
+        if (newOrder.status === 'Cancelled' || newOrder.status === 'Expired') {
+          triggerToast('Pesanan sebelumnya sudah ditutup. Kirim checkout lagi untuk membuat pesanan baru.', 'error');
+          void fetchCatalog();
+          return;
+        }
+        setOrders((prev: Order[]) => [newOrder, ...prev.filter(order => order.id !== newOrder.id)]);
         setActiveInvoice(newOrder);
         setShowCheckoutSuccess(true);
         setCart([]);
         
-        const prodRes = await fetch('/api/products');
-        const updatedProds = await prodRes.json();
-        if (Array.isArray(updatedProds)) setProducts(updatedProds);
-        // WhatsApp dibuka dari tombol di modal sukses (klik user), supaya tidak diblokir popup blocker
+        void fetchCatalog();
       } else {
         triggerToast(newOrder.error || 'Gagal membuat pesanan', 'error');
       }
     } catch (e) {
       console.error(e);
-      triggerToast('Terjadi kesalahan koneksi server. Periksa koneksi internet Anda.', 'error');
+      triggerToast('Checkout belum terkonfirmasi. Coba lagi dengan data pesanan yang sama.', 'error');
     } finally {
+      checkoutInFlight.current = false;
       setIsSubmitting(false);
     }
   };
 
   // Admin: Add New Product
   const handleAddProduct = async (prodData: Omit<Product, 'id'>): Promise<Product | null> => {
-    const token = localStorage.getItem('adminToken');
     try {
       const res = await fetch('/api/products', {
         method: 'POST',
-        headers: { 
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}` 
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(prodData)
       });
       const data = await res.json();
@@ -425,14 +466,10 @@ export default function App() {
 
   // Admin: Update Product
   const handleUpdateProduct = async (id: string, prodData: Partial<Product>): Promise<Product | null> => {
-    const token = localStorage.getItem('adminToken');
     try {
       const res = await fetch(`/api/products/${id}`, {
         method: 'PUT',
-        headers: { 
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(prodData)
       });
       const data = await res.json();
@@ -440,6 +477,8 @@ export default function App() {
         setProducts((prev: Product[]) => prev.map((p: Product) => (p.id === id ? data : p)));
         return data;
       }
+      if (res.status === 409) void fetchCatalog();
+      triggerToast(data.error || 'Gagal memperbarui produk.', 'error');
     } catch (e) {
       console.error(e);
     }
@@ -448,18 +487,16 @@ export default function App() {
 
   // Admin: Delete Product
   const handleDeleteProduct = async (id: string): Promise<boolean> => {
-    const token = localStorage.getItem('adminToken');
     try {
       const res = await fetch(`/api/products/${id}`, { 
-        method: 'DELETE',
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
+        method: 'DELETE'
       });
       if (res.ok) {
         setProducts((prev: Product[]) => prev.filter((p: Product) => p.id !== id));
         return true;
       }
+      const data = await res.json();
+      triggerToast(data.error || 'Gagal menghapus produk.', 'error');
     } catch (e) {
       console.error(e);
     }
@@ -474,52 +511,43 @@ export default function App() {
     desc?: string,
     trackingNumber?: string
   ): Promise<Order | null> => {
-    const token = localStorage.getItem('adminToken');
     try {
       const res = await fetch(`/api/orders/${id}/update-status`, {
         method: 'POST',
-        headers: { 
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status, location: loc, description: desc, trackingNumber })
       });
       const data = await res.json();
       if (res.ok) {
         setOrders((prev: Order[]) => prev.map((o: Order) => (o.id === id ? data : o)));
+        if (data.status === 'Cancelled') void fetchCatalog();
         return data;
       }
+      triggerToast(data.error || 'Gagal menyimpan status pesanan.', 'error');
     } catch (e) {
-      console.error(e);
+      triggerToast('Gagal terhubung saat menyimpan status pesanan.', 'error');
     }
     return null;
   };
 
-  // Admin/Track: Trigger simulation
-  const handleTriggerSimulation = async (id: string): Promise<Order | null> => {
-    const token = localStorage.getItem('adminToken');
-    try {
-      const res = await fetch(`/api/orders/${id}/simulate-tracking`, { 
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
-      });
-      const data = await res.json();
-      if (res.ok) {
-        setOrders((prev: Order[]) => prev.map((o: Order) => (o.id === id ? data.order : o)));
-        return data.order;
-      }
-    } catch (e) {
-      console.error(e);
-    }
-    return null;
-  };
-
-  const handleAdminLogout = () => {
-    localStorage.removeItem('adminToken');
+  const clearAdminView = () => {
+    setOrders([]);
     setRole('customer');
     setActiveTab('catalog');
+  };
+
+  const handleAdminLogout = async () => {
+    if (isLoggingOut) return;
+    setIsLoggingOut(true);
+    try {
+      const res = await fetch('/api/admin/logout', { method: 'POST' });
+      if (!res.ok) throw new Error('Logout failed');
+      clearAdminView();
+    } catch {
+      triggerToast('Sesi admin belum dicabut. Coba keluar lagi.', 'error');
+    } finally {
+      setIsLoggingOut(false);
+    }
   };
 
   const handleAdminLoginSubmit = async (e: React.FormEvent) => {
@@ -536,7 +564,6 @@ export default function App() {
       const data = await res.json();
 
       if (res.ok && data.success) {
-        localStorage.setItem('adminToken', data.token);
         setRole('admin');
         setActiveTab('admin');
         setShowAdminLogin(false);
@@ -554,7 +581,6 @@ export default function App() {
   const switchAuthMode = (mode: 'login' | 'register' | 'forgot' | 'reset', options?: { clearForm?: boolean }) => {
     setAuthMode(mode);
     setAuthError('');
-    setDevResetLink(null);
     if (options?.clearForm) {
       resetAuthForm();
     }
@@ -581,8 +607,7 @@ export default function App() {
         });
         const data = await res.json();
         if (res.ok) {
-          setDevResetLink(data.resetLink || null);
-          triggerToast(data.resetLink ? 'Dev mode: klik link reset di bawah.' : 'Link reset password telah dikirim ke email Anda.', 'success');
+          triggerToast(data.message, 'info');
           switchAuthMode('login');
           setAuthEmail('');
         } else {
@@ -667,7 +692,6 @@ export default function App() {
     setAuthAddress('');
     setAuthToken('');
     setAuthError('');
-    setDevResetLink(null);
   };
 
   // Toast Notification Helper
@@ -731,9 +755,15 @@ export default function App() {
 
   // Recalculate shipping when the destination or the cart weight changes (not when a service is picked)
   useEffect(() => {
-    if (destinationCity && cartWeightGrams > 0) {
-      calculateShipping();
+    setShippingOptions([]);
+    setRealShippingCost(null);
+    if (!destinationCity || destinationCity.startsWith('id:') || cartWeightGrams === 0) {
+      setIsLoadingShipping(false);
+      return;
     }
+    const controller = new AbortController();
+    void calculateShipping(controller.signal);
+    return () => controller.abort();
   }, [destinationCity, cartWeightGrams]);
 
 
@@ -741,41 +771,32 @@ export default function App() {
   // BrandModels and header brand dropdown state (removed along with Kategori button)
 
   return (
-    <div className="min-h-[100dvh] bg-[#F8FAFC] text-slate-800 flex flex-col font-sans selection:bg-[#EB1C24] selection:text-white pb-mobile-nav md:pb-0">
+    <div className="min-h-[100dvh] bg-paper text-ink flex flex-col font-sans selection:bg-brand selection:text-white pb-mobile-nav md:pb-0">
       
       {/* Top Banner indicating Admin Mode is Active */}
       {role === 'admin' && (
         <div className="bg-slate-900 text-white font-mono text-[11px] py-2 px-4 flex justify-between items-center border-b border-slate-800">
           <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-            <span className="font-bold uppercase text-[#EB1C24]">MODE BACKOFFICE ADMIN AKTIF</span>
+            <span className="font-bold uppercase text-brand">MODE BACKOFFICE ADMIN AKTIF</span>
             <span className="text-slate-400 hidden sm:inline">| Anda dapat memantau pesanan, mengelola inventaris, dan melacak logistik secara real-time.</span>
           </div>
           <button
             onClick={handleAdminLogout}
-            className="px-2 py-0.5 bg-[#EB1C24] hover:bg-[#CC141B] rounded text-[10px] font-bold transition flex items-center gap-1 cursor-pointer"
+            className="px-2 py-0.5 bg-brand hover:bg-brand-hover rounded text-[10px] font-bold transition flex items-center gap-1 cursor-pointer"
           >
             <Lock className="w-3 h-3" /> Kembali ke Customer Mode
           </button>
         </div>
       )}
 
-      {/* HEADER PREMIUM JDM RACING GRADIENT */}
-      <header className="bg-gradient-to-r from-[#80080C] via-[#C01620] via-50% to-[#EB1C24] text-white sticky top-0 z-50 shadow-lg border-b border-red-900/40 pt-safe">
-        <div className="w-full max-w-[1600px] mx-auto px-3 sm:px-6 lg:px-8 xl:px-12 py-2.5 sm:py-3.5 flex items-center justify-between gap-2 sm:gap-4">
+      <header className="bg-ink text-white sticky top-0 z-50 border-b border-black/10 pt-safe">
+        <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 py-2.5 sm:py-3.5 flex items-center justify-between gap-2 sm:gap-4">
           
-          {/* Logo Brand "NG" */}
-          <div className="flex items-center gap-2 sm:gap-3 cursor-pointer group animate-in slide-in-from-left duration-300 min-w-0" onClick={() => { setActiveTab('catalog'); resetCatalogFilters(); }}>
-            <div className="bg-[#EB1C24] text-white font-sans font-black text-base sm:text-xl w-10 h-10 sm:w-12 sm:h-12 rounded-[14px] sm:rounded-[18px] flex items-center justify-center shadow-sm border border-white/10 transition-all duration-300 hover:scale-105 active:scale-95 select-none shrink-0">
-              NG
-            </div>
-            <div className="min-w-0">
-              <h1 className="font-sans font-extrabold text-white text-sm min-[380px]:text-base sm:text-lg uppercase tracking-tight leading-none truncate">
-                NakulaGarage
-              </h1>
-              <p className="hidden sm:block text-[10px] text-red-100/80 font-mono tracking-wider mt-1">RETRO TOYOTA SPAREPARTS & RESTORATION</p>
-            </div>
-          </div>
+          <button type="button" className="flex min-w-0 items-center gap-2.5 text-left cursor-pointer" onClick={() => { setActiveTab('catalog'); resetCatalogFilters(); }}>
+            <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-md bg-brand text-sm font-bold text-white">NG</span>
+            <span className="truncate text-base font-bold tracking-tight sm:text-lg">NakulaGarage</span>
+          </button>
 
           {/* Kolom Pencarian Global di Header (desktop; di HP pakai kolom cari di katalog) */}
           {activeTab === 'catalog' && (
@@ -785,8 +806,9 @@ export default function App() {
                 type="search"
                 value={searchTermGlobal}
                 onChange={(e) => setSearchTermGlobal(e.target.value)}
-                placeholder="Cari sparepart atau Kode OEM (e.g. 4A-GE, 12040)..."
-                className="search-input pl-10 pr-3 py-2 text-xs rounded-xl shadow-inner font-mono h-10 transition-all duration-200"
+                placeholder="Cari suku cadang atau kode OEM"
+                aria-label="Cari dari header"
+                className="search-input"
               />
             </div>
           )}
@@ -811,22 +833,23 @@ export default function App() {
             {role === 'admin' && activeTab === 'catalog' && (
               <button
                 onClick={() => setActiveTab('admin')}
-                className="hidden md:inline-flex px-3 py-1.5 rounded-lg text-xs font-mono font-bold uppercase transition-all duration-300 hover:-translate-y-0.5 active:scale-95 cursor-pointer bg-[#EB1C24] hover:bg-[#CC141B] text-white shadow-sm animate-in fade-in duration-200"
+                className="hidden md:inline-flex px-3 py-1.5 rounded-lg text-xs font-mono font-bold uppercase transition-all duration-300 hover:-translate-y-0.5 active:scale-95 cursor-pointer bg-brand hover:bg-brand-hover text-white shadow-sm animate-in fade-in duration-200"
                 title="Kembali ke Backoffice Admin"
               >
                 Backoffice →
               </button>
             )}
 
+            {!currentUser && <button onClick={openOrderHistory} className="hidden md:block text-xs font-bold text-white">Pesanan</button>}
             {/* Kontrol Tombol Login / Info Akun Customer */}
             {currentUser ? (
               <div className="flex items-center gap-1.5 sm:gap-2">
                 {/* Tombol Riwayat Pembelian (desktop; di HP ada di navigasi bawah) */}
                 <button
-                  onClick={() => setActiveTab('history')}
+                  onClick={openOrderHistory}
                   className={`hidden md:inline-flex px-3 py-1.5 rounded-lg text-xs font-mono font-bold uppercase transition-all duration-300 hover:-translate-y-0.5 active:scale-95 cursor-pointer ${
                     activeTab === 'history' 
-                      ? 'bg-white text-[#D11A2A] shadow-md font-extrabold' 
+                      ? 'bg-white text-brand-hover shadow-md font-extrabold'
                       : 'bg-white/10 hover:bg-white/20 border border-white/25 text-white'
                   }`}
                 >
@@ -839,7 +862,7 @@ export default function App() {
                   title="Klik untuk ubah profil & alamat pengiriman Anda"
                   className={`hidden md:inline text-xs font-mono font-bold px-3 py-1.5 rounded-lg border transition-all duration-300 hover:-translate-y-0.5 active:scale-95 cursor-pointer ${
                     activeTab === 'profile'
-                      ? 'bg-white text-[#D11A2A] border-white/20 shadow-md font-extrabold'
+                      ? 'bg-white text-brand-hover border-white/20 shadow-md font-extrabold'
                       : 'bg-slate-950/40 hover:bg-slate-950/60 text-white border-white/10'
                   }`}
                 >
@@ -867,9 +890,16 @@ export default function App() {
 
             {/* Wishlist Button (desktop; di HP ada di navigasi bawah) */}
             <button
-              onClick={() => { setActiveTab(activeTab === 'wishlist' ? 'catalog' : 'wishlist'); }}
+              onClick={() => {
+                if (!userToken || !currentUser) {
+                  switchAuthMode('login', { clearForm: true });
+                  setActiveTab('auth');
+                } else {
+                  setActiveTab(activeTab === 'wishlist' ? 'catalog' : 'wishlist');
+                }
+              }}
               className={`relative hidden md:inline-flex p-2.5 rounded-xl transition-all duration-300 hover:-translate-y-0.5 active:scale-95 cursor-pointer ${activeTab === 'wishlist'
-                ? 'bg-[#EB1C24] text-white shadow-sm'
+                ? 'bg-brand text-white shadow-sm'
                 : 'bg-white/10 hover:bg-white/20 border border-white/25 text-white'}`}
               title="Lihat produk yang disukai"
               aria-label="Wishlist"
@@ -884,7 +914,7 @@ export default function App() {
             >
               <ShoppingCart className="w-5 h-5 text-white" />
               {cart.length > 0 && (
-                <span className="absolute -top-1.5 -right-1.5 min-w-5 h-5 px-1 bg-slate-900 text-white font-mono font-bold text-[10px] rounded-full flex items-center justify-center animate-pulse border-2 border-[#D11A2A]">
+                <span className="absolute -top-1.5 -right-1.5 min-w-5 h-5 px-1 bg-slate-900 text-white font-mono font-bold text-[10px] rounded-full flex items-center justify-center animate-pulse border-2 border-brand-hover">
                   {cart.reduce((sum, item) => sum + item.quantity, 0)}
                 </span>
               )}
@@ -905,17 +935,25 @@ export default function App() {
         )}
       </header>
 
-      {/* Hero Accent Bar di bawah Header */}
-      <div className="bg-gradient-to-r from-slate-900 via-red-950 to-slate-900 h-1 w-full border-b border-red-900/20" />
-
       {/* MAIN CONTAINER LAYOUT */}
-      <main className="flex-1 w-full mx-auto px-4 sm:px-6 md:px-8 lg:px-12 xl:px-16 2xl:px-24 py-4 sm:py-8">
+      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 py-5 sm:py-8">
         
+        <Suspense fallback={<p role="status" className="py-12 text-center text-sm text-slate-500">Memuat halaman...</p>}>
         {/* Loading overlay */}
-        {isLoading ? (
+        {activeTab === 'auth' ? null : (activeTab === 'catalog' || activeTab === 'wishlist') && isLoading ? (
           <div className="flex flex-col items-center justify-center py-24 gap-4 font-mono">
-            <div className="w-10 h-10 border-4 border-[#EB1C24] border-t-transparent rounded-full animate-spin" />
-            <p className="text-xs text-slate-500 animate-pulse uppercase tracking-widest">BOOTING NAKULA AUTOMOTIVE CORE...</p>
+            <div className="w-10 h-10 border-4 border-brand border-t-transparent rounded-full animate-spin" />
+            <p className="text-sm text-slate-600" role="status">Memuat katalog…</p>
+          </div>
+        ) : (activeTab === 'catalog' || activeTab === 'wishlist') && catalogError ? (
+          <div className="mx-auto flex max-w-md flex-col items-center gap-3 rounded-xl border border-slate-200 bg-white p-8 text-center">
+            <div role="alert">
+              <h1 className="text-lg font-bold text-slate-900">Katalog gagal dimuat</h1>
+              <p className="mt-1 text-sm text-slate-600">Katalog sedang tidak tersedia. Silakan coba lagi.</p>
+            </div>
+            <button type="button" onClick={fetchCatalog} className="min-h-11 rounded-lg bg-brand px-4 text-sm font-bold text-white hover:bg-brand-hover focus-visible:outline-2 focus-visible:outline-offset-2">
+              Coba lagi
+            </button>
           </div>
         ) : (
           <div className="flex flex-col gap-6 sm:gap-8">
@@ -933,7 +971,7 @@ export default function App() {
                 isAdmin={role === 'admin'}
                 userToken={userToken}
                 wishlistIds={wishlistIds}
-                onToggleLike={(id: string) => { setWishlistIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]); }}
+                onToggleLike={toggleWishlist}
                 onOpenCategory={() => setShowCatPanel(true)}
                 selectedBrand={selectedBrandGlobal}
                 selectedModel={selectedModelGlobal}
@@ -955,7 +993,7 @@ export default function App() {
                 isAdmin={role === 'admin'}
                 userToken={userToken}
                 wishlistIds={wishlistIds}
-                onToggleLike={(id: string) => { setWishlistIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]); }}
+                onToggleLike={toggleWishlist}
                 onOpenCategory={() => setShowCatPanel(true)}
                 selectedBrand={selectedBrandGlobal}
                 selectedModel={selectedModelGlobal}
@@ -967,7 +1005,7 @@ export default function App() {
 
             {/* Render Komponen Riwayat Pesanan Saya */}
             {activeTab === 'history' && (
-              <OrderHistory userToken={userToken} defaultEmail={customerEmail} defaultPhone={customerPhone} />
+              <OrderHistory key={guestOrderToken ? 'guest-link' : 'history'} userToken={userToken} defaultEmail={customerEmail} guestOrderToken={guestOrderToken} />
             )}
 
             {/* Render Komponen Edit Profil & Alamat */}
@@ -981,7 +1019,7 @@ export default function App() {
 
             {/* AMAN: Enkapsulasi perenderan Admin Dashboard secara ketat di sisi client */}
             {activeTab === 'admin' && (
-              role === 'admin' && localStorage.getItem('adminToken') ? (
+              role === 'admin' ? (
                 <AdminDashboard
                   products={products}
                   orders={orders}
@@ -989,11 +1027,10 @@ export default function App() {
                   onUpdateProduct={handleUpdateProduct}
                   onDeleteProduct={handleDeleteProduct}
                   onUpdateOrderStatus={handleUpdateOrderStatus}
-                  onTriggerSimulation={handleTriggerSimulation}
                 />
               ) : (
                 <div className="text-center py-20 font-mono text-xs text-red-500 bg-white border border-slate-200 rounded-2xl max-w-md mx-auto p-6 shadow-sm">
-                  <ShieldAlert className="w-12 h-12 text-[#EB1C24] mx-auto mb-3 animate-bounce" />
+                  <ShieldAlert className="w-12 h-12 text-brand mx-auto mb-3 animate-bounce" />
                   <h3 className="font-bold text-slate-800 text-sm">AKSES DITOLAK</h3>
                   <p className="text-xs text-slate-500 mt-1 font-sans">
                     Sesi administrator Anda tidak valid atau telah kedaluwarsa. Silakan login kembali.
@@ -1009,7 +1046,7 @@ export default function App() {
                 <div className="lg:col-span-2 flex flex-col gap-6">
                   <div className="bg-white border border-slate-200 rounded-xl p-3 sm:p-5 shadow-xs">
                     <h2 className="text-sm sm:text-base font-bold text-slate-900 font-sans mb-4 uppercase tracking-wider flex items-center gap-2">
-                      <ShoppingCart className="w-5 h-5 text-[#EB1C24] shrink-0" /> Keranjang Belanja Suku Cadang JDM
+                      <ShoppingCart className="w-5 h-5 text-brand shrink-0" /> Keranjang Belanja Suku Cadang JDM
                     </h2>
 
                     {cart.length === 0 ? (
@@ -1021,7 +1058,7 @@ export default function App() {
                         </div>
                         <button
                           onClick={() => setActiveTab('catalog')}
-                          className="px-5 py-2.5 bg-gradient-to-r from-[#EB1C24] to-[#CC141B] hover:shadow-md hover:shadow-red-600/10 text-white text-xs font-bold rounded-lg transition-all duration-300 cursor-pointer"
+                          className="px-5 py-2.5 bg-brand hover:bg-brand-hover text-white text-xs font-bold rounded-lg transition-all duration-300 cursor-pointer"
                         >
                           Lihat Katalog Suku Cadang
                         </button>
@@ -1045,7 +1082,7 @@ export default function App() {
   }}
                               />
                               <div className="min-w-0">
-                                <span className="px-1.5 py-0.5 bg-red-50 text-[9px] font-mono font-bold text-[#EB1C24] border border-red-100 rounded">
+                                <span className="px-1.5 py-0.5 bg-red-50 text-[9px] font-mono font-bold text-brand border border-red-100 rounded">
                                   Part: {item.product?.partNumber || '-'}
                                 </span>
                                 <h4 className="font-bold text-slate-900 text-sm mt-1 font-sans line-clamp-1">{item.product?.name || 'Produk tidak tersedia'}</h4>
@@ -1058,7 +1095,7 @@ export default function App() {
                                 <button
                                   onClick={() => handleUpdateCartQty(item.product.id, -1)}
                                   aria-label="Kurangi jumlah"
-                                  className="p-2 sm:p-1 hover:text-[#EB1C24] text-slate-400 transition-all duration-200 cursor-pointer"
+                                  className="p-2 sm:p-1 hover:text-brand text-slate-400 transition-all duration-200 cursor-pointer"
                                 >
                                   <Minus className="w-3.5 h-3.5" />
                                 </button>
@@ -1066,14 +1103,14 @@ export default function App() {
                                 <button
                                   onClick={() => handleUpdateCartQty(item.product.id, 1)}
                                   aria-label="Tambah jumlah"
-                                  className="p-2 sm:p-1 hover:text-[#EB1C24] text-slate-400 transition-all duration-200 cursor-pointer"
+                                  className="p-2 sm:p-1 hover:text-brand text-slate-400 transition-all duration-200 cursor-pointer"
                                 >
                                   <Plus className="w-3.5 h-3.5" />
                                 </button>
                               </div>
 
                               <div className="text-right sm:min-w-[120px]">
-                                <p className="text-[#EB1C24] font-bold">Rp {(getUnitPrice(item.product, false) * item.quantity).toLocaleString('id-ID')}</p>
+                                <p className="text-brand font-bold">Rp {(getUnitPrice(item.product, false) * item.quantity).toLocaleString('id-ID')}</p>
                                 <p className="text-[10px] text-slate-400 mt-0.5">
                                   {item.product.discountPercent > 0 && (
                                     <span className="line-through mr-1">Rp {item.product.price.toLocaleString('id-ID')}</span>
@@ -1085,7 +1122,7 @@ export default function App() {
                               <button
                                 onClick={() => handleRemoveFromCart(item.product.id)}
                                 aria-label="Hapus dari keranjang"
-                                className="text-slate-400 hover:text-[#EB1C24] transition-all duration-200 p-2 sm:p-1 cursor-pointer"
+                                className="text-slate-400 hover:text-brand transition-all duration-200 p-2 sm:p-1 cursor-pointer"
                               >
                                 <Trash2 className="w-4 h-4" />
                               </button>
@@ -1114,7 +1151,7 @@ export default function App() {
                             value={customerName}
                             onChange={(e) => setCustomerName(e.target.value)}
                             placeholder="Contoh: Takumi Fujiwara"
-                            className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-[#EB1C24] focus:ring-2 focus:ring-[#EB1C24]/10 hover:bg-slate-100/50 transition-all duration-200"
+                            className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/10 hover:bg-slate-100/50 transition-all duration-200"
                           />
                         </div>
 
@@ -1127,7 +1164,7 @@ export default function App() {
                               value={customerEmail}
                               onChange={(e) => setCustomerEmail(e.target.value)}
                               placeholder="takumi@86.com"
-                              className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-[#EB1C24] focus:ring-2 focus:ring-[#EB1C24]/10 hover:bg-slate-100/50 transition-all duration-200"
+                              className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/10 hover:bg-slate-100/50 transition-all duration-200"
                             />
                           </div>
                           <div className="flex flex-col gap-1">
@@ -1138,7 +1175,7 @@ export default function App() {
                               value={customerPhone}
                               onChange={(e) => setCustomerPhone(e.target.value)}
                               placeholder="0812XXXXXXXX"
-                              className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-[#EB1C24] focus:ring-2 focus:ring-[#EB1C24]/10 hover:bg-slate-100/50 transition-all duration-200"
+                              className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/10 hover:bg-slate-100/50 transition-all duration-200"
                             />
                           </div>
                         </div>
@@ -1151,17 +1188,20 @@ export default function App() {
                             value={customerAddress}
                             onChange={(e) => setCustomerAddress(e.target.value)}
                             placeholder="Tulis alamat detail, RT/RW, Kecamatan, Kota, Kode Pos..."
-                            className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-[#EB1C24] focus:ring-2 focus:ring-[#EB1C24]/10 hover:bg-slate-100/50 transition-all duration-200 font-sans"
+                            className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/10 hover:bg-slate-100/50 transition-all duration-200 font-sans"
                           />
                         </div>
 
                         {/* City Search with RajaOngkir Autocomplete */}
                         <div className="flex flex-col gap-1 relative">
-                          <label className="text-slate-500 font-bold">Kota/Kabupaten Tujuan *</label>
+                          <label htmlFor="destination-city" className="text-slate-600 font-bold">Kota/Kabupaten Tujuan *</label>
                           <div className="relative">
                             <MapPin className="absolute left-3 top-2.5 w-3.5 h-3.5 text-slate-400 z-10" />
                             <input
+                              id="destination-city"
                               type="text"
+                              required
+                              aria-describedby={destinationCity ? undefined : 'destination-city-hint'}
                               value={destinationCityName || citySearchQuery}
                               onChange={(e) => {
                                 const val = e.target.value;
@@ -1170,19 +1210,23 @@ export default function App() {
                                   setDestinationCity('');
                                   setDestinationCityName('');
                                   setDestinationProvince('');
+                                  setSelectedShippingService(null);
                                   setRealShippingCost(null);
                                   setShippingOptions([]);
                                 }
                               }}
                               placeholder="Cari kota tujuan (minimal 2 huruf)..."
-                              className="bg-slate-50 border border-slate-200 rounded-lg pl-8 pr-3 py-2 text-slate-800 focus:outline-none focus:border-[#EB1C24] focus:ring-2 focus:ring-[#EB1C24]/10 hover:bg-slate-100/50 transition-all duration-200 w-full"
+                              className="bg-slate-50 border border-slate-200 rounded-lg pl-8 pr-3 py-2 text-slate-800 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/10 hover:bg-slate-100/50 transition-all duration-200 w-full"
                             />
                             {isSearchingCity && (
                               <div className="absolute right-3 top-2.5">
-                                <div className="w-4 h-4 border-2 border-[#EB1C24] border-t-transparent rounded-full animate-spin" />
+                                <div className="w-4 h-4 border-2 border-brand border-t-transparent rounded-full animate-spin" />
                               </div>
                             )}
                           </div>
+                          {!destinationCity && (
+                            <p id="destination-city-hint" className="text-xs text-slate-600">Ketik nama kota, lalu pilih dari daftar.</p>
+                          )}
                           {/* Selected city badge */}
                           {destinationCityName && (
                             <div className="flex items-center gap-2 mt-1">
@@ -1195,11 +1239,12 @@ export default function App() {
                                   setDestinationCity('');
                                   setDestinationCityName('');
                                   setDestinationProvince('');
+                                  setSelectedShippingService(null);
                                   setCitySearchQuery('');
                                   setRealShippingCost(null);
                                   setShippingOptions([]);
                                 }}
-                                className="text-[9px] text-slate-400 hover:text-[#EB1C24] font-mono font-bold cursor-pointer"
+                                className="text-[9px] text-slate-400 hover:text-brand font-mono font-bold cursor-pointer"
                               >
                                 ✕ Hapus
                               </button>
@@ -1219,7 +1264,7 @@ export default function App() {
                                     setCitySearchQuery('');
                                     setCitySearchResults([]);
                                   }}
-                                  className="w-full text-left px-3 py-2 text-[11px] font-mono text-slate-700 hover:bg-red-50 hover:text-[#EB1C24] transition-all duration-150 cursor-pointer border-b border-slate-100 last:border-0 flex items-center gap-2"
+                                  className="w-full text-left px-3 py-2 text-[11px] font-mono text-slate-700 hover:bg-red-50 hover:text-brand transition-all duration-150 cursor-pointer border-b border-slate-100 last:border-0 flex items-center gap-2"
                                 >
                                   <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
                                   <span className="font-bold">{city.city_name}</span>
@@ -1250,19 +1295,19 @@ export default function App() {
                                     }}
                                     className={`w-full text-left px-3 py-2 rounded-lg border transition-all duration-200 cursor-pointer flex items-center justify-between ${
                                       isSelected
-                                        ? 'bg-red-50 border-[#EB1C24] shadow-sm'
+                                        ? 'bg-red-50 border-brand shadow-sm'
                                         : 'bg-slate-50 border-slate-200 hover:border-slate-300 hover:bg-white'
                                     }`}
                                   >
                                     <div className="flex flex-col">
-                                      <span className={`text-[11px] font-bold font-mono ${isSelected ? 'text-[#EB1C24]' : 'text-slate-700'}`}>
+                                      <span className={`text-[11px] font-bold font-mono ${isSelected ? 'text-brand' : 'text-slate-700'}`}>
                                         {option.service} — {option.description}
                                       </span>
                                       <span className="text-[10px] text-slate-500 font-mono">
                                         Estimasi: {option.cost[0]?.etd || '-'} hari
                                       </span>
                                     </div>
-                                    <span className={`text-[11px] font-bold font-mono ${isSelected ? 'text-[#EB1C24]' : 'text-slate-700'}`}>
+                                    <span className={`text-[11px] font-bold font-mono ${isSelected ? 'text-brand' : 'text-slate-700'}`}>
                                       Rp {(option.cost[0]?.value ?? 0).toLocaleString('id-ID')}
                                     </span>
                                   </button>
@@ -1275,7 +1320,7 @@ export default function App() {
                         {/* Loading shipping calculation */}
                         {destinationCity && isLoadingShipping && (
                           <div className="flex items-center gap-2 py-2 px-3 bg-slate-50 rounded-lg border border-slate-200">
-                            <div className="w-4 h-4 border-2 border-[#EB1C24] border-t-transparent rounded-full animate-spin" />
+                            <div className="w-4 h-4 border-2 border-brand border-t-transparent rounded-full animate-spin" />
                             <span className="text-[11px] text-slate-500 font-mono">Menghitung ongkos kirim via RajaOngkir...</span>
                           </div>
                         )}
@@ -1292,45 +1337,33 @@ export default function App() {
                             </div>
                           )}
                           <div className="flex justify-between text-slate-500">
-                            <span>Ongkos Kirim ({Math.ceil(cartWeightGrams / 1000)} kg):</span>
+                            <span>Estimasi ongkir ({Math.ceil(cartWeightGrams / 1000)} kg):</span>
                             {isLoadingShipping ? (
                               <span className="text-slate-400 font-bold flex items-center gap-1">
                                 <span className="w-3 h-3 border-2 border-green-600 border-t-transparent rounded-full animate-spin" /> Menghitung...
                               </span>
-                            ) : realShippingCost !== null ? (
-                              <span className="text-slate-800 font-bold">
-                                Rp {(realShippingCost ?? 0).toLocaleString('id-ID')}
-                                <span className="text-[9px] text-emerald-600 font-bold"> (Real-time)</span>
-                              </span>
                             ) : (
                               <span className="text-slate-800 font-bold">
-                                Rp {(calculatedShippingFee ?? 0).toLocaleString('id-ID')}
-                                <span className="text-[9px] text-slate-400">(Estimasi flat-rate)</span>
+                                Rp {(realShippingCost ?? calculatedShippingFee ?? 0).toLocaleString('id-ID')}
                               </span>
                             )}
                           </div>
                           <div className="h-px bg-slate-200 my-1" />
                           <div className="flex justify-between items-center text-sm text-slate-800">
-                            <span className="font-bold">Total Pembayaran:</span>
+                            <span className="font-bold">Estimasi total:</span>
                             <span className="text-green-600 font-black">
                               Rp {(cartTotal ?? 0).toLocaleString('id-ID')}
                             </span>
                           </div>
+                          <p className="font-sans text-slate-600">{SHIPPING_CONFIRMATION}</p>
                         </div>
 
-                        {/* Info Pembayaran via WhatsApp */}
-                        <div className="bg-green-50 border border-green-200 rounded-lg p-3 text-xs text-green-800 font-mono mt-2">
-                          <p className="font-bold mb-1">📱 Pembayaran via WhatsApp</p>
-                          <p>Setelah checkout, kamu akan diarahkan ke WhatsApp untuk konfirmasi ke admin.</p>
-                        </div>
-
-                        {/* TOMBOL CHECKOUT VIA WHATSAPP */}
                         <button
                           type="submit"
-                          disabled={isSubmitting || isLoadingShipping}
-                          className={`w-full py-3.5 bg-green-600 hover:bg-green-700 text-white font-bold font-sans rounded-xl transition-all duration-300 ease-out shadow-md shadow-green-600/30 hover:shadow-xl hover:shadow-green-600/40 hover:scale-[1.02] active:scale-95 uppercase tracking-wider mt-2 cursor-pointer text-center flex items-center justify-center gap-2 ${
-                            isSubmitting || isLoadingShipping
-                              ? 'opacity-70 cursor-not-allowed hover:scale-100 shadow-none'
+                          disabled={!destinationCity || isSubmitting || isLoadingShipping}
+                          className={`w-full py-3.5 bg-[#31634c] hover:bg-[#264e3c] text-white font-semibold rounded-lg transition-colors mt-2 cursor-pointer text-center flex items-center justify-center gap-2 ${
+                            !destinationCity || isSubmitting || isLoadingShipping
+                              ? 'opacity-70 cursor-not-allowed'
                               : ''
                           }`}
                         >
@@ -1340,10 +1373,7 @@ export default function App() {
                               Memproses Pesanan...
                             </>
                           ) : (
-                            <>
-                              <svg className="w-4 h-4 animate-bounce [animation-duration:1.5s]" fill="currentColor" viewBox="0 0 24 24"><path d="M12.04 2C6.34 2 1.46 6.59 1.46 11.81c0 2.09.77 4.01 2.09 5.55l-1.53 4.67a1 1 0 0 0 .68 1.28 1 1 0 0 0 1.28-.68l1.4-4.33c1.45.57 3.05.89 4.67.89 5.69 0 10.34-4.58 10.34-10.25S17.73 2 12.04 2z"/></svg>
-                              Checkout via WhatsApp
-                            </>
+                            'Buat pesanan QRIS'
                           )}
                         </button>
                       </form>
@@ -1356,21 +1386,22 @@ export default function App() {
 
           </div>
         )}
+        </Suspense>
       </main>
 
       {/* Mobile Bottom Navigation Bar */}
       {activeTab !== 'auth' && (
         <nav
           aria-label="Navigasi utama"
-          className="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-md border-t border-slate-200 flex justify-around items-stretch z-40 shadow-[0_-4px_12px_rgba(0,0,0,0.08)] pb-safe"
+          className="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 flex justify-around items-stretch z-40 pb-safe"
         >
           {([
             { key: 'catalog', label: 'Beranda', icon: Home, onClick: () => { setActiveTab('catalog'); window.scrollTo({ top: 0, behavior: 'smooth' }); }, show: true },
             { key: 'category', label: 'Kategori', icon: Grid3x3, onClick: () => { setActiveTab('catalog'); setShowCatPanel(true); }, show: true },
             { key: 'cart', label: 'Keranjang', icon: ShoppingCart, onClick: () => setActiveTab('cart'), show: true, badge: cart.reduce((sum, item) => sum + item.quantity, 0) },
-            { key: 'wishlist', label: 'Wishlist', icon: Heart, onClick: () => setActiveTab('wishlist'), show: !!(userToken && currentUser) },
-            { key: 'history', label: 'Pesanan', icon: ClipboardList, onClick: () => setActiveTab('history'), show: !!currentUser },
-            { key: 'admin', label: 'Admin', icon: LayoutDashboard, onClick: () => setActiveTab('admin'), show: role === 'admin' && !!localStorage.getItem('adminToken') },
+            { key: 'wishlist', label: 'Wishlist', icon: Heart, onClick: () => { if (userToken && currentUser) setActiveTab('wishlist'); else { switchAuthMode('login', { clearForm: true }); setActiveTab('auth'); } }, show: true },
+            { key: 'history', label: 'Pesanan', icon: ClipboardList, onClick: openOrderHistory, show: true },
+            { key: 'admin', label: 'Admin', icon: LayoutDashboard, onClick: () => setActiveTab('admin'), show: role === 'admin' },
             { key: currentUser ? 'profile' : 'auth', label: currentUser ? 'Akun' : 'Masuk', icon: UserIcon, onClick: () => { if (currentUser) setActiveTab('profile'); else { switchAuthMode('login', { clearForm: true }); setActiveTab('auth'); } }, show: true },
           ] as Array<{ key: string; label: string; icon: React.ComponentType<{ className?: string }>; onClick: () => void; show: boolean; badge?: number }>)
             .filter((item) => item.show)
@@ -1382,18 +1413,18 @@ export default function App() {
                   onClick={onClick}
                   aria-current={active ? 'page' : undefined}
                   className={`relative flex-1 flex flex-col items-center justify-center gap-0.5 py-2 min-h-[56px] transition-colors duration-200 cursor-pointer ${
-                    active ? 'text-[#EB1C24] font-bold' : 'text-slate-500 active:text-slate-800'
+                    active ? 'text-brand font-bold' : 'text-slate-500 active:text-slate-800'
                   }`}
                 >
                   <span className="relative">
                     <Icon className={`w-5 h-5 ${active && key === 'wishlist' ? 'fill-current' : ''}`} />
                     {!!badge && (
-                      <span className="absolute -top-1.5 -right-2.5 min-w-4 h-4 px-1 bg-[#EB1C24] text-white font-mono font-bold text-[9px] rounded-full flex items-center justify-center">
+                      <span className="absolute -top-1.5 -right-2.5 min-w-4 h-4 px-1 bg-brand text-white font-mono font-bold text-[9px] rounded-full flex items-center justify-center">
                         {badge}
                       </span>
                     )}
                   </span>
-                  <span className="text-[9px] font-mono tracking-wide uppercase">{label}</span>
+                  <span className="text-[11px] font-medium">{label}</span>
                 </button>
               );
             })}
@@ -1420,21 +1451,25 @@ export default function App() {
         <div className="w-full mx-auto px-4 sm:px-6 lg:px-8 xl:px-16 2xl:px-24 flex flex-col md:flex-row justify-between items-center gap-4 text-slate-500 text-center md:text-left">
           <div>
             <p className="font-bold text-slate-900 uppercase font-sans">NakulaGarage</p>
-            <p className="text-[10px] mt-1">Preserving Retro and Classic Toyota JDM Heritage with Precision Spareparts.</p>
           </div>
           <div className="flex flex-wrap justify-center gap-x-4 gap-y-2">
-            <span className="flex items-center gap-1"><Phone className="w-3.5 h-3.5 text-[#EB1C24]" /> 0812-8686-4AGE</span>
-            <span className="flex items-center gap-1"><Mail className="w-3.5 h-3.5 text-[#EB1C24]" /> parts@nakulagarage.com</span>
+            <span className="flex items-center gap-1"><Phone className="w-3.5 h-3.5 text-brand" /> 0812-8686-4AGE</span>
+            <span className="flex items-center gap-1"><Mail className="w-3.5 h-3.5 text-brand" /> parts@nakulagarage.com</span>
+            {!userToken && (
+              <button type="button" onClick={() => setActiveTab('history')} className="min-h-11 px-2 font-bold text-slate-700 underline">
+                Lacak pesanan tamu
+              </button>
+            )}
           </div>
           <div className="flex flex-col items-center md:items-end gap-1">
             <p className="text-[10px]">&copy; 2026 NakulaGarage. JDM Toyota Restorations.</p>
             {role === 'admin' && (
               <div className="flex items-center gap-2 mt-1">
                 <a
-                  href="https://wa.me/6282112770776?text=Halo%20Admin%20NakulaGarage%2C%20saya%20butuh%20bantuan%20dengan%20pesanan%20saya."
+                  href={whatsappLink('Halo Admin NakulaGarage, saya butuh bantuan dengan pesanan saya.')}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex items-center gap-1.5 bg-[#25D366] hover:bg-[#128C7E] text-white text-[10px] font-bold uppercase px-3 py-1.5 rounded-lg transition-all duration-300 cursor-pointer"
+                  className="flex items-center gap-1.5 bg-[#31634c] hover:bg-[#264e3c] text-white text-[10px] font-bold uppercase px-3 py-1.5 rounded-lg transition-all duration-300 cursor-pointer"
                   title="Hubungi Admin via WhatsApp"
                 >
                   <MessageSquare className="w-3.5 h-3.5" />
@@ -1442,7 +1477,7 @@ export default function App() {
                 </a>
                 <button
                   onClick={handleAdminLogout}
-                  className="text-[10px] text-slate-400 hover:text-[#EB1C24] transition-all duration-300 font-bold uppercase flex items-center gap-1 cursor-pointer"
+                  className="text-[10px] text-slate-400 hover:text-brand transition-all duration-300 font-bold uppercase flex items-center gap-1 cursor-pointer"
                 >
                   <Unlock className="w-3 h-3 text-emerald-500" /> Mode Admin Aktif (Keluar)
                 </button>
@@ -1455,10 +1490,10 @@ export default function App() {
       {/* FLOATING WHATSAPP BUTTON — selalu terlihat (kecuali saat auth) */}
       {activeTab !== 'auth' && (
         <a
-          href="https://wa.me/6282112770776?text=Halo%20NakulaGarage%2C%20saya%20butuh%20bantuan."
+          href={whatsappLink('Halo NakulaGarage, saya butuh bantuan.')}
           target="_blank"
           rel="noopener noreferrer"
-          className="fixed bottom-mobile-fab md:bottom-6 right-4 z-30 flex items-center gap-2 bg-[#25D366] hover:bg-[#128C7E] text-white font-bold text-xs p-3 sm:px-4 sm:py-3 rounded-full shadow-lg shadow-emerald-600/30 transition-all duration-300 cursor-pointer group"
+          className="fixed bottom-mobile-fab md:bottom-6 right-4 z-30 flex items-center gap-2 bg-[#31634c] hover:bg-[#264e3c] text-white font-bold text-xs p-3 sm:px-4 sm:py-3 rounded-lg transition-colors cursor-pointer"
           title="Chat dengan kami di WhatsApp"
           aria-label="Chat WhatsApp NakulaGarage"
         >
@@ -1474,7 +1509,7 @@ export default function App() {
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
           <div className="bg-white border border-slate-200 rounded-2xl p-6 w-full max-w-sm font-sans relative shadow-2xl">
             <div className="text-center flex flex-col items-center gap-3">
-              <div className="w-12 h-12 rounded-full bg-red-50 border border-red-100 flex items-center justify-center text-[#EB1C24] mb-1">
+              <div className="w-12 h-12 rounded-full bg-red-50 border border-red-100 flex items-center justify-center text-brand mb-1">
                 <Lock className="w-6 h-6" />
               </div>
               <h3 className="text-base font-bold text-slate-900 uppercase">Akses Portal Backoffice Admin</h3>
@@ -1491,7 +1526,7 @@ export default function App() {
                   value={adminPin}
                   onChange={(e) => setAdminPin(e.target.value)}
                   placeholder="Masukkan password admin"
-                  className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 font-mono text-slate-800 focus:outline-none focus:border-[#EB1C24] text-sm"
+                  className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 font-mono text-slate-800 focus:outline-none focus:border-brand text-sm"
                   disabled={isLoggingIn}
                   autoFocus
                 />
@@ -1514,7 +1549,7 @@ export default function App() {
                 <button
                   type="submit"
                   disabled={isLoggingIn}
-                  className="flex-1 py-2.5 bg-[#EB1C24] hover:bg-[#CC141B] text-white text-xs font-bold rounded-lg transition-all duration-300 cursor-pointer flex items-center justify-center font-sans"
+                  className="flex-1 py-2.5 bg-brand hover:bg-brand-hover text-white text-xs font-bold rounded-lg transition-all duration-300 cursor-pointer flex items-center justify-center font-sans"
                 >
                   {isLoggingIn ? 'Memproses...' : 'Masuk Portal'}
                 </button>
@@ -1526,6 +1561,7 @@ export default function App() {
 
       {/* AUTH TAB */}
       {activeTab === 'auth' && (
+        <Suspense fallback={<p role="status" className="py-12 text-center text-sm text-slate-500">Memuat halaman...</p>}>
         <AuthScreen
           mode={authMode}
           onSwitchMode={switchAuthMode}
@@ -1533,7 +1569,6 @@ export default function App() {
           onClose={closeAuth}
           isLoading={isAuthLoading}
           error={authError}
-          devResetLink={devResetLink}
           email={authEmail} setEmail={setAuthEmail}
           password={authPassword} setPassword={setAuthPassword}
           name={authName} setName={setAuthName}
@@ -1541,6 +1576,7 @@ export default function App() {
           address={authAddress} setAddress={setAuthAddress}
           token={authToken} setToken={setAuthToken}
         />
+        </Suspense>
       )}
 
       {/* CHECKOUT SUCCESS MODAL */}
@@ -1551,7 +1587,7 @@ export default function App() {
             <div className="flex justify-between items-start gap-3 pb-4 border-b border-slate-200 mb-4">
               <div className="min-w-0">
                 <span className="text-[9px] bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded text-emerald-700 font-bold uppercase tracking-widest">
-                  KONFIRMASI PESANAN WHATSAPP
+                  KONFIRMASI PESANAN QRIS
                 </span>
                 <h3 className="text-base font-bold text-slate-900 mt-1 font-sans break-all">Pesanan {activeInvoice.id}</h3>
               </div>
@@ -1567,13 +1603,8 @@ export default function App() {
               </div>
               <div>
                 <h4 className="text-base font-bold text-slate-900 font-sans uppercase">PESANAN BERHASIL DIBUAT!</h4>
-                <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto font-sans">
-                  Silakan lanjutkan konfirmasi & pembayaran bersama admin kami melalui WhatsApp.
-                </p>
               </div>
-              <div className="text-2xl font-black text-[#EB1C24]">
-                Rp {(activeInvoice?.total ?? 0).toLocaleString('id-ID')}
-              </div>
+              <PaymentStatus order={activeInvoice} token={activeInvoice.paymentToken} />
             </div>
 
             <div className="flex flex-col-reverse sm:flex-row gap-2.5 font-sans">
@@ -1588,14 +1619,10 @@ export default function App() {
               </button>
               
               <button
-                onClick={() => {
-                  setShowCheckoutSuccess(false);
-                  const waUrl = `https://wa.me/6282112770776?text=${encodeURIComponent(activeInvoice ? generateWaMessage(activeInvoice) : '')}`;
-                  window.open(waUrl, '_blank');
-                }}
-                className="flex-1 py-2.5 bg-green-600 hover:bg-green-700 text-white text-xs font-bold rounded-lg transition-all duration-300 hover:-translate-y-0.5 active:scale-95 cursor-pointer flex items-center justify-center gap-1.5"
+                onClick={() => { setShowCheckoutSuccess(false); openOrderHistory(); }}
+                className="flex-1 rounded-lg bg-brand px-4 py-3 text-xs font-bold text-white"
               >
-                Lanjut ke WhatsApp <ChevronRight className="w-4 h-4" />
+                Lihat pesanan
               </button>
             </div>
 
@@ -1605,14 +1632,14 @@ export default function App() {
 
       {/* Toast Notification */}
       {showToast && (
-        <div className="fixed top-4 left-4 right-4 sm:left-auto z-[9999] flex justify-end animate-in slide-in-from-right duration-300 pt-safe">
+        <div className="pointer-events-none fixed top-4 left-4 right-4 sm:left-auto z-[9999] flex justify-end animate-in slide-in-from-right duration-300 pt-safe">
           <div className={`px-4 py-3 rounded-xl shadow-lg border font-sans text-sm flex items-center gap-2 w-full sm:w-auto max-w-sm ${
             toastType === 'success' ? 'bg-emerald-50 border-emerald-200 text-emerald-800' :
             toastType === 'error' ? 'bg-red-50 border-red-200 text-red-800' :
             'bg-blue-50 border-blue-200 text-blue-800'
           }`}>
             <span>{toastType === 'success' ? '✅' : toastType === 'error' ? '❌' : 'ℹ️'}</span>
-            <span>{toastMessage}</span>
+            <span role={toastType === 'error' ? 'alert' : 'status'}>{toastMessage}</span>
           </div>
         </div>
       )}

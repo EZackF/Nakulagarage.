@@ -10,6 +10,8 @@ export interface Product {
   category: string;
   partNumber: string;
   compatibility: string;
+  fitmentYears?: string | null;
+  fitmentVariant?: string | null;
   stock: number;
   weight: number; // in grams
   length: number; // DITAMBAHKAN: dalam cm
@@ -25,13 +27,21 @@ export interface CartItem {
   quantity: number;
 }
 
-export type OrderStatus = 'Pending' | 'Paid' | 'Processing' | 'Shipped' | 'Delivered';
+export type OrderStatus = 'Pending' | 'Paid' | 'Processing' | 'Shipped' | 'Delivered' | 'Cancelled' | 'Expired';
 
 export interface TrackingMilestone {
   status: string;
   location: string;
   timestamp: string;
   description: string;
+}
+
+export interface PaymentLink {
+  id: string;
+  channel: 'other_qris';
+  environment: 'sandbox' | 'production';
+  expiresAt: string;
+  url?: string;
 }
 
 export interface Order {
@@ -43,17 +53,23 @@ export interface Order {
   destinationCityId?: string;
   destinationCityName?: string;
   destinationProvince?: string;
+  selectedService?: string | null;
+  selectedServiceEtd?: string | null;
   items: CartItem[];
   subtotal: number;
   shippingFee: number;
   total: number;
   status: OrderStatus;
-  paymentMethod: 'Virtual Account' | 'QRIS';
+  paymentDueAt?: string | null;
+  paymentToken?: string;
+  paymentMethod: 'Virtual Account' | 'QRIS' | 'WhatsApp'; // Older invoices retain their original method.
   paymentDetails: {
     bankCode?: string;
     vaNumber?: string;
     qrData?: string;
     paidAt?: string;
+    midtrans?: PaymentLink;
+    purchaseId?: string;
   };
   shippingCourier: 'JNE' | 'POS Indonesia' | 'J&T';
   trackingNumber: string;
@@ -66,12 +82,4 @@ export interface SalesMetrics {
   totalOrders: number;
   totalItemsSold: number;
   topProducts: { name: string; quantity: number; revenue: number }[];
-}
-
-export interface ChatMessage {
-  id: string;
-  sender: 'user' | 'assistant';
-  text: string;
-  thinking?: string;
-  createdAt: string;
 }

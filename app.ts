@@ -1,18 +1,22 @@
 import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
 import crypto from 'crypto'; // Untuk membuat nama file unik
+import { isIP } from 'node:net';
 import express from 'express';
 import path from 'path';
-import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import cors from 'cors'; // DITAMBAHKAN: Mengimpor CORS
 import helmet from 'helmet';
-import rateLimit from 'express-rate-limit';
-import { OrderStatus, Product, Order, SalesMetrics } from './src/types.js';
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
+import { OrderStatus, Order, SalesMetrics } from './src/types.js';
 import { calculateSubtotal, getUnitPrice } from './src/lib/pricing.js';
-import { PrismaClient } from '@prisma/client';
+import { formatPaymentDeadline, qrisLinkCutoff, QRIS_MAX_IDR } from './src/lib/orders.js';
+import { createPaymentLink, getPaymentLink, midtransConfig, readPaymentDetails, signedNotification, visiblePaymentDetails } from './src/lib/midtrans.js';
+import { localCities } from './src/data/indonesia-cities.js';
+import { Prisma, PrismaClient, type Order as DbOrder } from '@prisma/client';
 import multer from 'multer';
+import vercel from './vercel.json' with { type: 'json' };
 
 // Extend Express Request to include user from JWT middleware
 declare global {
@@ -32,86 +36,52 @@ export const app = express();
 // ==========================================
 // SECURITY CONFIGURATIONS (Helmet, CORS, & Rate Limiting)
 // ==========================================
-app.use(helmet({
-  contentSecurityPolicy: {
-    directives: {
-      defaultSrc: ["'self'"],
-      scriptSrc: ["'self'", "'unsafe-inline'", "'unsafe-eval'", "https://cdn.jsdelivr.net", "https://unpkg.com"],
-      styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
-      imgSrc: ["'self'", "data:", "https:", "blob:"],
-      fontSrc: ["'self'", "https://fonts.gstatic.com"],
-      connectSrc: ["'self'", "https://rajaongkir.komerce.id"],
-      frameSrc: ["'self'", "https://accounts.google.com"],
-    },
-  },
+export const productionCsp = vercel.routes.find(route => route.headers?.['Content-Security-Policy'])!.headers!['Content-Security-Policy'];
+app.use(helmet({ contentSecurityPolicy: false, frameguard: { action: 'deny' } }));
+app.use((_req, res, next) => {
+  res.set('Content-Security-Policy', app.get('contentSecurityPolicy') ?? productionCsp);
+  next();
+});
+
+// The storefront and API share the deployment host, including on preview URLs.
+app.use(cors((req, callback) => {
+  const origin = req.get('origin');
+  const host = req.get('host');
+  const sameOrigin = origin === `https://${host}` || (isLocalAdminRequest(req) && origin === `http://${host}`);
+  callback(null, { origin: !!origin && sameOrigin, credentials: true });
 }));
 
-// DITAMBAHKAN: Memasang proteksi CORS untuk membatasi akses API hanya dari domain web Anda sendiri
-app.use(cors({
-  origin: (origin, callback) => {
-    const allowedOrigins = [
-      'http://localhost:3000',
-      'http://127.0.0.1:3000',
-      'https://nakulagarage-wixr-one.vercel.app',
-      'https://nakulagarage-wixr.vercel.app',
-      'https://nakulagarage-ezackfs-projects.vercel.app',
-      'https://nakulagarage-biyopih30-ezackfs-projects.vercel.app',
-      'https://nakulagarage-ldqg5b7g0-ezackfs-projects.vercel.app', // ← Tambahkan ini
-      'https://nakulagarage-fxpen29vk-ezackfs-projects.vercel.app',
-      'https://nakulagarage.com',
-      'https://www.nakulagarage.com',
-    ];
-    // Allow requests with no origin (like mobile apps, curl, etc.)
-    if (!origin || allowedOrigins.includes(origin)) {
-      callback(null, true);
-    } else {
-      callback(new Error('Not allowed by CORS'));
-    }
-  },
-  credentials: true,
-}));
+const clientIp = (req: express.Request) => {
+  const ip = process.env.VERCEL === '1' ? req.get('x-vercel-forwarded-for') : req.socket.remoteAddress;
+  return ip && isIP(ip) ? ipKeyGenerator(ip) : 'unknown';
+};
 
 // Global rate limiter untuk membatasi requests spam secara umum
 const globalLimiter = rateLimit({
   windowMs: 60 * 1000, // 1 menit
   max: 100, // Maksimal 100 request per menit per IP
+  keyGenerator: clientIp,
   message: { error: 'Terlalu banyak permintaan dari IP ini. Silakan coba lagi nanti.' },
   standardHeaders: true,
   legacyHeaders: false,
 });
 
-// Strict rate limiter for sensitive endpoints (checkout, admin login)
-const strictLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 menit
-  max: 10, // Maksimal 10 request per 15 menit per IP
-  message: { error: 'Terlalu banyak percobaan. Silakan coba lagi dalam 15 menit.' },
-  standardHeaders: true,
-  legacyHeaders: false,
-});
+// Strict rate limiter for checkout and email links.
+const strictLimiter: express.RequestHandler = (req, res, next) => sharedLimit(req, res, next, 'strict', 10);
 app.use('/api', globalLimiter);
-
-// Limiter khusus untuk Login Admin (mencegah brute force)
-const loginLimiter = rateLimit({
-  windowMs: 60 * 1000, // 1 menit
-  max: 5, // Maksimal 5x coba per menit per IP
-  message: { error: 'Terlalu banyak percobaan login. Silakan coba lagi dalam 1 menit.' },
-  standardHeaders: true,
-  legacyHeaders: false,
+app.use(['/api/orders', '/api/auth', '/api/webhooks'], (_req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
 });
 
 // Limiter khusus untuk Autentikasi Pengguna/Customer
-const userAuthLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 menit
-  max: 15, // Maksimal 15 percobaan registrasi/login per 15 menit per IP
-  message: { error: 'Terlalu banyak percobaan akses akun. Silakan tunggu beberapa saat.' },
-  standardHeaders: true,
-  legacyHeaders: false,
-});
+const userAuthLimiter: express.RequestHandler = (req, res, next) => sharedLimit(req, res, next, 'customer', 15);
 
 // Limiter khusus untuk RajaOngkir Shipping API (mencegah eksploitasi API key)
 const shippingLimiter = rateLimit({
   windowMs: 60 * 1000, // 1 menit
   max: 20, // Maksimal 20 request per menit per IP untuk pencarian kota & ongkir
+  keyGenerator: clientIp,
   message: { error: 'Terlalu banyak permintaan shipping. Silakan tunggu beberapa saat.' },
   standardHeaders: true,
   legacyHeaders: false,
@@ -155,32 +125,100 @@ const getBearerToken = (req: any): string | null => {
   return typeof header === 'string' && header.startsWith('Bearer ') ? header.slice(7) : null;
 };
 
-// Returns the session payload only if it is a session token of the given role.
-// Password-reset tokens (`purpose`) share JWT_SECRET, so they must never count as sessions.
-const verifySession = (token: string | null, role: 'admin' | 'customer'): any | null => {
+// Password-reset tokens share JWT_SECRET, but cannot authorize a customer session.
+const verifyCustomerSession = (token: string | null): any | null => {
   if (!token) return null;
   try {
     const decoded: any = jwt.verify(token, process.env.JWT_SECRET as string, { algorithms: ['HS256'] });
-    if (decoded.role !== role || decoded.purpose) return null;
-    if (role === 'customer' && !decoded.userId) return null;
+    if (decoded.role !== 'customer' || decoded.purpose || !decoded.userId) return null;
     return decoded;
   } catch {
     return null;
   }
 };
 
-const requireRole = (role: 'admin' | 'customer', missingMessage: string) => (req: any, res: any, next: any) => {
+const authenticateUser: express.RequestHandler = (req, res, next) => {
   const token = getBearerToken(req);
-  if (!token) return res.status(401).json({ error: missingMessage });
-  const session = verifySession(token, role);
+  if (!token) return res.status(401).json({ error: 'Sesi berakhir, silakan masuk kembali.' });
+  const session = verifyCustomerSession(token);
   if (!session) return res.status(403).json({ error: 'Sesi habis atau token tidak valid.' });
   req.user = session;
   next();
 };
 
-const authenticateAdmin = requireRole('admin', 'Akses ditolak. Token keamanan tidak ditemukan.');
-const authenticateUser = requireRole('customer', 'Sesi berakhir, silakan masuk kembali.');
-const getOptionalCustomerId = (req: any): string | null => verifySession(getBearerToken(req), 'customer')?.userId ?? null;
+const getOptionalCustomerId = (req: express.Request): string | null => verifyCustomerSession(getBearerToken(req))?.userId ?? null;
+
+const ADMIN_COOKIE = 'ng_admin_session';
+const ADMIN_SESSION_MS = 2 * 60 * 60 * 1000;
+const ADMIN_LOGIN_LIMIT = 5;
+
+
+const sharedLimit = async (req: express.Request, res: express.Response, next: express.NextFunction, scope: string, limit: number) => {
+  const identity = clientIp(req);
+  const bucket = scope === 'admin' ? identity : crypto.createHash('sha256').update(`${scope}:${identity}`).digest('hex');
+  try {
+    const attempt = await prisma.$transaction(async tx => {
+      await tx.$executeRaw`
+        INSERT INTO AdminLoginLimit (bucket, attempts, expiresAt)
+        VALUES (${bucket}, 1, CAST(TIMESTAMPADD(MINUTE, 15, UTC_TIMESTAMP(3)) AS DATETIME(3)))
+        ON DUPLICATE KEY UPDATE
+          attempts = IF(expiresAt <= UTC_TIMESTAMP(3), 1, LEAST(attempts + 1, ${limit + 1})),
+          expiresAt = IF(expiresAt <= UTC_TIMESTAMP(3), CAST(TIMESTAMPADD(MINUTE, 15, UTC_TIMESTAMP(3)) AS DATETIME(3)), expiresAt)
+      `;
+      return tx.adminLoginLimit.findUniqueOrThrow({ where: { bucket } });
+    });
+    if (attempt.attempts <= limit) return next();
+    res.set('Retry-After', String(Math.max(1, Math.ceil((attempt.expiresAt.getTime() - Date.now()) / 1000))));
+    return res.status(429).json({ error: 'Terlalu banyak percobaan. Silakan coba lagi nanti.' });
+  } catch (error) {
+    console.error('Gagal memeriksa batas permintaan:', error);
+    return res.status(503).json({ error: 'Layanan sementara tidak tersedia.' });
+  }
+};
+
+const limitAdminLogin: express.RequestHandler = (req, res, next) =>
+  sharedLimit(req, res, next, 'admin', ADMIN_LOGIN_LIMIT);
+
+const adminTokenHash = (token: string) => crypto.createHash('sha256').update(token).digest('hex');
+const readAdminCookie = (req: express.Request) =>
+  req.get('cookie')?.match(/(?:^|;\s*)ng_admin_session=([a-f0-9]{64})(?=;|$)/)?.[1];
+
+const isLocalAdminRequest = (req: express.Request) =>
+  process.env.NODE_ENV !== 'production' && !process.env.VERCEL &&
+  ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '') &&
+  /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.get('host') ?? '');
+
+const adminCookieOptions: express.CookieOptions = {
+  httpOnly: true, secure: true, sameSite: 'strict', path: '/api'
+};
+
+const requireAdminOrigin: express.RequestHandler = (req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  const origin = req.get('origin');
+  const host = req.get('host');
+  if (host && (origin === `https://${host}` || (isLocalAdminRequest(req) && origin === `http://${host}`))) return next();
+  if (!origin && (req.method === 'GET' || req.method === 'HEAD')) return next();
+  res.status(403).json({ error: 'Permintaan admin harus berasal dari halaman toko.' });
+};
+
+const authenticateAdmin: express.RequestHandler[] = [requireAdminOrigin, async (req, res, next) => {
+  const token = readAdminCookie(req);
+  if (!token) return res.status(401).json({ error: 'Silakan masuk sebagai admin.' });
+  try {
+    const session = await prisma.adminSession.findUnique({
+      where: { tokenHash: adminTokenHash(token), expiresAt: { gt: new Date() } },
+      select: { tokenHash: true }
+    });
+    if (!session) {
+      res.clearCookie(ADMIN_COOKIE, adminCookieOptions);
+      return res.status(401).json({ error: 'Sesi admin berakhir, silakan masuk kembali.' });
+    }
+    next();
+  } catch (error) {
+    console.error('Gagal memeriksa sesi admin:', error);
+    res.status(503).json({ error: 'Sesi admin belum dapat diperiksa.' });
+  }
+}];
 
 const escapeHtml = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, (c) => (
   { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!
@@ -188,8 +226,9 @@ const escapeHtml = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, (
 
 class OrderInputError extends Error {}
 
-const ORDER_STATUSES: OrderStatus[] = ['Pending', 'Paid', 'Processing', 'Shipped', 'Delivered'];
+const ORDER_STATUSES: OrderStatus[] = ['Pending', 'Paid', 'Processing', 'Shipped', 'Delivered', 'Cancelled'];
 const PAID_STATUSES: string[] = ['Paid', 'Processing', 'Shipped', 'Delivered'];
+const PAYMENT_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 // ==========================================
 // ENDPOINT UPLOAD GAMBAR (Admin -> Cloudflare R2)
@@ -243,8 +282,8 @@ app.use('/api/upload', (err: any, req: any, res: any, next: any) => {
 // ==========================================
 // ENDPOINT AUTENTIKASI ADMIN (LOGIN)
 // ==========================================
-app.post('/api/admin/login', loginLimiter, async (req, res) => {
-  const { pin } = req.body;
+app.post('/api/admin/login', requireAdminOrigin, limitAdminLogin, async (req, res) => {
+  const pin = typeof req.body?.pin === 'string' ? req.body.pin.trim() : '';
 
   if (!pin) {
     return res.status(400).json({ error: 'PIN wajib diisi.' });
@@ -252,25 +291,49 @@ app.post('/api/admin/login', loginLimiter, async (req, res) => {
 
   try {
     const adminHash = process.env.ADMIN_PIN_HASH?.trim();
-    const jwtSecret = process.env.JWT_SECRET?.trim();
-    const cleanPin = String(pin).trim();
-
-    if (!adminHash || !jwtSecret) {
+    if (!adminHash) {
       return res.status(500).json({ error: 'Konfigurasi server belum lengkap.' });
     }
 
-    const isMatch = await bcrypt.compare(cleanPin, adminHash);
+    const isMatch = await bcrypt.compare(pin, adminHash);
 
     if (!isMatch) {
       return res.status(401).json({ error: 'PIN yang dimasukkan tidak cocok.' });
     }
 
-    const token = jwt.sign({ role: 'admin' }, jwtSecret, { expiresIn: '2h' });
-
-    res.json({ success: true, token, role: 'admin' });
+    const token = crypto.randomBytes(32).toString('hex');
+    const previous = readAdminCookie(req);
+    const now = new Date();
+    await prisma.$transaction(async tx => {
+      await tx.adminLoginLimit.deleteMany({ where: { expiresAt: { lte: now } } });
+      await tx.adminSession.deleteMany({ where: {
+        OR: [{ expiresAt: { lte: now } }, ...(previous ? [{ tokenHash: adminTokenHash(previous) }] : [])]
+      } });
+      await tx.adminSession.create({ data: {
+        tokenHash: adminTokenHash(token), expiresAt: new Date(now.getTime() + ADMIN_SESSION_MS)
+      } });
+    });
+    res.cookie(ADMIN_COOKIE, token, { ...adminCookieOptions, maxAge: ADMIN_SESSION_MS });
+    res.json({ success: true, role: 'admin' });
   } catch (error) {
     console.error('Error Admin Login:', error);
     res.status(500).json({ error: 'Terjadi kegagalan proses di server.' });
+  }
+});
+
+app.get('/api/admin/session', authenticateAdmin, (_req, res) => {
+  res.json({ role: 'admin' });
+});
+
+app.post('/api/admin/logout', requireAdminOrigin, async (req, res) => {
+  try {
+    const token = readAdminCookie(req);
+    if (token) await prisma.adminSession.deleteMany({ where: { tokenHash: adminTokenHash(token) } });
+    res.clearCookie(ADMIN_COOKIE, adminCookieOptions);
+    res.sendStatus(204);
+  } catch (error) {
+    console.error('Gagal mencabut sesi admin:', error);
+    res.status(503).json({ error: 'Gagal keluar dari sesi admin. Coba lagi.' });
   }
 });
 
@@ -282,12 +345,13 @@ app.post('/api/admin/login', loginLimiter, async (req, res) => {
 app.post('/api/auth/register', userAuthLimiter, async (req, res) => {
   const { email, password, name, phone, address } = req.body;
 
-  if (!email || !password || !name) {
+  if (!normalizeEmail(email) || typeof password !== 'string' || !password || typeof name !== 'string' || !name.trim()) {
     return res.status(400).json({ error: 'Nama, email, dan password wajib diisi.' });
   }
 
   // VALIDASI: kekuatan password minimal
-  const cleanPassword = String(password);
+  const cleanPassword = password;
+  if (Buffer.byteLength(password, 'utf8') > 72) return res.status(400).json({ error: 'Password maksimal 72 byte.' });
   if (cleanPassword.length < 8) {
     return res.status(400).json({ error: 'Password minimal 8 karakter.' });
   }
@@ -329,7 +393,7 @@ app.post('/api/auth/register', userAuthLimiter, async (req, res) => {
 app.post('/api/auth/login', userAuthLimiter, async (req, res) => {
   const { email, password } = req.body;
 
-  if (!email || !password) {
+  if (!normalizeEmail(email) || typeof password !== 'string' || !password) {
     return res.status(400).json({ error: 'Email dan password wajib diisi.' });
   }
 
@@ -338,7 +402,7 @@ app.post('/api/auth/login', userAuthLimiter, async (req, res) => {
 
     // Cari User di Database
     const user = await prisma.user.findUnique({ where: { email: cleanEmail } });
-    if (!user) {
+    if (!user || normalizeEmail(user.email) !== cleanEmail) {
       return res.status(401).json({ error: 'Email atau password salah.' });
     }
 
@@ -440,6 +504,7 @@ app.put('/api/auth/me', authenticateUser, async (req, res) => {
 // ==========================================
 app.get('/api/products', async (req, res) => {
   try {
+    await expireLocalReservations();
     const products = await prisma.product.findMany({ orderBy: { createdAt: 'desc' } });
 
     const formatted = products.map(p => ({
@@ -456,11 +521,25 @@ app.get('/api/products', async (req, res) => {
 
 const VALID_CONDITIONS = ['New', 'Used', 'NOS'];
 
+function readProductFitment(body: Record<string, unknown>) {
+  const fields = [['compatibility', 255], ['fitmentYears', 64], ['fitmentVariant', 120]] as const;
+  const fitment: Partial<Record<typeof fields[number][0], string>> = {};
+  for (const [field, maxLength] of fields) {
+    const value = body[field] === null ? '' : body[field];
+    if (value === undefined) continue;
+    if (typeof value !== 'string' || value.trim().length > maxLength) return null;
+    fitment[field] = value.trim();
+  }
+  return fitment;
+}
+
 app.post('/api/products', authenticateAdmin, async (req, res) => {
-  const { name, price, description, image, images, category, partNumber, compatibility, stock, weight, length, width, height, condition, discountPercent } = req.body;
+  const { name, price, description, image, images, category, partNumber, stock, weight, length, width, height, condition, discountPercent } = req.body;
   if (!name || !price || !category) {
     return res.status(400).json({ error: 'Name, price, and category are required' });
   }
+  const fitment = readProductFitment(req.body);
+  if (!fitment) return res.status(400).json({ error: 'Periksa panjang dan format data kecocokan.' });
 
   // VALIDASI: kondisi barang harus salah satu dari New/Used/NOS
   const cleanCondition = condition && VALID_CONDITIONS.includes(condition) ? condition : 'New';
@@ -487,7 +566,9 @@ app.post('/api/products', authenticateAdmin, async (req, res) => {
         images: JSON.stringify(imageList),
         category,
         partNumber: partNumber || 'N/A',
-        compatibility: compatibility || 'Toyota Classic / Retro',
+        compatibility: fitment.compatibility ?? '',
+        fitmentYears: fitment.fitmentYears || null,
+        fitmentVariant: fitment.fitmentVariant || null,
         stock: Number(stock) || 0,
         weight: Number(weight) || 500,
         length: Number(length) || 0,
@@ -509,7 +590,9 @@ app.post('/api/products', authenticateAdmin, async (req, res) => {
 
 app.put('/api/products/:id', authenticateAdmin, async (req, res) => {
   const { id } = req.params;
-  const { name, price, description, image, images, category, partNumber, compatibility, stock, weight, length, width, height, condition, discountPercent } = req.body;
+  const { name, price, description, image, images, category, partNumber, stock, weight, length, width, height, condition, discountPercent } = req.body;
+  const fitment = readProductFitment(req.body);
+  if (!fitment) return res.status(400).json({ error: 'Periksa panjang dan format data kecocokan.' });
 
   // VALIDASI: kalau field dikirim, pastikan nilainya valid; kalau tidak dikirim, biarkan undefined (tidak diubah)
   const cleanCondition = condition !== undefined
@@ -521,8 +604,11 @@ app.put('/api/products/:id', authenticateAdmin, async (req, res) => {
     : undefined;
 
   try {
+    if (stock !== undefined && (!Number.isSafeInteger(stock) || stock < 0 || !Number.isSafeInteger(req.body.previousStock))) {
+      return res.status(400).json({ error: 'Muat ulang stok sebelum memperbarui produk.' });
+    }
     const updatedProduct = await prisma.product.update({
-      where: { id },
+      where: { id, ...(stock !== undefined && { stock: req.body.previousStock }) },
       data: {
         name,
         price: price !== undefined ? Number(price) : undefined,
@@ -531,7 +617,9 @@ app.put('/api/products/:id', authenticateAdmin, async (req, res) => {
         images: images !== undefined ? JSON.stringify(images) : undefined,
         category,
         partNumber,
-        compatibility,
+        compatibility: fitment.compatibility,
+        fitmentYears: fitment.fitmentYears === '' ? null : fitment.fitmentYears,
+        fitmentVariant: fitment.fitmentVariant === '' ? null : fitment.fitmentVariant,
         stock: stock !== undefined ? Number(stock) : undefined,
         weight: weight !== undefined ? Number(weight) : undefined,
         length: length !== undefined ? Number(length) : undefined,
@@ -546,6 +634,9 @@ app.put('/api/products/:id', authenticateAdmin, async (req, res) => {
       images: updatedProduct.images ? JSON.parse(updatedProduct.images) : undefined
     });
   } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+      return res.status(409).json({ error: 'Stok berubah. Muat ulang produk sebelum menyimpan.' });
+    }
     console.error('Error updating product:', error);
     res.status(500).json({ error: 'Gagal mengedit produk di database.' });
   }
@@ -554,7 +645,17 @@ app.put('/api/products/:id', authenticateAdmin, async (req, res) => {
 app.delete('/api/products/:id', authenticateAdmin, async (req, res) => {
   const { id } = req.params;
   try {
-    await prisma.product.delete({ where: { id } });
+    const deleted = await prisma.$transaction(async tx => {
+      // Serialize deletion with the conditional stock decrement in checkout.
+      await tx.$queryRaw`SELECT id FROM Product WHERE id = ${id} FOR UPDATE`;
+      const reservations = await tx.order.findMany({
+        where: { status: 'Pending', items: { contains: id } }, select: { items: true },
+      });
+      if (reservations.some(row => (JSON.parse(row.items) as Order['items']).some(item => item.product?.id?.toLowerCase() === id.toLowerCase()))) return false;
+      await tx.product.delete({ where: { id } });
+      return true;
+    });
+    if (!deleted) return res.status(409).json({ error: 'Produk masih dipesan. Selesaikan pesanan sebelum menghapusnya.' });
     res.json({ success: true });
   } catch (e) {
     res.status(500).json({ error: 'Gagal menghapus produk.' });
@@ -564,53 +665,201 @@ app.delete('/api/products/:id', authenticateAdmin, async (req, res) => {
 // ==========================================
 // API: ORDERS
 // ==========================================
+function formatOrder(order: DbOrder) {
+  const { checkoutKey, checkoutFingerprint, ...details } = order;
+  const paymentDetails = visiblePaymentDetails(order.paymentDetails, order.status === 'Pending');
+  const legacyCheckout = order.paymentMethod === 'WhatsApp' && order.status === 'Pending';
+  const isPending = order.status === 'Pending' && (legacyCheckout || order.paymentMethod === 'QRIS' || paymentDetails.midtrans);
+  const history: Order['trackingHistory'] = JSON.parse(order.trackingHistory) ?? [];
+  for (const entry of history) {
+    if (entry.location === 'NakulaGarage WhatsApp Order') {
+      entry.location = 'NakulaGarage';
+      entry.description = 'Pesanan diterima.';
+    }
+  }
+  const paymentToken = isPending && process.env.JWT_SECRET
+    ? jwt.sign({ purpose: 'payment', orderId: order.id }, process.env.JWT_SECRET, { expiresIn: '25h' })
+    : undefined;
+  return {
+    ...details,
+    status: order.status as OrderStatus,
+    paymentMethod: legacyCheckout ? 'QRIS' as const : order.paymentMethod as Order['paymentMethod'],
+    shippingCourier: order.shippingCourier as Order['shippingCourier'],
+    items: JSON.parse(order.items),
+    paymentDetails,
+    paymentToken,
+    trackingHistory: history,
+    createdAt: order.createdAt.toISOString(),
+    paymentDueAt: order.paymentDueAt?.toISOString() ?? null
+  };
+}
+
+// Settlement, expiry and manual cancellation all compete for the same Pending row.
+async function checkPayment(order: DbOrder, now: Date, purchaseId?: string) {
+  const details = readPaymentDetails(order.paymentDetails);
+  const link = details.midtrans;
+  if (!link) return 'unlinked';
+  const config = midtransConfig();
+  if (!config) throw new Error('Midtrans unavailable');
+  const detail = await getPaymentLink(link, config);
+  if (!detail) return 'missing';
+  if (detail.gross_amount !== order.total || (detail.custom_field1 && detail.custom_field1 !== order.id)) {
+    throw new Error('Payment does not match order');
+  }
+  const paid = detail.purchases.find(p => p.payment_status === 'SETTLEMENT');
+  if (paid) {
+    if (purchaseId && paid.order_id !== purchaseId) return 'mismatch';
+    if (!paid.order_id || paid.payment_method !== 'QRIS' || paid.amount_currency !== 'IDR' || paid.amount_value !== order.total) {
+      throw new Error('Unexpected QRIS purchase');
+    }
+    const paidAt = now.toISOString();
+    const history = JSON.parse(order.trackingHistory) ?? [];
+    history.unshift({
+      status: 'Pembayaran Lunas', location: 'Midtrans', timestamp: paidAt,
+      description: 'Pembayaran QRIS telah diverifikasi oleh Midtrans.',
+    });
+    const { count } = await prisma.order.updateMany({
+      where: { id: order.id, status: 'Pending', paymentDetails: order.paymentDetails, total: order.total },
+      data: {
+        status: 'Paid', paymentMethod: 'QRIS', trackingHistory: JSON.stringify(history),
+        paymentDetails: JSON.stringify({ ...details, paidAt, purchaseId: paid.order_id }),
+      },
+    });
+    return count ? 'paid' : 'changed';
+  }
+  if (detail.usage === 0 && Date.parse(detail.expires_at) <= +now
+    && detail.purchases.every(p => ['EXPIRE', 'CANCEL', 'DENY', 'FAILURE'].includes(p.payment_status))) {
+    return 'closed';
+  }
+  return 'pending';
+}
+
+async function releaseOrderStock(order: DbOrder, status: 'Cancelled' | 'Expired', now: Date, description?: string) {
+  const link = readPaymentDetails(order.paymentDetails).midtrans;
+  if (link) {
+    // A QR code can remain payable after its link closes.
+    if (Date.parse(link.expiresAt) > +now || (order.paymentDueAt && order.paymentDueAt > now)) return false;
+    const result = await checkPayment(order, now);
+    if (result !== 'closed' && result !== 'missing') return false;
+  }
+  return prisma.$transaction(async tx => {
+    const history = JSON.parse(order.trackingHistory) ?? [];
+    history.unshift({
+      status: status === 'Expired' ? 'Batas Pembayaran Lewat' : 'Pesanan Dibatalkan',
+      location: 'NakulaGarage',
+      timestamp: now.toISOString(),
+      description: description || (status === 'Expired'
+        ? 'Batas pembayaran telah lewat. Stok dikembalikan.'
+        : 'Pesanan dibatalkan oleh admin. Stok dikembalikan.')
+    });
+    const { count } = await tx.order.updateMany({
+      where: { id: order.id, status: 'Pending', paymentDetails: order.paymentDetails, paymentDueAt: status === 'Expired' ? { lte: now } : undefined },
+      data: { status, trackingHistory: JSON.stringify(history) }
+    });
+    if (!count) return false;
+
+    for (const { product, quantity } of JSON.parse(order.items) as Order['items']) {
+      if (!product?.id || !Number.isSafeInteger(quantity) || quantity < 1) throw new Error('Invalid reserved order item');
+      const restored = await tx.product.updateMany({ where: { id: product.id }, data: { stock: { increment: quantity } } });
+      if (!restored.count) console.error('Produk reservasi lama sudah dihapus:', product.id);
+    }
+    return true;
+  });
+}
+
+// Storefront requests only release reservations that require no provider call.
+async function expireLocalReservations() {
+  return sweepExpired(false, true);
+}
+
+async function sweepExpired(withLink: boolean, singlePage = false) {
+  const now = new Date();
+  const batchSize = 50;
+  const linked = { paymentDetails: { contains: '"midtrans' } };
+  let cursor: DbOrder | undefined;
+  let released = 0;
+  let failed = 0;
+
+  async function expire(order: DbOrder) {
+    try {
+      if (await releaseOrderStock(order, 'Expired', now)) released++;
+    } catch {
+      failed++;
+      console.error('Gagal melepas stok pesanan kedaluwarsa:', order.id);
+    }
+  }
+
+  while (true) {
+    const orders: DbOrder[] = await prisma.order.findMany({
+      where: {
+        status: 'Pending',
+        paymentDueAt: { lte: now },
+        AND: withLink ? linked : { OR: [{ paymentDetails: null }, { NOT: linked }] },
+        ...(cursor && { OR: [
+          { paymentDueAt: { gt: cursor.paymentDueAt! } },
+          { paymentDueAt: cursor.paymentDueAt, id: { gt: cursor.id } },
+        ] }),
+      },
+      orderBy: [{ paymentDueAt: 'asc' }, { id: 'asc' }],
+      take: batchSize,
+    });
+    // Limit concurrent database transactions and outbound requests per sweep.
+    for (let i = 0; i < orders.length; i += 4) {
+      await Promise.all(orders.slice(i, i + 4).map(expire));
+    }
+    if (singlePage || orders.length < batchSize) return { released, failed };
+    cursor = orders[orders.length - 1];
+  }
+}
+
+let runningSweep: Promise<{ released: number; failed: number }> | undefined;
+
+export function expirePendingOrders() {
+  // The local timer and cron can overlap while Midtrans is slow.
+  runningSweep ??= (async () => {
+    const local = await sweepExpired(false);
+    const gateway = await sweepExpired(true);
+    return { released: local.released + gateway.released, failed: local.failed + gateway.failed };
+  })().finally(() => { runningSweep = undefined; });
+  return runningSweep;
+}
+
+app.get('/api/cron/expire-orders', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const secret = process.env.CRON_SECRET;
+  const received = Buffer.from(req.get('authorization') ?? '');
+  const expected = Buffer.from(`Bearer ${secret}`);
+  if (!secret || received.length !== expected.length || !crypto.timingSafeEqual(received, expected)) {
+    return res.sendStatus(401);
+  }
+
+  try {
+    const result = await expirePendingOrders();
+    return res.status(result.failed ? 500 : 200).json(result);
+  } catch (error) {
+    console.error('Gagal menjalankan cron kedaluwarsa pesanan:', error);
+    return res.sendStatus(500);
+  }
+});
+
 app.get('/api/orders', authenticateAdmin, async (req, res) => {
   try {
+    await expireLocalReservations();
     const dbOrders = await prisma.order.findMany({ orderBy: { createdAt: 'desc' } });
     
-    const formattedOrders: Order[] = dbOrders.map(o => ({
-      ...o,
-      status: o.status as OrderStatus,
-      paymentMethod: o.paymentMethod as 'Virtual Account' | 'QRIS',
-      shippingCourier: o.shippingCourier as 'JNE' | 'POS Indonesia' | 'J&T',
-      items: JSON.parse(o.items),
-      paymentDetails: JSON.parse(o.paymentDetails),
-      trackingHistory: JSON.parse(o.trackingHistory),
-      createdAt: o.createdAt.toISOString()
-    }));
+    const formattedOrders: Order[] = dbOrders.map(formatOrder);
     res.json(formattedOrders);
   } catch (e) {
     res.status(500).json({ error: 'Gagal memuat transaksi.' });
   }
 });
 
-// GET /api/orders/customer — Riwayat pesanan.
-// Customer login: berdasarkan akun. Guest: wajib email + nomor HP yang dipakai saat checkout.
-app.get('/api/orders/customer', async (req, res) => {
+app.get('/api/orders/customer', authenticateUser, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
   try {
-    const userId = getOptionalCustomerId(req);
-    let where: Record<string, string>;
-    if (userId) {
-      where = { userId };
-    } else {
-      const { email, phone } = req.query;
-      if (typeof email !== 'string' || !email.includes('@') || typeof phone !== 'string' || !phone.trim()) {
-        return res.status(400).json({ error: 'Masukkan email dan nomor HP yang dipakai saat checkout.' });
-      }
-      where = { customerEmail: email.toLowerCase().trim(), customerPhone: phone.trim() };
-    }
-    const dbOrders = await prisma.order.findMany({ where, orderBy: { createdAt: 'desc' } });
-    const formattedOrders: Order[] = dbOrders.map(o => ({
-      ...o,
-      status: o.status as OrderStatus,
-      paymentMethod: o.paymentMethod as 'Virtual Account' | 'QRIS',
-      shippingCourier: o.shippingCourier as 'JNE' | 'POS Indonesia' | 'J&T',
-      items: JSON.parse(o.items),
-      paymentDetails: JSON.parse(o.paymentDetails),
-      trackingHistory: JSON.parse(o.trackingHistory),
-      createdAt: o.createdAt.toISOString()
-    }));
-    res.json(formattedOrders);
+    await expireLocalReservations();
+    const dbOrders = await prisma.order.findMany({ where: { userId: req.user!.userId }, orderBy: { createdAt: 'desc' } });
+    res.json(dbOrders.map(formatOrder));
   } catch (e) {
     console.error('Error fetching customer orders:', e);
     res.status(500).json({ error: 'Gagal memuat riwayat pesanan' });
@@ -618,11 +867,27 @@ app.get('/api/orders/customer', async (req, res) => {
 });
 
 app.post('/api/orders', strictLimiter, async (req, res) => {
-  const { customerName, customerEmail, customerPhone, customerAddress, destination, items, shippingService } = req.body;
+  const { customerName, customerEmail, customerPhone, customerAddress, destination, items, shippingService } = req.body ?? {};
+  const checkoutKey = req.get('Idempotency-Key')?.toLowerCase();
+  if (!checkoutKey || !/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/.test(checkoutKey)) {
+    return res.status(400).json({ error: 'Sesi checkout tidak valid. Muat ulang halaman.' });
+  }
 
-  if (typeof customerName !== 'string' || !customerName.trim() || !customerEmail
+  if (typeof customerName !== 'string' || !customerName.trim() || customerName.trim().length > 255 || !customerEmail
     || typeof customerAddress !== 'string' || !customerAddress.trim() || !Array.isArray(items) || items.length === 0) {
     return res.status(400).json({ error: 'Mohon lengkapi data pemesanan.' });
+  }
+
+  const rawCityId = req.body.destination_city_id ?? destination?.cityId;
+  const destinationCityId = typeof rawCityId === 'string' || Number.isSafeInteger(rawCityId) ? String(rawCityId).trim() : '';
+  const localCity = localCities.find(city => city.id === destinationCityId);
+  const cityName = localCity?.city_name ?? (req.body.destination_city_name ?? destination?.cityName);
+  const province = localCity?.province ?? (req.body.destination_province ?? destination?.province);
+  const apiKey = process.env.RAJAONGKIR_API_KEY;
+  const hasLiveDestination = !!apiKey && apiKey !== 'your-rajaongkir-api-key' && /^\d{1,10}$/.test(destinationCityId);
+  if ((!localCity && !hasLiveDestination) || typeof cityName !== 'string' || !cityName.trim() || cityName.length > 255
+    || typeof province !== 'string' || !province.trim() || province.length > 255) {
+    return res.status(400).json({ error: 'Pilih kota atau kabupaten tujuan dari daftar.' });
   }
 
   // Only product id + quantity are trusted from the client; price, weight and stock come from the DB.
@@ -640,13 +905,12 @@ app.post('/api/orders', strictLimiter, async (req, res) => {
   }
 
   // KEAMANAN VALIDASI FORM INPUT SISI SERVER (REGEX)
-  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   const phoneRegex = /^[0-9]{10,14}$/;
 
-  const cleanEmail = String(customerEmail || '').trim().toLowerCase();
-  const cleanPhone = String(customerPhone || '').trim();
+  const cleanEmail = normalizeEmail(customerEmail);
+  const cleanPhone = typeof customerPhone === 'string' ? customerPhone.trim() : '';
 
-  if (!emailRegex.test(cleanEmail)) {
+  if (!cleanEmail) {
     return res.status(400).json({ error: 'Format alamat email tidak valid.' });
   }
 
@@ -654,10 +918,39 @@ app.post('/api/orders', strictLimiter, async (req, res) => {
     return res.status(400).json({ error: 'Format nomor HP tidak valid. Harus berupa 10-14 digit angka saja.' });
   }
 
-  try {
-    // Token tidak valid/kedaluwarsa → checkout tetap lanjut sebagai guest
-    const userId = getOptionalCustomerId(req);
+  const userId = getOptionalCustomerId(req);
+  if (req.get('Authorization') && !userId) return res.status(401).json({ error: 'Sesi sudah habis. Masuk kembali sebelum checkout.' });
+  const checkoutFingerprint = crypto.createHash('sha256').update(JSON.stringify([
+    userId, customerName.trim(), cleanEmail, cleanPhone, customerAddress.trim(),
+    destinationCityId, cityName.trim(), province.trim(), shippingService || null, [...quantities].sort()
+  ])).digest('hex');
+  const replayOrder = async () => {
+    let existing = await prisma.order.findUnique({ where: { checkoutKey } });
+    if (!existing) return false;
+    if (existing.checkoutFingerprint !== checkoutFingerprint) {
+      res.status(409).json({ error: 'Sesi checkout sudah dipakai untuk data pesanan lain.' });
+      return true;
+    }
+    const now = new Date();
+    if (existing.status === 'Pending' && existing.paymentDueAt && existing.paymentDueAt <= now
+      && !readPaymentDetails(existing.paymentDetails).midtrans) {
+      await releaseOrderStock(existing, 'Expired', now);
+      existing = await prisma.order.findUniqueOrThrow({ where: { id: existing.id } });
+    }
+    res.status(200).json(formatOrder(existing));
+    return true;
+  };
 
+  try {
+    if (await replayOrder()) return;
+    const gateway = midtransConfig();
+    if (!gateway || !process.env.JWT_SECRET?.trim()) {
+      return res.status(503).json({ error: 'Pembayaran QRIS sedang tidak tersedia. Coba lagi nanti.' });
+    }
+    if (gateway.mode === 'production' && !userId && (!emailLinkBase() || !process.env.EMAIL_FROM?.trim())) {
+      return res.status(503).json({ error: 'Pelacakan pesanan tamu sedang tidak tersedia. Masuk ke akun untuk checkout.' });
+    }
+    await expireLocalReservations();
     const ids = [...quantities.keys()];
     const dbProducts = await prisma.product.findMany({ where: { id: { in: ids } } });
     if (dbProducts.length !== ids.length) {
@@ -665,17 +958,18 @@ app.post('/api/orders', strictLimiter, async (req, res) => {
     }
     const lines = dbProducts.map(product => ({ product, quantity: quantities.get(product.id)! }));
     const subtotal = calculateSubtotal(lines, !!userId);
+    if (!Number.isSafeInteger(subtotal) || subtotal <= 0 || lines.some(l => l.product.price < 0)) {
+      return res.status(400).json({ error: 'Harga pesanan tidak valid. Muat ulang keranjang.' });
+    }
     const totalWeight = lines.reduce((sum, l) => sum + l.product.weight * l.quantity, 0);
 
     // Ongkir dihitung di server: RajaOngkir (JNE) jika tersedia, selain itu flat-rate yang sama dengan frontend.
     let shippingFee = 9000 * Math.ceil(totalWeight / 1000);
     let selectedService: string | null = null;
     let selectedServiceEtd: string | null = null;
-    const destinationCityId = req.body.destination_city_id || destination?.cityId || null;
-    const apiKey = process.env.RAJAONGKIR_API_KEY;
-    if (apiKey && apiKey !== 'your-rajaongkir-api-key' && destinationCityId) {
+    if (hasLiveDestination) {
       try {
-        const costs = await fetchShippingCosts(apiKey, String(destinationCityId), totalWeight, 'jne');
+        const costs = await fetchShippingCosts(apiKey, destinationCityId, totalWeight, 'jne');
         const pick = costs.find(c => c.service === shippingService)
           ?? costs.reduce<ShippingCost | undefined>((a, b) => (!a || b.cost < a.cost ? b : a), undefined);
         if (pick) {
@@ -688,15 +982,20 @@ app.post('/api/orders', strictLimiter, async (req, res) => {
       }
     }
 
-    const paymentDetails: Record<string, any> = {};
-    const orderId = 'TRX-' + crypto.randomUUID().slice(0, 8).toUpperCase();
+    if (subtotal + shippingFee > QRIS_MAX_IDR) {
+      return res.status(400).json({ error: 'Total termasuk ongkir melebihi batas QRIS Rp10.000.000. Kurangi isi keranjang.' });
+    }
+    const paymentDetails: Order['paymentDetails'] = {};
+    const orderId = 'TRX-' + crypto.randomBytes(8).toString('hex').toUpperCase();
+    const createdAt = new Date();
+    const paymentDueAt = new Date(createdAt.getTime() + PAYMENT_WINDOW_MS);
 
     const initialTracking = [
       {
         status: 'Menunggu Pembayaran',
-        location: 'NakulaGarage WhatsApp Order',
+        location: 'NakulaGarage',
         timestamp: new Date().toISOString(),
-        description: 'Pesanan berhasil dibuat. Silakan lanjutkan konfirmasi pembayaran melalui WhatsApp.'
+        description: 'Setelah admin mengonfirmasi ongkir, buka pesanan untuk membayar dengan QRIS.'
       }
     ];
 
@@ -715,25 +1014,18 @@ app.post('/api/orders', strictLimiter, async (req, res) => {
       }
     }));
 
-    // Stok dikurangi secara kondisional di dalam transaksi supaya dua checkout bersamaan tidak oversell.
+    // Klaim kunci sebelum menyentuh stok, supaya retry saat stok habis tetap mendapat pesanan yang sama.
     const newOrder = await prisma.$transaction(async (tx) => {
-      for (const { product, quantity } of lines) {
-        const { count } = await tx.product.updateMany({
-          where: { id: product.id, stock: { gte: quantity } },
-          data: { stock: { decrement: quantity } }
-        });
-        if (count === 0) throw new OrderInputError(`Stok ${product.name} tidak mencukupi untuk ${quantity} unit.`);
-      }
-      return tx.order.create({
+      const created = await tx.order.create({
         data: {
           id: orderId,
           customerName: customerName.trim(),
           customerEmail: cleanEmail,
           customerPhone: cleanPhone,
           customerAddress: customerAddress.trim(),
-          destinationCityId: destinationCityId ? String(destinationCityId) : null,
-          destinationCityName: req.body.destination_city_name || destination?.cityName || null,
-          destinationProvince: req.body.destination_province || destination?.province || null,
+          destinationCityId,
+          destinationCityName: cityName.trim(),
+          destinationProvince: province.trim(),
           selectedService,
           selectedServiceEtd,
           items: JSON.stringify(orderItems),
@@ -741,7 +1033,11 @@ app.post('/api/orders', strictLimiter, async (req, res) => {
           shippingFee,
           total: subtotal + shippingFee,
           status: 'Pending',
-          paymentMethod: 'WhatsApp',
+          checkoutKey,
+          checkoutFingerprint,
+          paymentDueAt,
+          createdAt,
+          paymentMethod: 'QRIS',
           paymentDetails: JSON.stringify(paymentDetails),
           shippingCourier: 'JNE',
           trackingNumber: '',
@@ -749,19 +1045,18 @@ app.post('/api/orders', strictLimiter, async (req, res) => {
           userId
         }
       });
+      // Stok dikurangi secara kondisional di dalam transaksi supaya dua checkout bersamaan tidak oversell.
+      for (const { product, quantity } of lines) {
+        const { count } = await tx.product.updateMany({
+          where: { id: product.id, stock: { gte: quantity } },
+          data: { stock: { decrement: quantity } }
+        });
+        if (count === 0) throw new OrderInputError(`Stok ${product.name} tidak mencukupi untuk ${quantity} unit.`);
+      }
+      return created;
     });
 
-    res.status(201).json({
-      ...newOrder,
-      status: newOrder.status as OrderStatus,
-      paymentMethod: newOrder.paymentMethod as 'Virtual Account' | 'QRIS',
-      shippingCourier: newOrder.shippingCourier as 'JNE' | 'POS Indonesia' | 'J&T',
-      items: orderItems,
-      paymentDetails,
-      trackingHistory: initialTracking,
-      createdAt: newOrder.createdAt.toISOString()
-    });
-
+    if (!process.env.RESEND_API_KEY?.trim()) return res.status(201).json(formatOrder(newOrder));
     // ==========================================
     // ORDER CONFIRMATION EMAIL (via Resend)
     // ==========================================
@@ -778,7 +1073,7 @@ app.post('/api/orders', strictLimiter, async (req, res) => {
   <div style="padding:24px">
     <h3 style="margin:0 0 16px 0;color:#1e293b;font-size:17px">Konfirmasi Pesanan</h3>
     <p style="margin:0 0 12px 0;font-size:14px">Halo ${escapeHtml(customerName)},</p>
-    <p style="margin:0 0 16px 0;font-size:14px">Pesanan Anda <strong>${orderId}</strong> telah kami terima dan sedang diproses.</p>
+    <p style="margin:0 0 16px 0;font-size:14px">Pesanan <strong>${orderId}</strong> menunggu konfirmasi ongkir. Buka menu Pesanan untuk membayar dengan QRIS. Buka QRIS sebelum ${formatPaymentDeadline(qrisLinkCutoff(paymentDueAt))}. Batas bayar ${formatPaymentDeadline(paymentDueAt)}.</p>
     <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:14px;margin-bottom:16px">
       <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:10px">
         <span style="color:#64748b">Total Barang</span>
@@ -789,11 +1084,11 @@ app.post('/api/orders', strictLimiter, async (req, res) => {
         <span>Rp ${subtotal.toLocaleString('id-ID')}</span>
       </div>
       <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:10px">
-        <span style="color:#64748b">Ongkir (JNE)</span>
+        <span style="color:#64748b">Estimasi ongkir (JNE)</span>
         <span>Rp ${shippingFee.toLocaleString('id-ID')}</span>
       </div>
       <div style="display:flex;justify-content:space-between;font-size:15px;font-weight:bold;border-top:1px solid #e2e8f0;padding-top:10px;margin-top:10px">
-        <span>Total</span>
+        <span>Estimasi total</span>
         <span style="color:#EB1C24">Rp ${(subtotal + shippingFee).toLocaleString('id-ID')}</span>
       </div>
     </div>
@@ -811,178 +1106,151 @@ app.post('/api/orders', strictLimiter, async (req, res) => {
       cleanEmail,
       `Konfirmasi Pesanan ${orderId} — NakulaGarage`,
       confirmationHtml
-    ).catch(err => console.error('Order confirmation email failed:', err?.message || err));
+    ).catch(() => console.error('Order confirmation email failed.'));
+    return res.status(201).json(formatOrder(newOrder));
   } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && ['P2002', 'P2034'].includes(error.code)) {
+      try {
+        if (await replayOrder()) return;
+      } catch (replayError) {
+        console.error('Gagal memuat ulang pesanan:', replayError);
+      }
+      return res.status(503).json({ error: 'Checkout belum terkonfirmasi. Silakan coba lagi.' });
+    }
     console.error(error);
-    // Respons 201 mungkin sudah terkirim sebelum email gagal dibuat
-    if (res.headersSent) return;
     if (error instanceof OrderInputError) return res.status(400).json({ error: error.message });
     res.status(500).json({ error: 'Terjadi kesalahan sistem saat membuat pesanan.' });
   }
 });
 
-// DIKUNCI: Simulasi kurir 3PL majukan rute
-app.post('/api/orders/:id/simulate-tracking', authenticateAdmin, async (req, res) => {
-  const { id } = req.params;
+// A receipt only authorizes a payment check for one order, including for guest checkout.
+app.post('/api/orders/payment-status', (req, res, next) => sharedLimit(req, res, next, 'payment', 60), async (req, res) => {
+  let id: string;
   try {
-    const order = await prisma.order.findUnique({ where: { id } });
-    if (!order) return res.status(404).json({ error: 'Order tidak ditemukan.' });
-
-    const history = JSON.parse(order.trackingHistory);
-
-    if (order.status === 'Pending' || order.status === 'Belum Dibayar') {
-      const paymentDetails = order.paymentDetails ? JSON.parse(order.paymentDetails) : {};
-      paymentDetails.paidAt = new Date().toISOString();
-      history.unshift({
-        status: 'Pembayaran Lunas',
-        location: 'Admin NakulaGarage',
-        timestamp: new Date().toISOString(),
-        description: 'Pembayaran telah dikonfirmasi oleh Admin NakulaGarage.'
-      });
-      const updated = await prisma.order.update({
-        where: { id },
-        data: {
-          status: 'Paid',
-          paymentDetails: JSON.stringify(paymentDetails),
-          trackingHistory: JSON.stringify(history)
-        }
-      });
-      return res.json({
-        success: true,
-        message: 'Status berubah menjadi Paid.',
-        order: {
-          ...updated,
-          status: updated.status as OrderStatus,
-          paymentMethod: updated.paymentMethod as 'Virtual Account' | 'QRIS',
-          shippingCourier: updated.shippingCourier as 'JNE' | 'POS Indonesia' | 'J&T',
-          items: JSON.parse(updated.items),
-          paymentDetails: JSON.parse(updated.paymentDetails || '{}'),
-          trackingHistory: JSON.parse(updated.trackingHistory),
-          createdAt: updated.createdAt.toISOString()
-        }
-      });
+    const claim = jwt.verify(req.body?.token, process.env.JWT_SECRET!, { algorithms: ['HS256'] });
+    if (typeof claim !== 'object' || claim.purpose !== 'payment' || typeof claim.orderId !== 'string') {
+      return res.sendStatus(403);
     }
-
-    const loc = order.customerAddress.split(',')[1]?.trim() || 'Kota Tujuan';
-
-    if (order.status === 'Paid') {
-      history.unshift({
-        status: 'Sedang Diproses',
-        location: 'Gudang NakulaGarage',
-        timestamp: new Date().toISOString(),
-        description: 'Suku cadang retro sedang dipacking rapi dengan pelindung benturan ekstra.'
-      });
-      const updated = await prisma.order.update({
-        where: { id },
-        data: { status: 'Processing', trackingHistory: JSON.stringify(history) }
-      });
-      return res.json({ 
-        success: true, 
-        message: 'Simulasi: Status berubah menjadi Sedang Diproses.', 
-        order: { 
-          ...updated, 
-          status: updated.status as OrderStatus,
-          paymentMethod: updated.paymentMethod as 'Virtual Account' | 'QRIS',
-          shippingCourier: updated.shippingCourier as 'JNE' | 'POS Indonesia' | 'J&T',
-          items: JSON.parse(updated.items), 
-          paymentDetails: JSON.parse(updated.paymentDetails),
-          trackingHistory: JSON.parse(updated.trackingHistory),
-          createdAt: updated.createdAt.toISOString()
-        } 
-      });
-    }
-
-    if (order.status === 'Processing') {
-      const randomPrefix = order.shippingCourier === 'JNE' ? 'JNE-' : order.shippingCourier === 'J&T' ? 'JNT-' : 'POS-';
-      const trackingNum = randomPrefix + Math.floor(10000000 + Math.random() * 90000000);
-      history.unshift({
-        status: 'Dikirim',
-        location: 'NakulaGarage Warehouse',
-        timestamp: new Date().toISOString(),
-        description: `Paket telah diserahkan ke kurir ${order.shippingCourier} dengan Nomor Resi: ${trackingNum}`
-      });
-      const updated = await prisma.order.update({
-        where: { id },
-        data: { status: 'Shipped', trackingNumber: trackingNum, trackingHistory: JSON.stringify(history) }
-      });
-      return res.json({ 
-        success: true, 
-        message: 'Simulasi: Suku cadang diserahkan ke kurir.', 
-        order: { 
-          ...updated, 
-          status: updated.status as OrderStatus,
-          paymentMethod: updated.paymentMethod as 'Virtual Account' | 'QRIS',
-          shippingCourier: updated.shippingCourier as 'JNE' | 'POS Indonesia' | 'J&T',
-          items: JSON.parse(updated.items), 
-          paymentDetails: JSON.parse(updated.paymentDetails),
-          trackingHistory: JSON.parse(updated.trackingHistory),
-          createdAt: updated.createdAt.toISOString()
-        } 
-      });
-    }
-
-    if (order.status === 'Shipped') {
-      const steps = [
-        { status: 'Tiba di Sortir', location: 'Transit Hub Jakarta', desc: `Paket sedang diproses di hub transit ${order.shippingCourier} Jakarta.` },
-        { status: 'Dalam Perjalanan', location: `Hub Logistik ${loc}`, desc: `Paket dalam perjalanan menuju kota tujuan (${loc}).` },
-        { status: 'Kurir Mengantar', location: `Hub Lokal ${loc}`, desc: `Kurir ${order.shippingCourier} sedang mengantar barang retro Anda ke alamat penerima.` },
-        { status: 'Paket Diterima', location: order.customerAddress.split(',')[0]?.trim() || 'Alamat Tujuan', desc: `Suku cadang retro Toyota telah diterima dengan selamat oleh ${order.customerName}. Terima kasih telah merestorasi bersama NakulaGarage!` }
-      ];
-
-      const existingStatuses = history.map((h: any) => h.status);
-      let nextStatus = '';
-
-      if (!existingStatuses.includes('Tiba di Sortir')) {
-        history.unshift({ status: 'Tiba di Sortir', location: steps[0].location, timestamp: new Date().toISOString(), description: steps[0].desc });
-      } else if (!existingStatuses.includes('Dalam Perjalanan')) {
-        history.unshift({ status: 'Dalam Perjalanan', location: steps[1].location, timestamp: new Date().toISOString(), description: steps[1].desc });
-      } else if (!existingStatuses.includes('Kurir Mengantar')) {
-        history.unshift({ status: 'Kurir Mengantar', location: steps[2].location, timestamp: new Date().toISOString(), description: steps[2].desc });
-      } else if (!existingStatuses.includes('Paket Diterima')) {
-        nextStatus = 'Delivered';
-        history.unshift({ status: 'Paket Diterima', location: steps[3].location, timestamp: new Date().toISOString(), description: steps[3].desc });
+    id = claim.orderId;
+  } catch {
+    return res.sendStatus(403);
+  }
+  try {
+    let order = await prisma.order.findUnique({ where: { id } });
+    if (!order) return res.sendStatus(404);
+    if (order.status === 'Pending') {
+      const now = new Date();
+      if (order.paymentDueAt && order.paymentDueAt <= now) {
+        await releaseOrderStock(order, 'Expired', now);
+      } else if (readPaymentDetails(order.paymentDetails).midtrans?.url) {
+        await checkPayment(order, now);
       }
+      order = await prisma.order.findUniqueOrThrow({ where: { id } });
+    }
+    const { status, total, shippingFee, paymentDueAt } = order;
+    const { midtrans } = visiblePaymentDetails(order.paymentDetails, status === 'Pending');
+    return res.json({ id, status, total, shippingFee, paymentDueAt, paymentDetails: { midtrans } });
+  } catch {
+    return res.status(503).json({ error: 'Status QRIS belum dapat diperiksa. Coba lagi nanti.' });
+  }
+});
 
-      const updated = await prisma.order.update({
-        where: { id },
-        data: {
-          status: nextStatus === 'Delivered' ? 'Delivered' : undefined,
-          trackingHistory: JSON.stringify(history)
-        }
-      });
+app.post('/api/orders/:id/payment-link', authenticateAdmin, async (req, res) => {
+  const config = midtransConfig();
+  if (!config) return res.status(503).json({ error: 'Konfigurasi Midtrans belum tersedia.' });
+  const { shippingFee, channel } = req.body ?? {};
+  if (!Number.isSafeInteger(shippingFee) || shippingFee < 0 || (channel !== undefined && channel !== 'other_qris')) {
+    return res.status(400).json({ error: 'Masukkan ongkir final dalam rupiah. Metode yang didukung hanya QRIS.' });
+  }
 
-      return res.json({ 
-        success: true, 
-        message: 'Simulasi: Perjalanan kurir berlanjut.', 
-        order: { 
-          ...updated, 
-          status: updated.status as OrderStatus,
-          paymentMethod: updated.paymentMethod as 'Virtual Account' | 'QRIS',
-          shippingCourier: updated.shippingCourier as 'JNE' | 'POS Indonesia' | 'J&T',
-          items: JSON.parse(updated.items), 
-          paymentDetails: JSON.parse(updated.paymentDetails),
-          trackingHistory: JSON.parse(updated.trackingHistory),
-          createdAt: updated.createdAt.toISOString()
-        } 
-      });
+  try {
+    const order = await prisma.order.findUnique({ where: { id: req.params.id } });
+    if (!order) return res.sendStatus(404);
+    // Pre-reservation WhatsApp orders had no deadline. Start their first QRIS window on admin confirmation.
+    const firstWindow = order.paymentMethod === 'WhatsApp' && !order.paymentDueAt;
+    const due = firstWindow ? new Date(Date.now() + PAYMENT_WINDOW_MS) : order.paymentDueAt;
+    if (order.status !== 'Pending' || !due || +due <= Date.now()) {
+      return res.status(409).json({ error: 'Pesanan tidak lagi menunggu pembayaran atau tidak memiliki batas bayar.' });
     }
 
-    res.json({ 
-      success: true, 
-      message: 'Suku cadang retro telah sampai di tujuan.', 
-      order: { 
-        ...order, 
-        status: order.status as OrderStatus,
-        paymentMethod: order.paymentMethod as 'Virtual Account' | 'QRIS',
-        shippingCourier: order.shippingCourier as 'JNE' | 'POS Indonesia' | 'J&T',
-        items: JSON.parse(order.items), 
-        paymentDetails: JSON.parse(order.paymentDetails),
-        trackingHistory: JSON.parse(order.trackingHistory),
-        createdAt: order.createdAt.toISOString()
-      } 
+    const details = readPaymentDetails(order.paymentDetails);
+    const pending = { id: order.id, status: 'Pending', paymentDueAt: order.paymentDueAt };
+    const total = Math.round(order.subtotal) + shippingFee;
+    if (!Number.isSafeInteger(total) || total < 1) return res.status(400).json({ error: 'Total pembayaran tidak valid.' });
+
+    if (total > QRIS_MAX_IDR) return res.status(400).json({ error: 'Total termasuk ongkir melebihi batas QRIS Rp10.000.000.' });
+    let link = details.midtrans;
+    let savedDetails = order.paymentDetails;
+    const qrCutoff = qrisLinkCutoff(due);
+    if (link) {
+      if (link.environment !== config.mode || link.channel !== 'other_qris' || Date.parse(link.expiresAt) !== +qrCutoff) {
+        return res.status(409).json({ error: 'Tautan lama berbeda dari konfigurasi QRIS saat ini.' });
+      }
+      if (shippingFee !== order.shippingFee) return res.status(409).json({ error: 'Ongkir sudah dikunci untuk tautan ini.' });
+    }
+    if (+qrCutoff <= Date.now()) {
+      return res.status(409).json({ error: 'Waktu tersisa tidak cukup untuk membuka QRIS baru.' });
+    }
+    if (link?.url) return res.json(formatOrder(order));
+    if (!link) {
+      link = { id: crypto.randomUUID(), environment: config.mode, channel: 'other_qris', expiresAt: qrCutoff.toISOString() };
+      savedDetails = JSON.stringify({ ...details, midtrans: link });
+      const claim = await prisma.order.updateMany({
+        where: { ...pending, paymentDetails: order.paymentDetails },
+        data: { paymentMethod: 'QRIS', paymentDueAt: due, shippingFee, total, paymentDetails: savedDetails },
+      });
+      if (!claim.count) return res.status(409).json({ error: 'Pesanan sudah berubah. Muat ulang detail pesanan.' });
+    }
+
+    // The reference is stored before calling Midtrans so an interrupted request can recover the same link.
+    const url = await createPaymentLink(link, total, order.id, config);
+    await prisma.order.updateMany({
+      where: { ...pending, paymentDetails: savedDetails, paymentDueAt: { gt: new Date() } },
+      data: { paymentDetails: JSON.stringify({ ...details, midtrans: { ...link, url } }) },
     });
+    const updated = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
+    if (updated.status !== 'Pending' || !updated.paymentDueAt || +updated.paymentDueAt <= Date.now()) {
+      return res.status(409).json({ error: 'Pesanan tidak lagi menunggu pembayaran.' });
+    }
+    return res.json(formatOrder(updated));
   } catch (error) {
-    res.status(500).json({ error: 'Gagal memproses simulasi pelacakan.' });
+    console.error('Gagal membuat tautan Midtrans:', error instanceof Error ? error.name : 'unknown');
+    return res.status(502).json({ error: 'Tautan QRIS belum tersedia. Periksa konfigurasi Midtrans, lalu coba lagi dengan ongkir yang sama.' });
+  }
+});
+
+app.post(['/api/webhooks/midtrans', '/api/webhooks/midtrans-sandbox'], async (req, res) => {
+  const config = midtransConfig();
+  if (!config) return res.sendStatus(503);
+  if (req.path.endsWith('-sandbox') && config.mode !== 'sandbox') return res.sendStatus(404);
+  const body = req.body ?? {};
+  if (!signedNotification(body, config.signatureKey)) return res.sendStatus(403);
+  const { custom_field1: orderId, order_id: purchaseId } = body;
+  const expired = body.transaction_status === 'expire';
+  if (!expired && body.transaction_status !== 'settlement') return res.sendStatus(204);
+  if (typeof orderId !== 'string' || !/^TRX-[A-F0-9]{8}(?:[A-F0-9]{8})?$/.test(orderId)) return res.sendStatus(400);
+  if (body.payment_type !== 'qris' || (body.currency && body.currency !== 'IDR')) return res.sendStatus(409);
+  if (!expired && (body.status_code !== '200' || (body.fraud_status && body.fraud_status !== 'accept'))) return res.sendStatus(409);
+  try {
+    const order = await prisma.order.findUnique({ where: { id: orderId } });
+    if (!order || order.status !== 'Pending') return res.sendStatus(204);
+    if (Number(body.gross_amount) !== order.total) return res.sendStatus(409);
+    if (expired) {
+      const now = new Date();
+      if (order.paymentDueAt && order.paymentDueAt <= now && readPaymentDetails(order.paymentDetails).midtrans) {
+        await releaseOrderStock(order, 'Expired', now);
+      }
+      return res.sendStatus(204);
+    }
+    const result = await checkPayment(order, new Date(), purchaseId);
+    if (result === 'unlinked' || result === 'mismatch') return res.sendStatus(409);
+    if (result === 'changed') {
+      const current = await prisma.order.findUnique({ where: { id: orderId } });
+      if (current && PAID_STATUSES.includes(current.status)) return res.sendStatus(204);
+    }
+    return res.sendStatus(result === 'paid' ? 204 : 503);
+  } catch {
+    return res.sendStatus(503);
   }
 });
 
@@ -990,7 +1258,7 @@ app.post('/api/orders/:id/simulate-tracking', authenticateAdmin, async (req, res
 app.post('/api/orders/:id/update-status', authenticateAdmin, async (req, res) => {
   const { id } = req.params;
   const { status, description, location } = req.body;
-  const trackingNumber = typeof req.body.trackingNumber === 'string' ? req.body.trackingNumber : '';
+  const trackingNumber = typeof req.body.trackingNumber === 'string' ? req.body.trackingNumber.trim() : '';
 
   if (!ORDER_STATUSES.includes(status)) {
     return res.status(400).json({ error: `Status tidak valid. Pilih salah satu: ${ORDER_STATUSES.join(', ')}.` });
@@ -1000,19 +1268,40 @@ app.post('/api/orders/:id/update-status', authenticateAdmin, async (req, res) =>
     const order = await prisma.order.findUnique({ where: { id } });
     if (!order) return res.status(404).json({ error: 'Order tidak ditemukan.' });
 
-    const history = JSON.parse(order.trackingHistory);
-    let finalTrackingNumber = order.trackingNumber;
-
-    // 1. Gunakan nomor resi yang dikirim admin (input manual) jika ada
-    if (trackingNumber && trackingNumber.trim()) {
-      finalTrackingNumber = String(trackingNumber).trim();
+    const now = new Date();
+    if (order.status === 'Pending' && order.paymentDueAt && order.paymentDueAt <= now) {
+      await releaseOrderStock(order, 'Expired', now);
+      return res.status(409).json({ error: 'Batas pembayaran sudah lewat. Muat ulang pesanan untuk melihat status terbaru.' });
     }
-    // 2. Jika status Shipped dan belum ada resi, generate otomatis
-    else if (status === 'Shipped' && !finalTrackingNumber) {
-      const randomPrefix = order.shippingCourier === 'JNE' ? 'JNE-' : order.shippingCourier === 'J&T' ? 'JNT-' : 'POS-';
-      finalTrackingNumber = randomPrefix + Math.floor(10000000 + Math.random() * 90000000);
+    if (status === 'Cancelled' && order.status === 'Cancelled') return res.json(formatOrder(order));
+    if (order.status === 'Cancelled' || order.status === 'Expired') {
+      return res.status(409).json({ error: 'Pesanan sudah ditutup.' });
+    }
+    if (order.status !== 'Pending' && ['Cancelled', 'Pending'].includes(status)) {
+      return res.status(409).json({ error: 'Pesanan yang sudah dibayar tidak bisa dibatalkan dari menu ini.' });
+    }
+    if (status === 'Cancelled') {
+      if (!await releaseOrderStock(order, 'Cancelled', now, description)) {
+        return res.status(409).json({ error: 'Pesanan berubah atau masih menunggu kepastian pembayaran. Muat ulang pesanan.' });
+      }
+      return res.json(formatOrder(await prisma.order.findUniqueOrThrow({ where: { id } })));
+    }
+    if (order.status === 'Pending' && (['QRIS', 'WhatsApp'].includes(order.paymentMethod ?? '') || readPaymentDetails(order.paymentDetails).midtrans)) {
+      return res.status(409).json({ error: 'Status pesanan menunggu konfirmasi pembayaran dari Midtrans.' });
     }
 
+    if (order.paymentMethod === 'QRIS' && status === 'Paid') {
+      return order.status === 'Paid' ? res.json(formatOrder(order)) : res.status(409).json({ error: 'Pembayaran sudah tercatat.' });
+    }
+    const finalTrackingNumber = trackingNumber || order.trackingNumber.trim();
+    if (status === 'Shipped' && !finalTrackingNumber) {
+      return res.status(400).json({ error: 'Masukkan nomor resi dari kurir sebelum menandai pesanan dikirim.' });
+    }
+    if (finalTrackingNumber.length > 100) {
+      return res.status(400).json({ error: 'Nomor resi maksimal 100 karakter.' });
+    }
+
+    const history = JSON.parse(order.trackingHistory) ?? [];
     history.unshift({
       status: status === 'Paid' ? 'Pembayaran Lunas' : status === 'Processing' ? 'Sedang Diproses' : status === 'Shipped' ? 'Paket Dikirim' : status === 'Delivered' ? 'Paket Diterima' : status,
       location: location || 'Warehouse NakulaGarage',
@@ -1025,8 +1314,8 @@ app.post('/api/orders/:id/update-status', authenticateAdmin, async (req, res) =>
       history[0].description = `Nomor Resi: ${String(trackingNumber).trim()} — paket telah dikirim via ${order.shippingCourier}.`;
     }
 
-    const updated = await prisma.order.update({
-      where: { id },
+    const { count } = await prisma.order.updateMany({
+      where: { id, status: order.status, paymentDetails: order.paymentDetails, ...(order.paymentDueAt && order.status === 'Pending' && { paymentDueAt: { gt: new Date() } }) },
       data: {
         status: status as OrderStatus,
         trackingNumber: finalTrackingNumber,
@@ -1034,16 +1323,8 @@ app.post('/api/orders/:id/update-status', authenticateAdmin, async (req, res) =>
       }
     });
 
-    res.json({
-      ...updated,
-      status: updated.status as OrderStatus,
-      paymentMethod: updated.paymentMethod as 'Virtual Account' | 'QRIS',
-      shippingCourier: updated.shippingCourier as 'JNE' | 'POS Indonesia' | 'J&T',
-      items: JSON.parse(updated.items),
-      paymentDetails: JSON.parse(updated.paymentDetails),
-      trackingHistory: JSON.parse(updated.trackingHistory),
-      createdAt: updated.createdAt.toISOString()
-    });
+    if (!count) return res.status(409).json({ error: 'Status pesanan sudah berubah atau batas bayar telah lewat.' });
+    res.json(formatOrder(await prisma.order.findUniqueOrThrow({ where: { id } })));
   } catch (error) {
     res.status(500).json({ error: 'Gagal memperbarui status.' });
   }
@@ -1105,13 +1386,6 @@ app.get('/api/admin/sales-chart', authenticateAdmin, async (req, res) => {
     });
     const completedOrders = dbOrders.filter(o => PAID_STATUSES.includes(o.status));
 
-    // Parse orders with items
-    const parsedOrders = completedOrders.map(o => ({
-      ...o,
-      createdAt: new Date(o.createdAt),
-      items: JSON.parse(o.items)
-    }));
-
     // Helper to group by time period
     const groupByPeriod = (orders: any[], getKey: (d: Date) => string, periods: string[]) => {
       const map = new Map<string, { revenue: number; orders: number }>();
@@ -1137,7 +1411,7 @@ app.get('/api/admin/sales-chart', authenticateAdmin, async (req, res) => {
       d.setDate(d.getDate() - i);
       weekLabels.push(d.toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short' }));
     }
-    const weekly = groupByPeriod(parsedOrders, d => d.toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short' }), weekLabels);
+    const weekly = groupByPeriod(completedOrders, d => d.toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short' }), weekLabels);
 
     // MONTHLY: Last 12 months
     const monthLabels: string[] = [];
@@ -1145,7 +1419,7 @@ app.get('/api/admin/sales-chart', authenticateAdmin, async (req, res) => {
       const d = new Date(today.getFullYear(), today.getMonth() - i, 1);
       monthLabels.push(d.toLocaleDateString('id-ID', { month: 'short', year: '2-digit' }));
     }
-    const monthly = groupByPeriod(parsedOrders, d => d.toLocaleDateString('id-ID', { month: 'short', year: '2-digit' }), monthLabels);
+    const monthly = groupByPeriod(completedOrders, d => d.toLocaleDateString('id-ID', { month: 'short', year: '2-digit' }), monthLabels);
 
     // YEARLY: Last 5 years
     const currentYear = today.getFullYear();
@@ -1153,7 +1427,7 @@ app.get('/api/admin/sales-chart', authenticateAdmin, async (req, res) => {
     for (let i = 4; i >= 0; i--) {
       yearLabels.push(String(currentYear - i));
     }
-    const yearly = groupByPeriod(parsedOrders, d => String(d.getFullYear()), yearLabels);
+    const yearly = groupByPeriod(completedOrders, d => String(d.getFullYear()), yearLabels);
 
     res.json({ weekly, monthly, yearly });
   } catch (error) {
@@ -1171,13 +1445,15 @@ app.get('/api/shipping/cities', shippingLimiter, async (req, res) => {
   const { search } = req.query;
   const apiKey = process.env.RAJAONGKIR_API_KEY;
 
-  if (!apiKey || apiKey === 'your-rajaongkir-api-key') {
-    return res.status(503).json({ error: 'RajaOngkir API belum dikonfigurasi. Silakan set RAJAONGKIR_API_KEY di .env' });
-  }
-
-  if (!search || typeof search !== 'string') {
+  if (typeof search !== 'string' || search.trim().length < 2) {
     return res.status(400).json({ error: 'Parameter "search" wajib diisi.' });
   }
+
+  const query = search.trim().toLowerCase();
+  const localResults = () => res.json(localCities
+    .filter(city => city.city_name.toLowerCase().includes(query))
+    .slice(0, 10));
+  if (!apiKey || apiKey === 'your-rajaongkir-api-key') return localResults();
 
   try {
     const response = await fetch(
@@ -1191,9 +1467,7 @@ app.get('/api/shipping/cities', shippingLimiter, async (req, res) => {
 
     // RajaOngkir V2 format: data.meta.code & data.data
     const statusCode = data.meta?.code;
-    if (statusCode && statusCode !== 200) {
-      return res.status(502).json({ error: 'Gagal mengambil data kota dari RajaOngkir.' });
-    }
+    if (!response.ok || (statusCode && statusCode !== 200)) return localResults();
 
     const results = (data.data || []) as any[];
     const cities = results.map((c: any) => ({
@@ -1204,10 +1478,11 @@ app.get('/api/shipping/cities', shippingLimiter, async (req, res) => {
       postal_code: c.zip_code || ''
     }));
 
-    res.json(cities);
+    if (!cities.length) return localResults();
+    return res.json(cities);
   } catch (error: any) {
     console.error('Error fetching cities:', error.message);
-    res.status(500).json({ error: 'Gagal menghubungi RajaOngkir API.' });
+    return localResults();
   }
 });
 
@@ -1297,81 +1572,115 @@ function initResend(): Promise<void> {
   return resendInitPromise;
 }
 
-async function sendEmail(to: string, subject: string, html: string): Promise<boolean> {
+async function sendEmail(to: string, subject: string, html: string): Promise<void> {
   if (process.env.RESEND_API_KEY) {
     await initResend();
     if (resendClient) {
       try {
-        await resendClient.emails.send({
+        const { error } = await resendClient.emails.send({
           from: process.env.EMAIL_FROM || 'NakulaGarage <onboarding@resend.dev>',
           to,
           subject,
           html,
         });
-        return true;
-      } catch (error: any) {
-        console.error('Resend send failed:', error?.message || error);
-        return false;
+        if (!error) return;
+      } catch {
+        // Report provider failures without logging recipients or private links.
       }
     }
   }
-  console.log(`[mail:stub] To=${to} Subject="${subject}" Body=${html.slice(0, 120)}...`);
-  return true;
+  console.error('Email was not accepted by the configured provider.');
 }
 
-// POST /api/auth/forgot-password — Kirim link reset password
-app.post('/api/auth/forgot-password', strictLimiter, async (req, res) => {
-  const { email } = req.body;
-  if (typeof email !== 'string' || !email.trim()) {
-    return res.status(400).json({ error: 'Email wajib diisi.' });
+const accountEmailMessage = 'Jika email terdaftar, cek kotak masuk dan folder spam. Jika tautan belum datang, coba lagi nanti.';
+const guestEmailMessage = 'Jika ada pesanan tamu dengan email ini, cek kotak masuk dan folder spam.';
+const emailUnavailable = { error: 'Layanan email sedang tidak tersedia. Coba lagi nanti.' };
+
+function emailLinkBase(): URL | null {
+  if (!process.env.RESEND_API_KEY?.trim() || !process.env.JWT_SECRET?.trim()) return null;
+  try {
+    const configured = process.env.BASE_URL || (process.env.NODE_ENV !== 'production' ? 'http://localhost:3000' : '');
+    const base = new URL('/', configured);
+    if (base.protocol === 'https:' || (process.env.NODE_ENV !== 'production' && base.protocol === 'http:' &&
+      ['localhost', '127.0.0.1', '[::1]'].includes(base.hostname))) return base;
+  } catch {
+    // Missing or invalid base URL disables emailed links.
+  }
+  return null;
+}
+
+function normalizeEmail(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const email = value.trim().toLowerCase();
+  return email.length <= 255 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : null;
+}
+
+app.post('/api/orders/guest/request-link', strictLimiter, async (req, res) => {
+  const email = normalizeEmail(req.body.email);
+  if (!email) return res.status(400).json({ error: 'Masukkan email yang dipakai saat checkout.' });
+  const link = emailLinkBase();
+  if (!link) return res.status(503).json(emailUnavailable);
+  try {
+    // MySQL's accent-insensitive comparison can match more than one email address.
+    const matches = await prisma.order.findMany({ where: { customerEmail: email, userId: null }, select: { customerEmail: true } });
+    if (matches.some(match => normalizeEmail(match.customerEmail) === email)) {
+      const token = jwt.sign({ email, purpose: 'guest-orders' }, process.env.JWT_SECRET!, { expiresIn: '15m' });
+      link.hash = new URLSearchParams({ guestOrderToken: token }).toString();
+      await sendEmail(email, 'Lihat pesanan tamu NakulaGarage',
+        `<p><a href="${escapeHtml(link.href)}">Lihat pesanan tamu</a>. Tautan berlaku 15 menit.</p>`);
+    }
+    return res.status(202).json({ message: guestEmailMessage });
+  } catch {
+    console.error('Guest order email request failed.');
+    return res.status(503).json(emailUnavailable);
+  }
+});
+
+app.post('/api/orders/guest/view', strictLimiter, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const invalid = { error: 'Tautan pesanan tidak valid atau kedaluwarsa. Minta tautan baru.' };
+  let email: string;
+  try {
+    const payload = jwt.verify(req.body.token, process.env.JWT_SECRET!, { algorithms: ['HS256'] });
+    if (typeof payload !== 'object' || payload.purpose !== 'guest-orders' || typeof payload.email !== 'string') {
+      return res.status(400).json(invalid);
+    }
+    email = payload.email;
+  } catch {
+    return res.status(400).json(invalid);
   }
   try {
-    const user = await prisma.user.findUnique({ where: { email: email.trim().toLowerCase() } });
-    if (!user) {
-      // JANGAN bocorkan apakah email terdaftar (anti user enumeration)
-      return res.json({ message: 'Jika email terdaftar, link reset telah dikirim.' });
+    await expireLocalReservations();
+    const dbOrders = await prisma.order.findMany({ where: { customerEmail: email, userId: null }, orderBy: { createdAt: 'desc' } });
+    return res.json(dbOrders.filter(order => normalizeEmail(order.customerEmail) === email).map(formatOrder));
+  } catch {
+    console.error('Guest order history could not be loaded.');
+    return res.status(503).json({ error: 'Riwayat pesanan gagal dimuat. Coba lagi nanti.' });
+  }
+});
+
+const passwordVersion = (hash: string) => crypto.createHash('sha256').update(hash).digest('hex');
+
+app.post('/api/auth/forgot-password', strictLimiter, async (req, res) => {
+  const email = normalizeEmail(req.body.email);
+  if (!email) return res.status(400).json({ error: 'Masukkan alamat email yang valid.' });
+  const link = emailLinkBase();
+  if (!link) return res.status(503).json(emailUnavailable);
+  try {
+    const user = await prisma.user.findUnique({ where: { email } });
+    if (user && normalizeEmail(user.email) === email) {
+      const token = jwt.sign(
+        { userId: user.id, purpose: 'password-reset', passwordVersion: passwordVersion(user.password) },
+        process.env.JWT_SECRET!, { expiresIn: '1h' }
+      );
+      link.hash = new URLSearchParams({ token }).toString();
+      await sendEmail(user.email, 'Reset Password NakulaGarage',
+        `<p><a href="${escapeHtml(link.href)}">Buat password baru</a>. Tautan berlaku satu jam dan hanya bisa dipakai sekali.</p>`);
     }
-    const resetToken = jwt.sign(
-      { userId: user.id, purpose: 'password-reset' },
-      process.env.JWT_SECRET || (() => { throw new Error('JWT_SECRET must be set in .env'); })(),
-      { expiresIn: '1h' }
-    );
-
-    const baseUrl = process.env.BASE_URL || `http://localhost:${process.env.PORT || 3000}`;
-    const resetLink = `${baseUrl}/reset-password?token=${resetToken}`;
-
-    const sent = await sendEmail(
-      user.email,
-      'Reset Password NakulaGarage',
-      `<div style="font-family:sans-serif;max-width:480px;margin:auto;padding:24px;border:1px solid #eee;border-radius:12px">
-        <h2 style="color:#EB1C24;margin-top:0">NakulaGarage</h2>
-        <p>Halo ${escapeHtml(user.name || 'pengguna')},</p>
-        <p>Kami menerima permintaan reset password untuk akun NakulaGarage Anda.</p>
-        <p>Klik tombol di bawah untuk membuat password baru (berlaku 1 jam):</p>
-        <p style="text-align:center;margin:28px 0">
-          <a href="${resetLink}" style="background:#EB1C24;color:#fff;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:bold;display:inline-block">Reset Password</a>
-        </p>
-        <p style="font-size:13px;color:#666">Jika tombol tidak berfungsi, salin tautan ini:<br/><span style="word-break:break-all">${resetLink}</span></p>
-        <p style="font-size:12px;color:#999">Abaikan email ini jika Anda tidak meminta reset password.</p>
-      </div>`
-    );
-
-    if (!sent) {
-      return res.status(502).json({ error: 'Gagal mengirim email reset. Coba lagi nanti.' });
-    }
-
-    // Mode dev lokal tanpa RESEND_API_KEY: link ikut di response agar flow bisa diuji.
-    // Production: link HANYA lewat email, apa pun konfigurasinya.
-    if (!process.env.RESEND_API_KEY) {
-      if (process.env.NODE_ENV !== 'production') {
-        return res.json({ message: 'Link reset password telah dikirim ke email Anda.', resetLink });
-      }
-      console.warn('RESEND_API_KEY belum diset di production: email reset password tidak terkirim.');
-    }
-    res.json({ message: 'Link reset password telah dikirim ke email Anda.' });
-  } catch (error: any) {
-    console.error('Error forgot password:', error.message);
-    res.status(500).json({ error: 'Gagal memproses permintaan reset password.' });
+    return res.status(202).json({ message: accountEmailMessage });
+  } catch {
+    console.error('Password reset email request failed.');
+    return res.status(503).json(emailUnavailable);
   }
 });
 
@@ -1379,7 +1688,7 @@ app.post('/api/auth/forgot-password', strictLimiter, async (req, res) => {
 // POST /api/auth/reset-password — Set password baru dengan token valid
 app.post('/api/auth/reset-password', strictLimiter, async (req, res) => {
   const { token, password } = req.body;
-  if (!token || !password) {
+  if (typeof token !== 'string' || typeof password !== 'string' || !token || !password) {
     return res.status(400).json({ error: 'Token dan password baru wajib diisi.' });
   }
   if (String(password).length < 8) {
@@ -1388,22 +1697,29 @@ app.post('/api/auth/reset-password', strictLimiter, async (req, res) => {
   if (!/[A-Z]/.test(String(password)) || !/[a-z]/.test(String(password)) || !/[0-9]/.test(String(password))) {
     return res.status(400).json({ error: 'Password harus mengandung huruf besar, huruf kecil, dan angka.' });
   }
+  if (Buffer.byteLength(password, 'utf8') > 72) {
+    return res.status(400).json({ error: 'Password maksimal 72 byte.' });
+  }
+  const invalid = { error: 'Tautan reset tidak valid, sudah dipakai, atau kedaluwarsa. Minta tautan baru.' };
   try {
     let payload: any;
     try {
       payload = jwt.verify(token, process.env.JWT_SECRET || '', { algorithms: ['HS256'] });
     } catch {
-      return res.status(400).json({ error: 'Link reset tidak valid atau sudah kedaluwarsa. Minta link baru.' });
+      return res.status(400).json(invalid);
     }
-    if (!payload || payload.purpose !== 'password-reset' || !payload.userId) {
-      return res.status(400).json({ error: 'Token reset tidak valid.' });
+    if (payload?.purpose !== 'password-reset' || typeof payload.userId !== 'string' || typeof payload.passwordVersion !== 'string') {
+      return res.status(400).json(invalid);
     }
 
-    const hashedPassword = await bcrypt.hash(String(password), 10);
-    await prisma.user.update({
-      where: { id: payload.userId },
+    const user = await prisma.user.findUnique({ where: { id: payload.userId }, select: { password: true } });
+    if (!user || passwordVersion(user.password) !== payload.passwordVersion) return res.status(400).json(invalid);
+    const hashedPassword = await bcrypt.hash(password, 10);
+    const result = await prisma.user.updateMany({
+      where: { id: payload.userId, password: user.password },
       data: { password: hashedPassword },
     });
+    if (!result.count) return res.status(400).json(invalid);
 
     res.json({ message: 'Password berhasil diubah. Silakan masuk dengan password baru.' });
   } catch (error: any) {

@@ -1,10 +1,15 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import request from 'supertest';
+import bcrypt from 'bcryptjs';
+import { createHash } from 'node:crypto';
 import { db, adminToken, customerToken, resetToken, bearer, product } from './helpers';
 
 const { sendMail } = vi.hoisted(() => ({ sendMail: vi.fn() }));
 vi.mock('resend', () => ({ Resend: class { emails = { send: sendMail }; } }));
-vi.mock('express-rate-limit', () => ({ default: () => (_req: any, _res: any, next: any) => next() }));
+vi.mock('express-rate-limit', async importOriginal => ({
+  ...await importOriginal<typeof import('express-rate-limit')>(),
+  default: () => (_req: any, _res: any, next: any) => next()
+}));
 
 const { app } = await import('../app');
 
@@ -15,34 +20,142 @@ const order = (over: object = {}) => ({
   trackingNumber: '', userId: null, createdAt: new Date(), ...over,
 });
 
+const qrDetails = {
+  payment_link_type: 'FIXED_AMOUNT', enabled_payments: ['other_qris'], usage_limit: 1,
+  currency: 'IDR', expires_at: new Date(0).toISOString(), usage: 0, purchases: [],
+};
+const qrPurchase = { order_id: 'purchase-1', payment_method: 'QRIS', amount_currency: 'IDR' };
+
 const checkout = (over: object = {}) => ({
   customerName: 'Budi', customerEmail: 'budi@mail.com', customerPhone: '081234567890',
-  customerAddress: 'Jl. Merdeka 1', items: [{ product: { id: 'p1' }, quantity: 2 }], ...over,
+  customerAddress: 'Jl. Merdeka 1', destination_city_id: 'id:3273',
+  items: [{ product: { id: 'p1' }, quantity: 2 }], ...over,
 });
+const postCheckout = () => request(app).post('/api/orders')
+  .set('Idempotency-Key', '115bd53d-7066-4a2e-9a68-f85d2330f043');
+const adminOrigin = { Host: '127.0.0.1:3000', Origin: 'http://127.0.0.1:3000' };
+const adminCookie = { ...adminOrigin, Cookie: `ng_admin_session=${'a'.repeat(64)}` };
 
 beforeEach(() => {
   vi.clearAllMocks();
+  sendMail.mockResolvedValue({ data: { id: 'mail-1' }, error: null });
   db.$transaction.mockImplementation((fn: any) => fn(db));
-  db.order.findMany.mockResolvedValue([order()]);
-  db.order.create.mockImplementation(({ data }: any) => Promise.resolve({ ...data, createdAt: new Date() }));
+  db.order.findMany.mockImplementation(async (args: any) => args.where?.paymentDueAt ? [] : [order()]);
+  db.order.findUnique.mockResolvedValue(null);
+  db.order.updateMany.mockResolvedValue({ count: 1 });
+  db.order.create.mockImplementation(({ data }: any) => Promise.resolve(data));
   db.product.findMany.mockResolvedValue([product()]);
   db.product.updateMany.mockResolvedValue({ count: 1 });
   db.user.findUnique.mockResolvedValue({ id: 'u1', name: 'Budi', email: 'budi@mail.com' });
+  db.adminSession.findUnique.mockResolvedValue({ tokenHash: 'active' });
+  db.$executeRaw.mockResolvedValue(1);
+  db.adminLoginLimit.findUniqueOrThrow.mockResolvedValue({ attempts: 1, expiresAt: new Date(Date.now() + 900_000) });
+});
+
+describe('shared customer and checkout limits', () => {
+  it.each([['/api/auth/login', 16], ['/api/orders', 11]])('blocks %s when its bucket is full', async (url, attempts) => {
+    db.adminLoginLimit.findUniqueOrThrow.mockResolvedValue({ attempts, expiresAt: new Date(Date.now() + 900_000) });
+    const result = await request(app).post(url).send({}).expect(429);
+    expect(Number(result.headers['retry-after'])).toBeGreaterThan(0);
+    expect(db.user.findUnique).not.toHaveBeenCalled();
+    expect(db.order.create).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when the shared store is unavailable', async () => {
+    db.$executeRaw.mockRejectedValueOnce(new Error('database unavailable'));
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try { await request(app).post('/api/auth/login').send({}).expect(503); }
+    finally { log.mockRestore(); }
+  });
 });
 
 describe('admin routes', () => {
-  it('accept an admin token', async () => {
-    await request(app).get('/api/orders').set(bearer(adminToken())).expect(200);
+  it('allows the exact HTTPS deployment origin and rejects another origin', async () => {
+    await request(app).get('/api/products').set('Host', 'store.vercel.app')
+      .set('Origin', 'https://store.vercel.app').expect('Access-Control-Allow-Origin', 'https://store.vercel.app').expect(200);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const res = await request(app).get('/api/products').set('Host', 'store.vercel.app')
+        .set('Origin', 'https://evil.example');
+      expect(res.headers['access-control-allow-origin']).toBeUndefined();
+    } finally { log.mockRestore(); }
+  });
+  it('serves the production CSP without inline scripts or eval', async () => {
+    const response = await request(app).get('/api/products').expect(200);
+    const scriptPolicy = response.headers['content-security-policy'].split(';').find((directive: string) => directive.trim().startsWith('script-src '));
+    expect(scriptPolicy.trim()).toBe("script-src 'self'");
+    expect(response.headers['content-security-policy']).toContain("frame-ancestors 'none'");
   });
 
-  it('reject a customer token', async () => {
-    await request(app).get('/api/orders').set(bearer(customerToken())).expect(403);
-    await request(app).post('/api/products').set(bearer(customerToken())).send({ name: 'x', price: 1, category: 'y' }).expect(403);
+  it('blocks login before checking credentials when the shared bucket is full', async () => {
+    db.adminLoginLimit.findUniqueOrThrow.mockResolvedValue({ attempts: 6, expiresAt: new Date(Date.now() + 900_000) });
+    const result = await request(app).post('/api/admin/login').set(adminOrigin)
+      .set('X-Forwarded-For', '192.0.2.8').send({ pin: 'test-admin-pin' }).expect(429);
+    expect(Number(result.headers['retry-after'])).toBeGreaterThan(0);
+    expect(db.adminLoginLimit.findUniqueOrThrow).toHaveBeenCalledWith({ where: { bucket: '127.0.0.1' } });
+    expect(db.adminSession.create).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when the shared login limiter is unavailable', async () => {
+    db.$executeRaw.mockRejectedValueOnce(new Error('test database failure'));
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await request(app).post('/api/admin/login').set(adminOrigin).send({ pin: 'test-admin-pin' }).expect(503);
+      expect(db.adminSession.create).not.toHaveBeenCalled();
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it('accepts a stored admin session and prevents response caching', async () => {
+    await request(app).get('/api/orders').set(adminCookie).expect('Cache-Control', 'no-store').expect(200);
+    expect(db.adminSession.findUnique).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ expiresAt: { gt: expect.any(Date) } })
+    }));
+  });
+
+  it.each([adminToken(), customerToken(), resetToken()])('ignores bearer tokens for admin access', async (token) => {
+    await request(app).get('/api/orders').set(bearer(token)).expect(401);
+    await request(app).post('/api/products').set(adminOrigin).set(bearer(token)).send({}).expect(401);
     expect(db.product.create).not.toHaveBeenCalled();
   });
 
-  it('reject a password-reset token', async () => {
-    await request(app).get('/api/orders').set(bearer(resetToken())).expect(403);
+  it('rejects cross-origin admin requests even from an allowed CORS origin', async () => {
+    const headers = { ...adminCookie, Origin: 'https://www.nakulagarage.com' };
+    await request(app).get('/api/orders').set(headers).expect(403);
+    await request(app).post('/api/admin/logout').set(headers).expect(403);
+    await request(app).delete('/api/products/p1').set(headers).expect(403);
+    expect(db.adminSession.findUnique).not.toHaveBeenCalled();
+    expect(db.adminSession.deleteMany).not.toHaveBeenCalled();
+    expect(db.product.delete).not.toHaveBeenCalled();
+  });
+
+  it('issues a Secure HttpOnly cookie and revokes its stored session on logout', async () => {
+    vi.stubEnv('ADMIN_PIN_HASH', await bcrypt.hash('test-admin-pin', 4));
+    const origin = { Host: 'nakulagarage.com', Origin: 'https://nakulagarage.com' };
+    const sessions = new Set<string>();
+    db.adminSession.create.mockImplementation(async ({ data }: any) => sessions.add(data.tokenHash));
+    db.adminSession.deleteMany.mockImplementation(async ({ where }: any) => sessions.delete(where.tokenHash));
+    db.adminSession.findUnique.mockImplementation(async ({ where }: any) =>
+      sessions.has(where.tokenHash) ? { tokenHash: where.tokenHash } : null
+    );
+    try {
+      const response = await request(app).post('/api/admin/login').set(origin).send({ pin: 'test-admin-pin' }).expect(200);
+      expect(response.body).toEqual({ success: true, role: 'admin' });
+      const cookie = response.headers['set-cookie'][0] as string;
+      expect(cookie).toMatch(/Path=\/api;.*HttpOnly; Secure; SameSite=Strict/);
+      const [nameValue] = cookie.split(';');
+      const hash = createHash('sha256').update(nameValue.split('=')[1]).digest('hex');
+      expect(sessions.has(hash)).toBe(true);
+      const authenticated = { ...origin, Cookie: nameValue };
+      await request(app).get('/api/admin/session').set(authenticated).expect(200);
+      const logout = await request(app).post('/api/admin/logout').set(authenticated).expect(204);
+      expect(logout.headers['set-cookie'][0]).toContain('ng_admin_session=;');
+      expect(sessions.has(hash)).toBe(false);
+      await request(app).get('/api/admin/session').set(authenticated).expect(401);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
 
@@ -57,53 +170,163 @@ describe('customer session', () => {
   });
 });
 
+describe('product fitment', () => {
+  it('stores model, years, and variant on product creation', async () => {
+    db.product.create.mockImplementation(async ({ data }: any) => data);
+    const res = await request(app).post('/api/products').set(adminCookie).send({
+      name: 'Cover dashboard', price: 200000, category: 'Interior', image: '/logo.png',
+      compatibility: ' Toyota Corolla KE70 ', fitmentYears: '1980–1984', fitmentVariant: ' DX '
+    }).expect(201);
+    expect(res.body).toMatchObject({ compatibility: 'Toyota Corolla KE70', fitmentYears: '1980–1984', fitmentVariant: 'DX' });
+  });
+
+  it('can clear a variant without overwriting omitted fitment fields', async () => {
+    db.product.update.mockImplementation(async ({ data }: any) => ({ images: '[]', ...data }));
+    await request(app).put('/api/products/p1').set(adminCookie).send({ fitmentVariant: ' ' }).expect(200);
+    expect(db.product.update.mock.calls[0][0].data).toMatchObject({
+      compatibility: undefined, fitmentYears: undefined, fitmentVariant: null
+    });
+  });
+
+  it('rejects invalid fitment input before writing', async () => {
+    await request(app).put('/api/products/p1').set(adminCookie).send({ fitmentYears: 'y'.repeat(65) }).expect(400);
+    expect(db.product.update).not.toHaveBeenCalled();
+  });
+});
+
 describe('GET /api/orders/customer', () => {
-  it('requires a phone number for guests', async () => {
-    await request(app).get('/api/orders/customer?email=a@b.co').expect(400);
+  it('requires an account session on the customer endpoint', async () => {
+    await request(app).get('/api/orders/customer').expect(401);
     expect(db.order.findMany).not.toHaveBeenCalled();
   });
 
-  it('matches guests by email and phone', async () => {
-    await request(app).get('/api/orders/customer?email=A@B.co&phone=081234567890').expect(200);
-    expect(db.order.findMany.mock.calls[0][0].where).toEqual({ customerEmail: 'a@b.co', customerPhone: '081234567890' });
+  it('uses the verified email and returns only guest orders', async () => {
+    vi.stubEnv('RESEND_API_KEY', 'test');
+    vi.stubEnv('BASE_URL', 'https://shop.example');
+    db.order.findMany.mockImplementation(async args => args.where?.paymentDueAt ? [] : [
+      order(), order({ id: 'TRX-2', customerEmail: 'á@b.co' }),
+    ]);
+    try {
+      await request(app).post('/api/orders/guest/request-link').send({ email: ' A@B.co ' }).expect(202);
+      const html = sendMail.mock.calls[0][0].html;
+      const token = new URLSearchParams(new URL(html.match(/href="([^"]+)"/)![1]).hash.slice(1)).get('guestOrderToken');
+      const response = await request(app).post('/api/orders/guest/view').send({ token }).expect(200);
+      expect(response.headers['cache-control']).toBe('no-store');
+      expect(response.body).toHaveLength(1);
+      expect(response.body[0]).toMatchObject({ id: 'TRX-1' });
+      expect(db.order.findMany).toHaveBeenCalledWith(expect.objectContaining({
+        where: { customerEmail: 'a@b.co', userId: null }
+      }));
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('returns only the logged-in customer orders', async () => {
     await request(app).get('/api/orders/customer?email=other@b.co').set(bearer(customerToken('u9'))).expect(200);
-    expect(db.order.findMany.mock.calls[0][0].where).toEqual({ userId: 'u9' });
+    expect(db.order.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { userId: 'u9' } }));
   });
 });
 
 describe('POST /api/orders', () => {
+  it.each(['', 'id:0000'])('rejects missing or unknown city %s before writing an order', async (destination_city_id) => {
+    await postCheckout().send(checkout({ destination_city_id })).expect(400);
+    expect(db.product.updateMany).not.toHaveBeenCalled();
+    expect(db.order.create).not.toHaveBeenCalled();
+  });
+
   it.each([0, -1, 1.5, '2', 1000])('rejects quantity %s', async (quantity) => {
-    await request(app).post('/api/orders').send(checkout({ items: [{ product: { id: 'p1' }, quantity }] })).expect(400);
+    await postCheckout().send(checkout({ items: [{ product: { id: 'p1' }, quantity }] })).expect(400);
     expect(db.order.create).not.toHaveBeenCalled();
   });
 
   it('rejects unknown products', async () => {
     db.product.findMany.mockResolvedValue([]);
-    await request(app).post('/api/orders').send(checkout()).expect(400);
+    await postCheckout().send(checkout()).expect(400);
   });
 
-  it('rejects when stock runs out and creates no order', async () => {
+  it('rejects when stock runs out inside the checkout transaction', async () => {
     db.product.updateMany.mockResolvedValue({ count: 0 });
-    const res = await request(app).post('/api/orders').send(checkout()).expect(400);
+    const res = await postCheckout().send(checkout()).expect(400);
     expect(res.body.error).toContain('Kampas Rem');
-    expect(db.order.create).not.toHaveBeenCalled();
+    await expect(db.$transaction.mock.results.at(-1).value).rejects.toThrow('Stok Kampas Rem');
   });
 
   it('computes totals on the server and ignores client prices and shipping', async () => {
     db.product.findMany.mockResolvedValue([product({ discountPercent: 10, weight: 1200 })]);
-    const res = await request(app).post('/api/orders')
+    const res = await postCheckout()
       .send(checkout({ shippingFee: 1, items: [{ product: { id: 'p1', price: 1 }, quantity: 2 }] }))
       .expect(201);
     expect(res.body).toMatchObject({ subtotal: 180000, shippingFee: 27000, total: 207000, status: 'Pending' });
+    expect(Date.parse(res.body.paymentDueAt) - Date.parse(res.body.createdAt)).toBe(24 * 60 * 60 * 1000);
+    expect(res.body).toMatchObject({ destinationCityId: 'id:3273', destinationCityName: 'Kota Bandung', destinationProvince: 'Jawa Barat' });
     expect(res.body.items[0].product).toMatchObject({ name: 'Kampas Rem', price: 90000, partNumber: '04465' });
     expect(db.product.updateMany).toHaveBeenCalledWith({ where: { id: 'p1', stock: { gte: 2 } }, data: { stock: { decrement: 2 } } });
   });
 
+  it('issues a scoped QRIS receipt without exposing customer or session data on refresh', async () => {
+    const created = await postCheckout().send(checkout({ paymentMethod: 'WhatsApp' })).expect(201);
+    expect(created.body.paymentMethod).toBe('QRIS');
+    expect(JSON.stringify(created.body.trackingHistory)).not.toMatch(/whatsapp/i);
+    const token = created.body.paymentToken;
+    const refresh = (token: string) => request(app).post('/api/orders/payment-status').send({ token });
+    await refresh(resetToken()).expect(403);
+    await refresh(customerToken()).expect(403);
+    await request(app).get('/api/auth/me').set(bearer(token)).expect(403);
+    const saved = db.order.create.mock.calls[0][0].data;
+    db.order.findUnique.mockResolvedValue(saved);
+    db.order.findUniqueOrThrow.mockResolvedValue(saved);
+    const result = await refresh(token).expect(200);
+    expect(result.body.id).toBe(saved.id);
+    expect(result.headers['cache-control']).toBe('no-store');
+    expect(result.body).not.toHaveProperty('customerAddress');
+    expect(result.body).not.toHaveProperty('checkoutKey');
+    expect(result.body).not.toHaveProperty('paymentToken');
+  });
+
+  it('blocks orders above the QRIS amount limit before reserving stock', async () => {
+    db.product.findMany.mockResolvedValue([product({ price: 5_000_000 })]);
+    await postCheckout().send(checkout()).expect(400);
+    expect(db.order.create).not.toHaveBeenCalled();
+  });
+
+  it('disables sandbox checkout and hides old test links on the production host', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    const old = { channel: 'other_qris', id: 'link-1', url: 'https://app.sandbox.midtrans.com/payment-links/link-1' };
+    db.order.findMany.mockImplementation(async args => args.where?.paymentDueAt ? [] :
+      [order({ paymentDetails: JSON.stringify({ midtransSandbox: old }) })]);
+    try {
+      await postCheckout().send(checkout()).expect(503);
+      const list = await request(app).get('/api/orders/customer').set(bearer(customerToken())).expect(200);
+      expect(list.body[0].paymentDetails.midtrans.url).toBeUndefined();
+      expect(db.order.create).not.toHaveBeenCalled();
+    } finally { vi.unstubAllEnvs(); }
+  });
+
+  it('rejects unavailable QRIS before creating a reservation', async () => {
+    vi.stubEnv('MIDTRANS_SANDBOX_SERVER_KEY', '');
+    try {
+      await postCheckout().send(checkout()).expect(503);
+      expect(db.order.create).not.toHaveBeenCalled();
+      expect(db.product.updateMany).not.toHaveBeenCalled();
+    } finally { vi.unstubAllEnvs(); }
+  });
+
+  it('keeps the catalog independent of Midtrans', async () => {
+    const provider = vi.spyOn(globalThis, 'fetch');
+    try {
+      await request(app).get('/api/products').expect(200);
+      expect(db.order.findMany).toHaveBeenCalledWith(expect.objectContaining({
+        where: expect.objectContaining({ AND: { OR: [
+          { paymentDetails: null }, { NOT: { paymentDetails: { contains: '"midtrans' } } },
+        ] } }),
+      }));
+      expect(provider).not.toHaveBeenCalled();
+    } finally { provider.mockRestore(); }
+  });
+
   it('applies the member discount for logged-in customers', async () => {
-    const res = await request(app).post('/api/orders').set(bearer(customerToken())).send(checkout()).expect(201);
+    const res = await postCheckout().set(bearer(customerToken())).send(checkout()).expect(201);
     expect(res.body.subtotal).toBe(190000);
     expect(db.order.create.mock.calls[0][0].data.userId).toBe('u1');
   });
@@ -111,33 +334,427 @@ describe('POST /api/orders', () => {
   it('escapes customer input in the confirmation email', async () => {
     process.env.RESEND_API_KEY = 'test';
     try {
-      await request(app).post('/api/orders').send(checkout({ customerName: '<script>x</script>' })).expect(201);
+      await postCheckout().send(checkout({ customerName: '<script>x</script>' })).expect(201);
     } finally {
       delete process.env.RESEND_API_KEY;
     }
     const html = sendMail.mock.calls[0][0].html;
     expect(html).toContain('&lt;script&gt;');
     expect(html).not.toContain('<script>');
+    expect(html).not.toMatch(/whatsapp/i);
+    expect(html).toContain('QRIS');
+  });
+
+  it('replays the same checkout without reserving stock again and rejects a changed payload', async () => {
+    const first = await postCheckout().send(checkout()).expect(201);
+    db.order.findUnique.mockResolvedValue(order(db.order.create.mock.calls[0][0].data));
+    const retry = await postCheckout().send(checkout()).expect(200);
+    expect(retry.body.id).toBe(first.body.id);
+    expect(retry.body).not.toHaveProperty('checkoutKey');
+    await postCheckout().send(checkout({ customerName: 'Someone else' })).expect(409);
+    expect(db.product.updateMany).toHaveBeenCalledTimes(1);
   });
 });
 
+it('finds a selectable city without a RajaOngkir key', async () => {
+  vi.stubEnv('RAJAONGKIR_API_KEY', '');
+  try {
+    const res = await request(app).get('/api/shipping/cities?search=bandung').expect(200);
+    expect(res.body).toContainEqual(expect.objectContaining({ id: 'id:3273', city_name: 'Kota Bandung', province: 'Jawa Barat' }));
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
 describe('POST /api/orders/:id/update-status', () => {
+  it('requires a carrier tracking number before marking an order shipped', async () => {
+    db.order.findUnique.mockResolvedValue(order());
+    await request(app).post('/api/orders/TRX-1/update-status')
+      .set(adminCookie).send({ status: 'Shipped' }).expect(400);
+    expect(db.order.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('keeps a reserved product until checkout is resolved', async () => {
+    const items = JSON.stringify([{ product: { id: 'p1' }, quantity: 1 }, { product: { id: 'p2' }, quantity: 2 }]);
+    db.order.findMany.mockResolvedValue([order({ items })]);
+    await request(app).delete('/api/products/p1').set(adminCookie).expect(409);
+    expect(db.product.delete).not.toHaveBeenCalled();
+    db.order.findUnique.mockResolvedValue(order({ items }));
+    db.order.findUniqueOrThrow.mockResolvedValue(order({ status: 'Cancelled', items }));
+    await request(app).post('/api/orders/TRX-1/update-status').set(adminCookie).send({ status: 'Cancelled' }).expect(200);
+    expect(db.product.updateMany).toHaveBeenCalledTimes(2);
+    expect(db.product.updateMany).toHaveBeenCalledWith({ where: { id: 'p2' }, data: { stock: { increment: 2 } } });
+  });
+
+  it.each(['WhatsApp', 'QRIS'])('requires confirmation even before a %s order gets its link', async paymentMethod => {
+    db.order.findUnique.mockResolvedValue(order({ paymentMethod }));
+    await request(app).post('/api/orders/TRX-1/update-status').set(adminCookie).send({ status: 'Paid' }).expect(409);
+    expect(db.order.updateMany).not.toHaveBeenCalled();
+  });
+
   it('rejects unknown statuses', async () => {
     db.order.findUnique.mockResolvedValue(order());
-    await request(app).post('/api/orders/TRX-1/update-status').set(bearer(adminToken())).send({ status: 'Hacked' }).expect(400);
-    expect(db.order.update).not.toHaveBeenCalled();
+    await request(app).post('/api/orders/TRX-1/update-status').set(adminCookie).send({ status: 'Hacked' }).expect(400);
+    expect(db.order.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('releases stock once on cancellation and blocks reopening', async () => {
+    const items = JSON.stringify([{ product: { id: 'p1' }, quantity: 2 }]);
+    db.order.findUnique.mockResolvedValueOnce(order({ items })).mockResolvedValue(order({ status: 'Cancelled', items }));
+    db.order.findUniqueOrThrow.mockResolvedValue(order({ status: 'Cancelled', items }));
+    const update = (status: string) => request(app).post('/api/orders/TRX-1/update-status')
+      .set(adminCookie).send({ status });
+    await update('Cancelled').expect(200);
+    await update('Cancelled').expect(200);
+    await update('Paid').expect(409);
+    expect(db.product.updateMany).toHaveBeenCalledExactlyOnceWith({ where: { id: 'p1' }, data: { stock: { increment: 2 } } });
+  });
+
+  it('expires and releases an overdue order before accepting a status update', async () => {
+    db.order.findUnique.mockResolvedValue(order({
+      paymentDueAt: new Date(0), items: JSON.stringify([{ product: { id: 'p1' }, quantity: 1 }])
+    }));
+    await request(app).post('/api/orders/TRX-1/update-status').set(adminCookie).send({ status: 'Paid' }).expect(409);
+    expect(db.order.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ status: 'Expired' })
+    }));
+    expect(db.product.updateMany).toHaveBeenCalledExactlyOnceWith({ where: { id: 'p1' }, data: { stock: { increment: 1 } } });
+  });
+
+  it('keeps a paid order reserved after the original payment deadline', async () => {
+    db.order.findUnique.mockResolvedValue(order({ status: 'Paid', paymentDueAt: new Date(0) }));
+    await request(app).post('/api/orders/TRX-1/update-status')
+      .set(adminCookie).send({ status: 'Cancelled' }).expect(409);
+    expect(db.product.updateMany).not.toHaveBeenCalled();
+  });
+
+  it.each(['Paid', 'Processing', 'Shipped', 'Delivered'])('blocks manual %s while QRIS is pending', async status => {
+    db.order.findUnique.mockResolvedValue(order({
+      paymentDueAt: new Date(Date.now() + 60_000),
+      paymentDetails: JSON.stringify({ midtransSandbox: { id: 'fixture-qris', channel: 'other_qris' } }),
+    }));
+    await request(app).post('/api/orders/TRX-1/update-status')
+      .set(adminCookie).send({ status, trackingNumber: 'TEST' }).expect(409);
+    expect(db.order.updateMany).not.toHaveBeenCalled();
+    expect(db.product.updateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('Midtrans sandbox payment links', () => {
+  it('locks final shipping, creates a fixed link, and reuses it on retry', async () => {
+    vi.stubEnv('MIDTRANS_SANDBOX_SERVER_KEY', 'SB-Mid-server-test');
+    const paymentDueAt = new Date(Date.now() + 3_600_000);
+    let stored = order({ subtotal: 100_000, shippingFee: 9_000, paymentDueAt });
+    db.order.findUnique.mockImplementation(async () => stored);
+    db.order.findUniqueOrThrow.mockImplementation(async () => stored);
+    db.order.updateMany.mockImplementation(async ({ data }) => {
+      stored = { ...stored, ...data };
+      return { count: 1 };
+    });
+    const provider = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      const body = JSON.parse(String(init?.body));
+      const start = Date.parse(body.expiry.start_time.replace(' ', 'T').replace(' +0700', '+07:00'));
+      expect(start + body.expiry.duration * 60_000).toBe(Math.floor(+paymentDueAt / 1_000) * 1_000 - 15 * 60_000);
+      expect(body).toMatchObject({ transaction_details: { gross_amount: 112_000 }, enabled_payments: ['other_qris'], usage_limit: 1 });
+      expect(body.custom_field1).toBe('TRX-1');
+      expect(body.expiry.unit).toBe('minutes');
+      expect(body).not.toHaveProperty('dynamic_amount');
+      expect(body).not.toHaveProperty('customer_details');
+      const id = body.transaction_details.order_id;
+      return Response.json({ order_id: id, payment_url: `https://app.sandbox.midtrans.com/payment-links/${id}-provider-suffix` });
+    });
+    const create = (shippingFee: number) => request(app).post('/api/orders/TRX-1/payment-link')
+      .set(adminCookie).send({ shippingFee, channel: 'other_qris' });
+    try {
+      const first = await create(12_000).expect(200);
+      const retry = await create(12_000).expect(200);
+      await create(13_000).expect(409);
+      expect(first.body).toMatchObject({ shippingFee: 12_000, total: 112_000, status: 'Pending' });
+      expect(retry.body.paymentDetails.midtrans.url).toBe(first.body.paymentDetails.midtrans.url);
+      expect(provider).toHaveBeenCalledTimes(1);
+    } finally {
+      provider.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('rejects unauthenticated and overdue payment link requests', async () => {
+    vi.stubEnv('MIDTRANS_SANDBOX_SERVER_KEY', 'SB-Mid-server-test');
+    const endpoint = '/api/orders/TRX-1/payment-link';
+    try {
+      await request(app).post(endpoint).set(adminOrigin).send({}).expect(401);
+      await request(app).post(endpoint).set(adminCookie).send({ shippingFee: 0, channel: 'bni_va' }).expect(400);
+      db.order.findUnique.mockResolvedValue(order({ paymentDueAt: new Date(0) }));
+      await request(app).post(endpoint).set(adminCookie).send({ shippingFee: 0 }).expect(409);
+      db.order.findUnique.mockResolvedValue(order({ subtotal: 100, paymentDueAt: new Date(Date.now() + 10 * 60_000) }));
+      await request(app).post(endpoint).set(adminCookie).send({ shippingFee: 0 }).expect(409);
+      expect(db.order.updateMany).not.toHaveBeenCalled();
+    } finally { vi.unstubAllEnvs(); }
+  });
+
+  it('opens a first payment window for old pending WhatsApp orders without a deadline', async () => {
+    let stored = order({ paymentMethod: 'WhatsApp', subtotal: 120_000, paymentDueAt: null });
+    db.order.findUnique.mockImplementation(async () => stored);
+    db.order.findUniqueOrThrow.mockImplementation(async () => stored);
+    db.order.updateMany.mockImplementation(async ({ data }) => {
+      stored = { ...stored, ...data };
+      return { count: 1 };
+    });
+    const provider = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      const id = JSON.parse(String(init?.body)).transaction_details.order_id;
+      return Response.json({ order_id: id, payment_url: 'https://app.sandbox.midtrans.com/payment-links/' + id });
+    });
+    try {
+      const result = await request(app).post('/api/orders/TRX-1/payment-link').set(adminCookie).send({ shippingFee: 0 }).expect(200);
+      expect(result.body.paymentMethod).toBe('QRIS');
+      expect(Date.parse(result.body.paymentDueAt)).toBeGreaterThan(Date.now() + 23 * 3600_000);
+      expect(db.product.updateMany).not.toHaveBeenCalled();
+    } finally { provider.mockRestore(); }
+  });
+
+  it('recovers an existing QRIS link after a duplicate response from Midtrans', async () => {
+    vi.stubEnv('MIDTRANS_SANDBOX_SERVER_KEY', 'SB-Mid-server-test');
+    const paymentDueAt = new Date(Date.now() + 3_600_000);
+    const link = { id: 'fixture-qris', channel: 'other_qris', expiresAt: new Date(Math.floor(+paymentDueAt / 1000) * 1000 - 15 * 60_000).toISOString() };
+    const url = `https://app.sandbox.midtrans.com/payment-links/${link.id}`;
+    const stored = order({ paymentDueAt, paymentDetails: JSON.stringify({ midtransSandbox: link }) });
+    db.order.findUnique.mockResolvedValue(stored);
+    db.order.findUniqueOrThrow.mockResolvedValue({ ...stored, paymentDetails: JSON.stringify({ midtransSandbox: { ...link, url } }) });
+    const provider = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({}, { status: 409 }))
+      .mockResolvedValueOnce(Response.json({ ...qrDetails, order_id: link.id, gross_amount: 100, custom_field1: stored.id,
+        expires_at: link.expiresAt, payment_link_url: url }));
+    try {
+      db.order.findUnique.mockResolvedValue({ ...stored, subtotal: 100, total: 100 });
+      const response = await request(app).post('/api/orders/TRX-1/payment-link')
+        .set(adminCookie).send({ shippingFee: 0 }).expect(200);
+      expect(response.body.paymentDetails.midtrans.url).toBe(url);
+      expect(provider).toHaveBeenLastCalledWith(`https://api.sandbox.midtrans.com/v1/payment-links/${link.id}`, expect.anything());
+    } finally {
+      provider.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it.each([
+    ['PENDING', null, false], ['CAPTURE', null, false], ['SETTLEMENT', 'Paid', false], ['EXPIRE', 'Expired', true],
+  ])('handles %s QRIS at the stock release boundary', async (payment_status, status, releasesStock) => {
+    vi.stubEnv('MIDTRANS_SANDBOX_SERVER_KEY', 'SB-Mid-server-test');
+    vi.stubEnv('CRON_SECRET', 'sandbox-cron-test');
+    const link = { id: 'fixture-qris', channel: 'other_qris', expiresAt: new Date(0).toISOString() };
+    db.order.findMany.mockImplementation(async ({ where }) => where.AND.paymentDetails ? [order({ total: 100, paymentDueAt: new Date(0),
+      paymentDetails: JSON.stringify({ midtransSandbox: link }), items: JSON.stringify([{ product: { id: 'p1' }, quantity: 1 }]),
+    })] : []);
+    const provider = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({
+      ...qrDetails, order_id: link.id, gross_amount: 100, usage: payment_status === 'SETTLEMENT' ? 1 : 0,
+      purchases: [{ ...qrPurchase, amount_value: 100, payment_status }],
+    }));
+    try {
+      const sweep = () => request(app).get('/api/cron/expire-orders').set('Authorization', 'Bearer sandbox-cron-test').expect(200);
+      expect((await sweep()).body.released).toBe(releasesStock ? 1 : 0);
+      if (status) expect(db.order.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status }) }));
+      else expect(db.order.updateMany).not.toHaveBeenCalled();
+      if (releasesStock) {
+        db.order.updateMany.mockResolvedValueOnce({ count: 0 });
+        expect((await sweep()).body.released).toBe(0);
+      }
+      expect(db.product.updateMany).toHaveBeenCalledTimes(releasesStock ? 1 : 0);
+    } finally {
+      provider.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('releases a newer overdue reservation behind 50 unresolved QRIS orders with the same deadline', async () => {
+    vi.stubEnv('MIDTRANS_SANDBOX_SERVER_KEY', 'SB-Mid-server-test');
+    vi.stubEnv('CRON_SECRET', 'sandbox-cron-test');
+    const paymentDueAt = new Date(0);
+    const link = { id: 'fixture-qris', channel: 'other_qris', expiresAt: paymentDueAt.toISOString() };
+    const firstPage = Array.from({ length: 50 }, (_, index) => order({
+      id: `order-${String(index).padStart(2, '0')}`, paymentDueAt, total: 100,
+      paymentDetails: JSON.stringify({ midtransSandbox: link }),
+    }));
+    const last = order({ id: 'order-50', paymentDueAt, total: 100,
+      paymentDetails: JSON.stringify({ midtransSandbox: { ...link, id: 'last' } }),
+      items: JSON.stringify([{ product: { id: 'p1' }, quantity: 1 }]),
+    });
+    db.order.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce(firstPage).mockResolvedValueOnce([last]);
+    let active = 0;
+    let peak = 0;
+    const provider = vi.spyOn(globalThis, 'fetch').mockImplementation(async url => {
+      active++;
+      peak = Math.max(peak, active);
+      await Promise.resolve();
+      active--;
+      const id = String(url).split('/').pop();
+      return Response.json({ ...qrDetails, order_id: id, gross_amount: 100,
+        purchases: [{ ...qrPurchase, amount_value: 100, payment_status: id === 'last' ? 'EXPIRE' : 'PENDING' }] });
+    });
+    try {
+      const response = await request(app).get('/api/cron/expire-orders')
+        .set('Authorization', 'Bearer sandbox-cron-test').expect(200);
+      expect(response.body).toMatchObject({ released: 1, failed: 0 });
+      expect(peak).toBe(4);
+      expect(db.order.findMany).toHaveBeenNthCalledWith(3, expect.objectContaining({
+        orderBy: [{ paymentDueAt: 'asc' }, { id: 'asc' }], take: 50,
+        where: expect.objectContaining({ OR: [
+          { paymentDueAt: { gt: paymentDueAt } },
+          { paymentDueAt, id: { gt: 'order-49' } },
+        ] }),
+      }));
+      expect(db.product.updateMany).toHaveBeenCalledExactlyOnceWith({ where: { id: 'p1' }, data: { stock: { increment: 1 } } });
+    } finally {
+      provider.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
+describe('Midtrans Sandbox webhook', () => {
+  it('ignores unverified notifications and marks a verified purchase Paid only once', async () => {
+    vi.stubEnv('MIDTRANS_SANDBOX_SERVER_KEY', 'SB-Mid-server-test');
+    const id = 'TRX-ABCD1234';
+    const link = { id: 'fixture-qris', channel: 'other_qris' };
+    let stored = order({ id, total: 112_000, paymentDetails: JSON.stringify({ midtransSandbox: link }) });
+    db.order.findUnique.mockImplementation(async () => stored);
+    db.order.updateMany.mockImplementation(async ({ data }) => {
+      stored = { ...stored, ...data };
+      return { count: 1 };
+    });
+    const provider = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({
+      ...qrDetails, order_id: link.id, gross_amount: 112_000, usage: 1,
+      purchases: [{ ...qrPurchase, amount_value: 112_000, payment_status: 'SETTLEMENT' }],
+    }));
+    const notify = (purchaseId: string, status: string, extra = {}) => request(app).post('/api/webhooks/midtrans')
+      .set('Host', 'store.example').send({
+        custom_field1: id, order_id: purchaseId, transaction_status: status,
+        payment_type: 'qris', currency: 'IDR', status_code: '200', gross_amount: '112000.00',
+        signature_key: createHash('sha512').update(purchaseId + '200112000.00sandbox-signature-test').digest('hex'),
+        ...extra,
+      });
+    try {
+      await notify('purchase-1', 'settlement', { signature_key: '0'.repeat(128) }).expect(403);
+      await notify('purchase-1', 'settlement', { fraud_status: 'deny' }).expect(409);
+      await notify('purchase-1', 'settlement', { currency: 'USD' }).expect(409);
+      await notify('purchase-1', 'settlement', { payment_type: 'bank_transfer' }).expect(409);
+      expect(provider).not.toHaveBeenCalled();
+      await notify('purchase-1', 'pending').expect(204);
+      await notify('purchase-1', 'expire').expect(204);
+      provider.mockResolvedValueOnce(Response.json({ ...qrDetails, order_id: link.id, gross_amount: 112_000,
+        purchases: [{ ...qrPurchase, payment_status: 'SETTLEMENT', amount_value: 100 }] }));
+      await notify('purchase-1', 'settlement').expect(503);
+      await notify('wrong-purchase', 'settlement').expect(409);
+      expect(db.order.updateMany).not.toHaveBeenCalled();
+      db.order.updateMany.mockResolvedValueOnce({ count: 0 });
+      await notify('purchase-1', 'settlement').expect(503);
+      await notify('purchase-1', 'settlement').expect(204);
+      await notify('purchase-1', 'settlement').expect(204);
+      expect(stored.status).toBe('Paid');
+      expect(JSON.parse(stored.trackingHistory)).toHaveLength(1);
+      expect(db.order.updateMany).toHaveBeenCalledTimes(2);
+      expect(db.product.updateMany).not.toHaveBeenCalled();
+    } finally {
+      provider.mockRestore();
+      vi.unstubAllEnvs();
+    }
   });
 });
 
 describe('POST /api/auth/forgot-password', () => {
-  it('never returns the reset link in production and normalizes the email', async () => {
+  it('reports the email service as unavailable when there is no configuration', async () => {
     vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('RESEND_API_KEY', '');
     try {
-      const res = await request(app).post('/api/auth/forgot-password').send({ email: ' Budi@Mail.com ' }).expect(200);
+      const res = await request(app).post('/api/auth/forgot-password').send({ email: ' Budi@Mail.com ' }).expect(503);
       expect(res.body.resetLink).toBeUndefined();
     } finally {
       vi.unstubAllEnvs();
     }
-    expect(db.user.findUnique).toHaveBeenCalledWith({ where: { email: 'budi@mail.com' } });
+  });
+
+  it('records a provider rejection and keeps the public reply neutral', async () => {
+    vi.stubEnv('RESEND_API_KEY', 'test');
+    vi.stubEnv('BASE_URL', 'https://shop.example');
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    sendMail.mockResolvedValue({ data: null, error: { name: 'validation_error', message: 'Rejected', statusCode: 400 } });
+    db.user.findUnique.mockResolvedValueOnce({ id: 'u1', email: 'budi@mail.com', password: 'existing-hash' }).mockResolvedValueOnce(null);
+    try {
+      const rejected = await request(app).post('/api/auth/forgot-password').send({ email: 'budi@mail.com' }).expect(202);
+      const unknown = await request(app).post('/api/auth/forgot-password').send({ email: 'unknown@example.test' }).expect(202);
+      expect(rejected.body).toEqual(unknown.body);
+      expect(log).toHaveBeenCalledWith('Email was not accepted by the configured provider.');
+    } finally {
+      log.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('emails a reset link that can authorize only one password change', async () => {
+    vi.stubEnv('RESEND_API_KEY', 'test');
+    vi.stubEnv('BASE_URL', 'https://shop.example');
+    let password = await bcrypt.hash('OldPassword1', 4);
+    db.user.findUnique.mockImplementation(async () => ({ id: 'u1', name: 'Budi', email: 'budi@mail.com', password }));
+    db.user.updateMany.mockImplementation(async ({ where, data }: any) => {
+      if (where.password !== password) return { count: 0 };
+      password = data.password;
+      return { count: 1 };
+    });
+    try {
+      const response = await request(app).post('/api/auth/forgot-password').send({ email: ' Budi@Mail.com ' }).expect(202);
+      expect(response.body.resetLink).toBeUndefined();
+      expect(sendMail.mock.calls[0][0].to).toBe('budi@mail.com');
+      const html = sendMail.mock.calls[0][0].html;
+      const token = new URLSearchParams(new URL(html.match(/href="([^"]+)"/)![1]).hash.slice(1)).get('token');
+      expect(token).toBeTruthy();
+      await request(app).post('/api/auth/reset-password').send({ token, password: 'NewPassword1' }).expect(200);
+      expect(await bcrypt.compare('NewPassword1', password)).toBe(true);
+      await request(app).post('/api/auth/reset-password').send({ token, password: 'NewPassword2' }).expect(400);
+      expect(await bcrypt.compare('NewPassword1', password)).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
+
+describe('order cleanup regressions', () => {
+  it('preserves order data and serializes JSON fields on both order lists', async () => {
+    const createdAt = new Date('2026-12-20T10:00:00Z');
+    const items = [{ product: { id: 'p1', name: 'Kampas Rem' }, quantity: 2 }];
+    const trackingHistory = [{ status: 'Pending' }];
+    db.order.findMany.mockResolvedValue([order({
+      createdAt, items: JSON.stringify(items),
+      paymentDetails: '{"paidAt":"2026-12-20"}', trackingHistory: JSON.stringify(trackingHistory)
+    })]);
+    for (const [path, headers] of [['/api/orders', adminCookie], ['/api/orders/customer', bearer(customerToken())]] as const) {
+      const res = await request(app).get(path).set(headers).expect(200);
+      expect(res.body[0]).toMatchObject({
+        id: 'TRX-1', items, paymentDetails: { paidAt: '2026-12-20' },
+        trackingHistory, createdAt: createdAt.toISOString()
+      });
+    }
+  });
+
+  it('builds revenue charts without parsing unused order items', async () => {
+    db.order.findMany.mockResolvedValue([order({ status: 'Paid', subtotal: 125000, items: 'invalid legacy JSON' })]);
+    const res = await request(app).get('/api/admin/sales-chart').set(adminCookie).expect(200);
+    for (const period of ['weekly', 'monthly', 'yearly']) {
+      expect(res.body[period].reduce((sum: number, point: any) => sum + point.revenue, 0)).toBe(125000);
+      expect(res.body[period].reduce((sum: number, point: any) => sum + point.orders, 0)).toBe(1);
+    }
+  });
+
+  it('removes the tracking simulation endpoint without changing orders', async () => {
+    await request(app).post('/api/orders/TRX-1/simulate-tracking').set(adminCookie).expect(404);
+    expect(db.order.update).not.toHaveBeenCalled();
+  });
+
+  it('keeps manual status updates and real tracking numbers', async () => {
+    db.order.findUnique.mockResolvedValue(order());
+    db.order.findUniqueOrThrow.mockImplementation(async () => order(db.order.updateMany.mock.calls[0][0].data));
+    const res = await request(app).post('/api/orders/TRX-1/update-status')
+      .set(adminCookie).send({ status: 'Shipped', trackingNumber: 'JNE123456789' }).expect(200);
+    expect(res.body).toMatchObject({ status: 'Shipped', trackingNumber: 'JNE123456789', items: [] });
+    expect(res.body.trackingHistory[0].description).toContain('JNE123456789');
   });
 });

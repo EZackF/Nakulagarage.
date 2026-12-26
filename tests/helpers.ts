@@ -2,14 +2,18 @@ import { vi } from 'vitest';
 import jwt from 'jsonwebtoken';
 
 const model = () => ({
-  findMany: vi.fn(), findUnique: vi.fn(), findFirst: vi.fn(),
-  create: vi.fn(), update: vi.fn(), updateMany: vi.fn(), delete: vi.fn(),
+  findMany: vi.fn(), findUnique: vi.fn(), findUniqueOrThrow: vi.fn(), findFirst: vi.fn(),
+  create: vi.fn(), update: vi.fn(), updateMany: vi.fn(), delete: vi.fn(), deleteMany: vi.fn(),
 });
 
 export const db: any = {
   product: model(),
   order: model(),
   user: model(),
+  adminSession: model(),
+  adminLoginLimit: model(),
+  $executeRaw: vi.fn(),
+  $queryRaw: vi.fn(),
   $transaction: vi.fn((fn: any) => fn(db)),
 };
 

@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import {
-  AlertCircle, ArrowLeft, CheckCircle2, Clock, Eye, EyeOff, Heart, KeyRound, Loader2,
-  Lock, Mail, MapPin, Phone, ShieldCheck, Sparkles, Truck, User, X,
+  AlertCircle, ArrowLeft, CheckCircle2, Eye, EyeOff, KeyRound, Loader2,
+  Lock, Mail, MapPin, Phone, User, X,
 } from 'lucide-react';
 
 export type AuthMode = 'login' | 'register' | 'forgot' | 'reset';
@@ -14,7 +14,6 @@ interface AuthScreenProps {
   onClose: () => void;
   isLoading: boolean;
   error: string;
-  devResetLink: string | null;
   email: string; setEmail: (v: string) => void;
   password: string; setPassword: (v: string) => void;
   name: string; setName: (v: string) => void;
@@ -22,14 +21,6 @@ interface AuthScreenProps {
   address: string; setAddress: (v: string) => void;
   token: string; setToken: (v: string) => void;
 }
-
-const BENEFITS = [
-  { icon: CheckCircle2, title: 'Checkout sekali klik', desc: 'Alamat & pengiriman otomatis terisi, tanpa isi form ulang.' },
-  { icon: Sparkles, title: 'Diskon member 5%', desc: 'Harga khusus member untuk semua part di katalog.' },
-  { icon: Truck, title: 'Lacak paket real-time', desc: 'Pantau posisi kiriman part kamu sampai di bengkel.' },
-  { icon: Clock, title: 'Riwayat pesanan rapi', desc: 'Semua order tercatat, gampang dipesan ulang.' },
-  { icon: Heart, title: 'Wishlist tersimpan', desc: 'Simpan part incaran dan pantau stoknya kapan saja.' },
-];
 
 /** Aturan password sama dengan validasi di server (app.ts /api/auth/register). */
 const PASSWORD_RULES = [
@@ -42,15 +33,8 @@ const PASSWORD_RULES = [
 const isValidEmail = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v.trim());
 
 export default function AuthScreen(props: AuthScreenProps) {
-  const { mode, onSwitchMode, onSubmit, onClose, isLoading, error, devResetLink } = props;
-  const [benefitIdx, setBenefitIdx] = useState(0);
+  const { mode, onSwitchMode, onSubmit, onClose, isLoading, error } = props;
   const [touched, setTouched] = useState<Record<string, boolean>>({});
-
-  // Benefit berganti otomatis
-  useEffect(() => {
-    const t = setInterval(() => setBenefitIdx((i) => (i + 1) % BENEFITS.length), 3500);
-    return () => clearInterval(t);
-  }, []);
 
   // Escape menutup layar sign in
   useEffect(() => {
@@ -65,7 +49,7 @@ export default function AuthScreen(props: AuthScreenProps) {
   const isTab = mode === 'login' || mode === 'register';
 
   const heading = {
-    login: { title: 'Selamat datang kembali', sub: 'Masuk untuk checkout kilat dan lacak pesananmu.' },
+    login: { title: 'Selamat datang kembali', sub: 'Masuk untuk melihat wishlist dan riwayat pesanan.' },
     register: { title: 'Buat akun gratis', sub: 'Daftar sekali, nikmati diskon member di setiap belanja.' },
     forgot: { title: 'Lupa password?', sub: 'Masukkan email akunmu, kami kirim link untuk reset.' },
     reset: { title: 'Buat password baru', sub: 'Masukkan token dari email dan password barumu.' },
@@ -79,94 +63,21 @@ export default function AuthScreen(props: AuthScreenProps) {
         aria-label={heading.title}
         className="fixed inset-0 z-[60] h-[100dvh] w-full overflow-y-auto overscroll-contain bg-slate-50 font-sans text-slate-800"
       >
-        <div className="min-h-full w-full grid lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
-          {/* ===== Panel brand (desktop: kiri, HP: header ringkas) ===== */}
-          <aside className="relative overflow-hidden bg-gradient-to-br from-[#80080C] via-[#C01620] to-[#EB1C24] text-white px-5 pt-safe pb-6 lg:px-12 lg:py-12 flex flex-col">
-            <div className="absolute inset-0 opacity-[0.07] bg-[radial-gradient(#fff_1px,transparent_1px)] [background-size:18px_18px]" />
-            <motion.div
-              aria-hidden
-              className="absolute -right-24 -bottom-24 w-72 h-72 lg:w-[28rem] lg:h-[28rem] rounded-full border-[28px] border-white/10"
-              animate={{ rotate: 360 }}
-              transition={{ duration: 40, repeat: Infinity, ease: 'linear' }}
-            />
-
-            <div className="relative flex items-center justify-between gap-3 pt-4 lg:pt-0">
-              <button type="button" onClick={onClose} className="flex items-center gap-2.5 group cursor-pointer" aria-label="Kembali ke katalog">
-                <span className="bg-white text-[#EB1C24] font-black text-base w-10 h-10 rounded-[14px] flex items-center justify-center shadow-md group-hover:scale-105 transition">NG</span>
-                <span className="font-extrabold uppercase tracking-tight">NakulaGarage</span>
-              </button>
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="Tutup"
-                className="p-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 transition cursor-pointer lg:hidden"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="relative mt-5 lg:mt-auto">
-              <p className="hidden lg:block text-xs font-mono uppercase tracking-[0.2em] text-red-100/80">Member NakulaGarage</p>
-              <h2 className="hidden lg:block text-4xl font-extrabold leading-tight mt-3 max-w-md">Part klasik incaranmu, sekali klik sampai bengkel.</h2>
-
-              {/* Carousel benefit */}
-              <div className="lg:mt-10 rounded-2xl bg-white/10 backdrop-blur-sm border border-white/15 p-4 min-h-[84px] max-w-md">
-                <AnimatePresence mode="wait">
-                  {(() => {
-                    const b = BENEFITS[benefitIdx];
-                    const Icon = b.icon;
-                    return (
-                      <motion.div
-                        key={benefitIdx}
-                        initial={{ opacity: 0, y: 10 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -10 }}
-                        transition={{ duration: 0.3 }}
-                        className="flex gap-3"
-                      >
-                        <span className="w-10 h-10 shrink-0 rounded-xl bg-white text-[#EB1C24] flex items-center justify-center"><Icon className="w-5 h-5" /></span>
-                        <div>
-                          <p className="font-bold text-sm">{b.title}</p>
-                          <p className="text-xs text-red-50/90 mt-0.5">{b.desc}</p>
-                        </div>
-                      </motion.div>
-                    );
-                  })()}
-                </AnimatePresence>
-              </div>
-              <div className="flex gap-1.5 mt-3" role="tablist" aria-label="Keuntungan member">
-                {BENEFITS.map((b, i) => (
-                  <button
-                    key={b.title}
-                    type="button"
-                    role="tab"
-                    aria-selected={i === benefitIdx}
-                    aria-label={b.title}
-                    onClick={() => setBenefitIdx(i)}
-                    className={`h-1.5 rounded-full transition-all duration-300 cursor-pointer ${i === benefitIdx ? 'w-6 bg-white' : 'w-1.5 bg-white/40 hover:bg-white/70'}`}
-                  />
-                ))}
-              </div>
-            </div>
-
-            <p className="relative hidden lg:flex items-center gap-2 text-xs text-red-100/80 mt-10">
-              <ShieldCheck className="w-4 h-4" /> Data akunmu dienkripsi dan tidak dibagikan ke pihak lain.
-            </p>
-          </aside>
-
-          {/* ===== Form ===== */}
-          <main className="relative flex items-start lg:items-center justify-center px-4 py-6 sm:py-10 lg:px-12 pb-safe">
-            <button
-              type="button"
-              onClick={onClose}
-              className="hidden lg:flex absolute top-6 right-6 items-center gap-1.5 text-xs font-bold text-slate-500 hover:text-[#EB1C24] px-3 py-2 rounded-lg hover:bg-white transition cursor-pointer"
-            >
-              <X className="w-4 h-4" /> Tutup
+        <div className="min-h-full bg-paper">
+          <header className="flex items-center justify-between gap-4 border-b border-white/10 bg-ink px-4 pt-safe text-white sm:px-8">
+            <button type="button" onClick={onClose} className="flex min-h-16 items-center gap-2.5 text-base font-bold cursor-pointer" aria-label="Kembali ke katalog">
+              <span aria-hidden="true" className="grid size-9 place-items-center rounded-md bg-brand text-sm">NG</span>
+              NakulaGarage
             </button>
+            <button type="button" onClick={onClose} aria-label="Tutup" className="grid size-11 place-items-center rounded-md hover:bg-white/10 cursor-pointer">
+              <X className="size-5" />
+            </button>
+          </header>
 
+          <div className="flex justify-center px-4 py-6 sm:py-12">
             <motion.div
               layout
-              className="w-full max-w-md bg-white border border-slate-200 rounded-3xl shadow-xl shadow-slate-200/60 p-5 sm:p-8 -mt-10 lg:mt-0 relative"
+              className="w-full max-w-md bg-white border border-slate-200 rounded-xl p-5 sm:p-8"
             >
               {/* Tab Masuk / Daftar */}
               {isTab ? (
@@ -183,7 +94,7 @@ export default function AuthScreen(props: AuthScreenProps) {
                       {mode === m && (
                         <motion.span
                           layoutId="auth-tab-pill"
-                          className="absolute inset-0 -z-10 rounded-xl bg-[#EB1C24] shadow-md shadow-red-500/30"
+                          className="absolute inset-0 -z-10 rounded-xl bg-brand"
                           transition={{ type: 'spring', stiffness: 500, damping: 35 }}
                         />
                       )}
@@ -195,7 +106,7 @@ export default function AuthScreen(props: AuthScreenProps) {
                 <button
                   type="button"
                   onClick={() => onSwitchMode('login')}
-                  className="flex items-center gap-1.5 text-xs font-bold text-slate-500 hover:text-[#EB1C24] mb-5 cursor-pointer"
+                  className="flex items-center gap-1.5 text-xs font-bold text-slate-500 hover:text-brand mb-5 cursor-pointer"
                 >
                   <ArrowLeft className="w-4 h-4" /> Kembali ke Masuk
                 </button>
@@ -258,30 +169,24 @@ export default function AuthScreen(props: AuthScreenProps) {
 
                     <SubmitButton mode={mode} isLoading={isLoading} disabled={isLoading || !canSubmit(props)} />
 
-                    {mode === 'forgot' && devResetLink && (
-                      <div className="rounded-xl border border-amber-300 bg-amber-50 p-3">
-                        <p className="text-xs font-bold text-amber-800">Mode dev (email belum dikonfigurasi). Link reset:</p>
-                        <a href={devResetLink} className="mt-1 block break-all text-xs font-bold text-[#EB1C24] underline">{devResetLink}</a>
-                      </div>
-                    )}
                   </form>
 
                   {mode === 'login' && (
                     <p className="text-center text-sm text-slate-500 mt-6">
                       Belum punya akun?{' '}
-                      <button type="button" onClick={() => onSwitchMode('register')} className="font-bold text-[#EB1C24] hover:underline cursor-pointer">Daftar gratis</button>
+                      <button type="button" onClick={() => onSwitchMode('register')} className="font-bold text-brand hover:underline cursor-pointer">Daftar gratis</button>
                     </p>
                   )}
                   {mode === 'register' && (
                     <p className="text-center text-sm text-slate-500 mt-6">
                       Sudah punya akun?{' '}
-                      <button type="button" onClick={() => onSwitchMode('login')} className="font-bold text-[#EB1C24] hover:underline cursor-pointer">Masuk</button>
+                      <button type="button" onClick={() => onSwitchMode('login')} className="font-bold text-brand hover:underline cursor-pointer">Masuk</button>
                     </p>
                   )}
                 </motion.div>
               </AnimatePresence>
             </motion.div>
-          </main>
+          </div>
         </div>
       </div>
     </MotionConfig>
@@ -313,7 +218,7 @@ function LoginFields(p: FieldsProps) {
         onChange={p.setPassword}
         autoComplete="current-password"
         labelAction={
-          <button type="button" onClick={() => p.onSwitchMode('forgot')} className="text-xs font-bold text-[#EB1C24] hover:underline cursor-pointer">
+          <button type="button" onClick={() => p.onSwitchMode('forgot')} className="text-xs font-bold text-brand hover:underline cursor-pointer">
             Lupa password?
           </button>
         }
@@ -404,7 +309,7 @@ function Field({
   const ring =
     status === 'invalid' ? 'border-red-300 focus-within:border-red-400 focus-within:ring-red-100'
     : status === 'valid' ? 'border-emerald-300 focus-within:border-emerald-400 focus-within:ring-emerald-100'
-    : 'border-slate-200 focus-within:border-[#EB1C24] focus-within:ring-red-100';
+    : 'border-slate-200 focus-within:border-brand focus-within:ring-red-100';
   const common = {
     id,
     value,
@@ -428,7 +333,7 @@ function Field({
         {labelAction}
       </div>
       <div className={`group flex ${multiline ? 'items-start' : 'items-center'} gap-2.5 bg-slate-50 focus-within:bg-white border rounded-xl px-3.5 py-3 ring-4 ring-transparent transition-all duration-200 ${ring}`}>
-        <Icon className={`w-4 h-4 shrink-0 text-slate-400 group-focus-within:text-[#EB1C24] transition-colors ${multiline ? 'mt-0.5' : ''}`} />
+        <Icon className={`w-4 h-4 shrink-0 text-slate-400 group-focus-within:text-brand transition-colors ${multiline ? 'mt-0.5' : ''}`} />
         {multiline
           ? <textarea rows={2} {...common} className={common.className + ' resize-none'} />
           : <input type={type} inputMode={inputMode} {...common} />}
@@ -557,7 +462,7 @@ function SubmitButton({ mode, isLoading, disabled }: { mode: AuthMode; isLoading
       disabled={disabled}
       whileHover={disabled ? undefined : { y: -1 }}
       whileTap={disabled ? undefined : { scale: 0.98 }}
-      className="w-full flex items-center justify-center gap-2 py-3.5 rounded-xl text-sm font-bold text-white bg-gradient-to-r from-[#C01620] to-[#EB1C24] shadow-lg shadow-red-500/25 hover:shadow-red-500/40 transition-shadow disabled:from-slate-300 disabled:to-slate-300 disabled:shadow-none disabled:cursor-not-allowed cursor-pointer"
+      className="w-full flex items-center justify-center gap-2 py-3.5 rounded-xl text-sm font-bold text-white bg-brand hover:bg-brand-hover transition-colors disabled:bg-slate-300 disabled:cursor-not-allowed cursor-pointer"
     >
       {isLoading ? <><Loader2 className="w-4 h-4 animate-spin" /> {loading}</> : label}
     </motion.button>

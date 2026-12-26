@@ -3,6 +3,9 @@ import { LayoutDashboard, ShoppingBag, PlusCircle, Trash2, Edit, DollarSign, Pac
 import { Product, Order, SalesMetrics, OrderStatus } from '../types';
 import { SPAREPART_CATEGORIES } from './CategoryPanel';
 import { toOfficialCategoryLabel } from '../lib/categoryFilter';
+import { formatPaymentDeadline } from '../lib/orders';
+import MidtransPaymentLink from './MidtransPaymentLink';
+import PaymentStatus from './PaymentStatus';
 import { LineChart, Line, BarChart, Bar, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 
 interface AdminDashboardProps {
@@ -12,7 +15,6 @@ interface AdminDashboardProps {
   onUpdateProduct: (id: string, prodData: Partial<Product>) => Promise<Product | null>;
   onDeleteProduct: (id: string) => Promise<boolean>;
   onUpdateOrderStatus: (id: string, status: OrderStatus, loc?: string, desc?: string, trackingNumber?: string) => Promise<Order | null>;
-  onTriggerSimulation: (id: string) => Promise<Order | null>;
 }
 
 export default function AdminDashboard({
@@ -21,9 +23,9 @@ export default function AdminDashboard({
   onAddProduct,
   onUpdateProduct,
   onDeleteProduct,
-  onUpdateOrderStatus,
-  onTriggerSimulation
+  onUpdateOrderStatus
 }: AdminDashboardProps) {
+  const previousStock = React.useRef(0);
   const [activeTab, setActiveTab] = useState<'overview' | 'orders' | 'inventory'>('overview');
   const [metrics, setMetrics] = useState<SalesMetrics>({
     totalRevenue: 0,
@@ -49,6 +51,8 @@ export default function AdminDashboard({
   const [formCategory, setFormCategory] = useState(SPAREPART_CATEGORIES[0].label);
   const [formPartNumber, setFormPartNumber] = useState('');
   const [formCompatibility, setFormCompatibility] = useState('');
+  const [formFitmentYears, setFormFitmentYears] = useState('');
+  const [formFitmentVariant, setFormFitmentVariant] = useState('');
   const [formStock, setFormStock] = useState('');
   const [formWeight, setFormWeight] = useState('');
   
@@ -75,6 +79,7 @@ export default function AdminDashboard({
   const [orderDescVal, setOrderDescVal] = useState('');
   // DITAMBAHKAN: State untuk input nomor resi manual
   const [orderTrackingVal, setOrderTrackingVal] = useState('');
+  const [savingOrderStatus, setSavingOrderStatus] = useState(false);
 
   // =========================================================================
   // LOGIKA BARU NOTIFIKASI REAL-TIME: Berbasis ID Transaksi Terakhir (Sangat Stabil)
@@ -92,6 +97,15 @@ export default function AdminDashboard({
     fetchMetrics();
     fetchChartData();
   }, [orders, products]);
+
+  useEffect(() => {
+    setViewingOrder(current => {
+      if (!current) return null;
+      const latest = orders.find(order => order.id === current.id);
+      return latest && (latest.status !== current.status || (!current.paymentDetails?.midtrans?.url && latest.paymentDetails?.midtrans?.url))
+        ? latest : current;
+    });
+  }, [orders]);
 
   // NOTIFIKASI REAL-TIME: Efek pendeteksi pesanan baru masuk berbasis ID
   useEffect(() => {
@@ -125,17 +139,9 @@ export default function AdminDashboard({
     return matchesSearch && matchesCategory;
   });
 
-  // Melampirkan token otorisasi ke backend untuk mengambil data metrik secara aman
   const fetchMetrics = async () => {
     try {
-      const token = localStorage.getItem('adminToken');
-      const res = await fetch('/api/metrics', {
-        method: 'GET',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        }
-      });
+      const res = await fetch('/api/metrics');
       const data = await res.json();
       if (res.ok) {
         setMetrics(data);
@@ -149,14 +155,7 @@ export default function AdminDashboard({
   const fetchChartData = async () => {
     setChartLoading(true);
     try {
-      const token = localStorage.getItem('adminToken');
-      const res = await fetch('/api/admin/sales-chart', {
-        method: 'GET',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        }
-      });
+      const res = await fetch('/api/admin/sales-chart');
       const data = await res.json();
       if (res.ok) {
         setSalesWeekly(data.weekly || []);
@@ -180,6 +179,8 @@ export default function AdminDashboard({
     setFormCategory(SPAREPART_CATEGORIES[0].label);
     setFormPartNumber('');
     setFormCompatibility('');
+    setFormFitmentYears('');
+    setFormFitmentVariant('');
     setFormStock('');
     setFormWeight('');
     // DITAMBAHKAN: Reset form dimensi
@@ -193,14 +194,12 @@ export default function AdminDashboard({
 
   // Upload satu file ke backend (/api/upload), backend yang lempar ke Cloudflare R2, balik berupa URL
   const uploadImageFile = async (file: File): Promise<string | null> => {
-    const token = localStorage.getItem('adminToken');
     const formData = new FormData();
     formData.append('file', file);
 
     try {
       const res = await fetch('/api/upload', {
         method: 'POST',
-        headers: { 'Authorization': `Bearer ${token}` }, // Jangan set Content-Type manual, biar browser yang atur boundary FormData-nya
         body: formData,
       });
       const data = await res.json();
@@ -272,7 +271,9 @@ export default function AdminDashboard({
       images: formImages.length > 0 ? formImages : [mainImage],
       category: formCategory,
       partNumber: formPartNumber || 'N/A',
-      compatibility: formCompatibility || 'Toyota Classic AE86',
+      compatibility: formCompatibility,
+      fitmentYears: formFitmentYears,
+      fitmentVariant: formFitmentVariant,
       stock: Number(formStock),
       weight: Number(formWeight) || 500,
       // DITAMBAHKAN: Mengirimkan dimensi produk ke backend
@@ -285,7 +286,9 @@ export default function AdminDashboard({
     };
 
     if (isEditing) {
-      const updated = await onUpdateProduct(isEditing, prodData);
+      const { stock, ...changes } = prodData;
+      const updates = stock === previousStock.current ? changes : { ...changes, stock, previousStock: previousStock.current };
+      const updated = await onUpdateProduct(isEditing, updates);
       if (updated) {
         setSuccessMsg('Suku cadang berhasil diperbarui!');
         resetForm();
@@ -311,6 +314,9 @@ export default function AdminDashboard({
     setFormCategory(toOfficialCategoryLabel(p.category));
     setFormPartNumber(p.partNumber);
     setFormCompatibility(p.compatibility);
+    setFormFitmentYears(p.fitmentYears ?? '');
+    setFormFitmentVariant(p.fitmentVariant ?? '');
+    previousStock.current = p.stock;
     setFormStock(p.stock.toString());
     setFormWeight(p.weight.toString());
     // DITAMBAHKAN: Memuat dimensi lama saat mengedit produk
@@ -328,29 +334,31 @@ export default function AdminDashboard({
     }
   };
 
-  const handleSimulateTrackingClick = async (id: string) => {
-    await onTriggerSimulation(id);
-  };
-
   const handleUpdateStatusSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!updatingOrderId) return;
+    if (!updatingOrderId || savingOrderStatus) return;
 
-    await onUpdateOrderStatus(updatingOrderId, orderStatusVal, orderLocVal, orderDescVal, orderTrackingVal);
-    setUpdatingOrderId(null);
-    setOrderLocVal('');
-    setOrderDescVal('');
-    setOrderTrackingVal('');
+    setSavingOrderStatus(true);
+    try {
+      const updated = await onUpdateOrderStatus(updatingOrderId, orderStatusVal, orderLocVal, orderDescVal, orderTrackingVal);
+      if (updated) setUpdatingOrderId(null);
+    } finally {
+      setSavingOrderStatus(false);
+    }
   };
 
   const lowStockProducts = products.filter(p => p.stock <= 5);
+  const updatingOrder = orders.find(order => order.id === updatingOrderId);
+  const waitingForQRIS = updatingOrder?.status === 'Pending' && updatingOrder.paymentMethod === 'QRIS';
+  const canCancelOrder = updatingOrder?.status === 'Pending';
+  const updatingClosedOrder = updatingOrder?.status === 'Expired' || updatingOrder?.status === 'Cancelled';
 
   return (
     <div className="flex flex-col gap-6 relative">
       
       {/* NOTIFIKASI REAL-TIME: Banner Toast Melayang saat ada order baru masuk */}
       {newOrderAlert && (
-        <div className="fixed top-6 right-6 bg-slate-900 border border-amber-500/30 text-white rounded-2xl p-5 shadow-2xl z-50 flex items-start gap-4 max-w-sm animate-bounce">
+        <div className="fixed top-6 right-6 bg-slate-900 border border-amber-500/30 text-white rounded-2xl p-5 shadow-2xl z-50 flex items-start gap-4 max-w-sm">
           <div className="w-10 h-10 rounded-full bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-500 shrink-0">
             <Bell className="w-5 h-5 text-amber-500 animate-pulse" />
           </div>
@@ -368,7 +376,7 @@ export default function AdminDashboard({
                 setViewingOrder(newOrderAlert);
                 setNewOrderAlert(null);
               }}
-              className="text-[#EB1C24] font-bold mt-2 hover:underline block"
+              className="text-brand font-bold mt-2 hover:underline block"
             >
               Lihat Detail Formulir &rarr;
             </button>
@@ -380,7 +388,7 @@ export default function AdminDashboard({
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
         <div>
           <h2 className="text-lg font-bold text-slate-900 font-sans flex items-center gap-2">
-            <LayoutDashboard className="w-5 h-5 text-[#EB1C24]" /> NakulaGarage Backoffice
+            <LayoutDashboard className="w-5 h-5 text-brand" /> NakulaGarage Backoffice
           </h2>
           <p className="text-xs text-slate-500">Kelola katalog retro, pantau invoice otomatis, dan jalankan simulasi kurir 3PL.</p>
         </div>
@@ -389,7 +397,7 @@ export default function AdminDashboard({
           <button
             onClick={() => setActiveTab('overview')}
             className={`flex-1 md:flex-initial px-4 py-2 rounded-md text-xs font-mono font-bold transition flex items-center gap-1.5 cursor-pointer ${
-              activeTab === 'overview' ? 'bg-[#EB1C24] text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
+              activeTab === 'overview' ? 'bg-brand text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
             }`}
           >
             <Layers className="w-3.5 h-3.5" /> Overview
@@ -397,7 +405,7 @@ export default function AdminDashboard({
           <button
             onClick={() => setActiveTab('orders')}
             className={`flex-1 md:flex-initial px-4 py-2 rounded-md text-xs font-mono font-bold transition flex items-center gap-1.5 cursor-pointer ${
-              activeTab === 'orders' ? 'bg-[#EB1C24] text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
+              activeTab === 'orders' ? 'bg-brand text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
             }`}
           >
             <ShoppingBag className="w-3.5 h-3.5" /> Transaksi ({orders.length})
@@ -405,7 +413,7 @@ export default function AdminDashboard({
           <button
             onClick={() => setActiveTab('inventory')}
             className={`flex-1 md:flex-initial px-4 py-2 rounded-md text-xs font-mono font-bold transition flex items-center gap-1.5 cursor-pointer ${
-              activeTab === 'inventory' ? 'bg-[#EB1C24] text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
+              activeTab === 'inventory' ? 'bg-brand text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
             }`}
           >
             <Package className="w-3.5 h-3.5" /> Stok & Katalog
@@ -457,11 +465,11 @@ export default function AdminDashboard({
             <div className="bg-white border border-slate-200 rounded-xl p-5 flex items-center justify-between shadow-sm">
               <div>
                 <p className="text-xs font-mono text-slate-500 uppercase">Peringatan Stok Low</p>
-                <h3 className={`text-xl font-bold mt-1 font-sans ${lowStockProducts.length > 0 ? 'text-[#EB1C24] animate-pulse' : 'text-slate-900'}`}>
+                <h3 className={`text-xl font-bold mt-1 font-sans ${lowStockProducts.length > 0 ? 'text-brand animate-pulse' : 'text-slate-900'}`}>
                   {lowStockProducts.length} Items
                 </h3>
               </div>
-              <div className="w-10 h-10 rounded-full bg-red-50 border border-red-200 flex items-center justify-center text-[#EB1C24]">
+              <div className="w-10 h-10 rounded-full bg-red-50 border border-red-200 flex items-center justify-center text-brand">
                 <AlertTriangle className="w-5 h-5" />
               </div>
             </div>
@@ -473,9 +481,9 @@ export default function AdminDashboard({
             <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
               <div className="flex items-center justify-between mb-4">
                 <h3 className="text-sm font-bold text-slate-900 font-sans uppercase tracking-wider flex items-center gap-1.5">
-                  <Activity className="w-4 h-4 text-[#EB1C24]" /> Penjualan Mingguan (7 Hari Terakhir)
+                  <Activity className="w-4 h-4 text-brand" /> Penjualan Mingguan (7 Hari Terakhir)
                 </h3>
-                {chartLoading && <div className="animate-pulse flex items-center gap-1 text-xs text-slate-500"><div className="w-4 h-4 border-2 border-[#EB1C24] border-t-transparent rounded-full" /> Memuat...</div>}
+                {chartLoading && <div className="animate-pulse flex items-center gap-1 text-xs text-slate-500"><div className="w-4 h-4 border-2 border-brand border-t-transparent rounded-full" /> Memuat...</div>}
               </div>
               {salesWeekly.length === 0 ? (
                 <p className="text-xs text-slate-400 italic py-8 text-center">Belum ada data penjualan mingguan.</p>
@@ -494,10 +502,10 @@ export default function AdminDashboard({
                     <Line 
                       type="monotone" 
                       dataKey="revenue" 
-                      stroke="#EB1C24" 
+                      stroke="var(--color-brand)"
                       strokeWidth={2} 
-                      dot={{ r: 4, fill: '#EB1C24', strokeWidth: 2 }}
-                      activeDot={{ r: 6, fill: '#EB1C24' }}
+                      dot={{ r: 4, fill: 'var(--color-brand)', strokeWidth: 2 }}
+                      activeDot={{ r: 6, fill: 'var(--color-brand)' }}
                       name="Omset (Rp)"
                     />
                     <Line 
@@ -520,7 +528,7 @@ export default function AdminDashboard({
             <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
               <div className="flex items-center justify-between mb-4">
                 <h3 className="text-sm font-bold text-slate-900 font-sans uppercase tracking-wider flex items-center gap-1.5">
-                  <BarChart3 className="w-4 h-4 text-[#EB1C24]" /> Penjualan Bulanan (12 Bulan Terakhir)
+                  <BarChart3 className="w-4 h-4 text-brand" /> Penjualan Bulanan (12 Bulan Terakhir)
                 </h3>
               </div>
               {salesMonthly.length === 0 ? (
@@ -537,7 +545,7 @@ export default function AdminDashboard({
                       labelFormatter={(label) => `Bulan: ${label}`}
                     />
                     <Legend />
-                    <Bar dataKey="revenue" fill="#EB1C24" radius={[4, 4, 0, 0]} name="Omset (Rp)" />
+                    <Bar dataKey="revenue" fill="var(--color-brand)" radius={[4, 4, 0, 0]} name="Omset (Rp)" />
                     <Bar dataKey="orders" fill="#3b82f6" radius={[4, 4, 0, 0]} name="Jumlah Order" />
                   </BarChart>
                 </ResponsiveContainer>
@@ -548,7 +556,7 @@ export default function AdminDashboard({
             <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
               <div className="flex items-center justify-between mb-4">
                 <h3 className="text-sm font-bold text-slate-900 font-sans uppercase tracking-wider flex items-center gap-1.5">
-                  <TrendingUp className="w-4 h-4 text-[#EB1C24]" /> Penjualan Tahunan (5 Tahun Terakhir)
+                  <TrendingUp className="w-4 h-4 text-brand" /> Penjualan Tahunan (5 Tahun Terakhir)
                 </h3>
               </div>
               {salesYearly.length === 0 ? (
@@ -558,8 +566,8 @@ export default function AdminDashboard({
                   <AreaChart data={salesYearly} margin={{ top: 5, right: 30, left: 20, bottom: 5 }}>
                     <defs>
                       <linearGradient id="colorRevenue" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#EB1C24" stopOpacity={0.3}/>
-                        <stop offset="95%" stopColor="#EB1C24" stopOpacity={0}/>
+                        <stop offset="5%" stopColor="var(--color-brand)" stopOpacity={0.3}/>
+                        <stop offset="95%" stopColor="var(--color-brand)" stopOpacity={0}/>
                       </linearGradient>
                     </defs>
                     <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
@@ -574,7 +582,7 @@ export default function AdminDashboard({
                     <Area 
                       type="monotone" 
                       dataKey="revenue" 
-                      stroke="#EB1C24" 
+                      stroke="var(--color-brand)"
                       strokeWidth={2} 
                       fillOpacity={1} 
                       fill="url(#colorRevenue)"
@@ -602,11 +610,11 @@ export default function AdminDashboard({
                       <div key={idx} className="flex flex-col gap-1">
                         <div className="flex justify-between items-center text-xs">
                           <span className="text-slate-800 font-medium truncate max-w-[240px]">{item.name}</span>
-                          <span className="text-[#EB1C24] font-mono font-bold">Rp {(item?.revenue ?? 0).toLocaleString('id-ID')}</span>
+                          <span className="text-brand font-mono font-bold">Rp {(item?.revenue ?? 0).toLocaleString('id-ID')}</span>
                         </div>
                         <div className="flex items-center gap-3">
                           <div className="flex-1 h-2 bg-slate-100 rounded-full overflow-hidden">
-                            <div className="h-full bg-gradient-to-r from-[#EB1C24] to-red-500 rounded-full" style={{ width: `${pct}%` }} />
+                            <div className="h-full bg-brand rounded-full" style={{ width: `${pct}%` }} />
                           </div>
                           <span className="text-[10px] text-slate-500 font-mono truncate">{item.quantity} Unit</span>
                         </div>
@@ -619,8 +627,8 @@ export default function AdminDashboard({
 
             {/* Critical Low Stock Inventory Warnings */}
             <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
-              <h3 className="text-sm font-bold text-slate-900 mb-4 font-sans uppercase tracking-wider flex items-center gap-1.5 text-[#EB1C24]">
-                <AlertTriangle className="w-4 h-4 text-[#EB1C24]" /> Restock Alert (Sisa &lt;= 5 Pcs)
+              <h3 className="text-sm font-bold text-slate-900 mb-4 font-sans uppercase tracking-wider flex items-center gap-1.5 text-brand">
+                <AlertTriangle className="w-4 h-4 text-brand" /> Restock Alert (Sisa &lt;= 5 Pcs)
               </h3>
 
               <div className="flex flex-col gap-2">
@@ -634,7 +642,7 @@ export default function AdminDashboard({
                         <p className="text-[10px] text-slate-400 mt-1">Part No: {p.partNumber}</p>
                       </div>
                       <div className="text-right">
-                        <span className="px-2 py-0.5 bg-red-50 border border-red-200 text-[#EB1C24] font-bold rounded">
+                        <span className="px-2 py-0.5 bg-red-50 border border-red-200 text-brand font-bold rounded">
                           Sisa: {p.stock} pcs
                         </span>
                       </div>
@@ -666,7 +674,7 @@ export default function AdminDashboard({
                   <th className="py-3 px-4">Total</th>
                   <th className="py-3 px-4">Logistik 3PL</th>
                   <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-4 text-center">Aksi Simulasi</th>
+                  <th className="py-3 px-4 text-center">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-slate-700">
@@ -692,16 +700,16 @@ export default function AdminDashboard({
                       <td className="py-3 px-4 text-[11px] font-sans">
                         <span className="text-slate-800 font-semibold">{o.paymentMethod}</span>
                         {o.paymentMethod === 'Virtual Account' && (
-                          <span className="block text-[9px] text-[#EB1C24] mt-0.5 font-mono">{o.paymentDetails.bankCode}: {o.paymentDetails.vaNumber}</span>
+                          <span className="block text-[9px] text-brand mt-0.5 font-mono">{o.paymentDetails.bankCode}: {o.paymentDetails.vaNumber}</span>
                         )}
                       </td>
-                      <td className="py-3 px-4 text-[#EB1C24] font-bold">
+                      <td className="py-3 px-4 text-brand font-bold">
                         Rp {(o.total ?? 0).toLocaleString('id-ID')}
                       </td>
                       <td className="py-3 px-4 font-sans">
                         <span className="text-slate-800 font-bold">{o.shippingCourier}</span>
                         {o.trackingNumber ? (
-                          <span className="block text-[9px] text-[#EB1C24] mt-0.5 font-mono">{o.trackingNumber}</span>
+                          <span className="block text-[9px] text-brand mt-0.5 font-mono">{o.trackingNumber}</span>
                         ) : (
                           <span className="block text-[9px] text-slate-400 mt-0.5 font-mono">Menunggu pickup</span>
                         )}
@@ -716,8 +724,11 @@ export default function AdminDashboard({
                             ? 'bg-amber-50 text-amber-700 border border-amber-200'
                             : 'bg-slate-100 text-slate-700 border border-slate-200'
                         }`}>
-                          {o.status}
+                          {o.status === 'Cancelled' ? 'Dibatalkan' : o.status === 'Expired' ? 'Lewat Batas Bayar' : o.status}
                         </span>
+                        {o.status === 'Pending' && o.paymentDueAt && (
+                          <p className="mt-1 text-[10px] text-slate-600">{formatPaymentDeadline(o.paymentDueAt)}</p>
+                        )}
                       </td>
                       <td className="py-3 px-4 flex flex-col gap-1 items-stretch max-w-[150px] mx-auto">
                         <button
@@ -726,23 +737,18 @@ export default function AdminDashboard({
                         >
                           <FileText className="w-3 h-3" /> Lihat Formulir
                         </button>
-                        {o.status !== 'Delivered' && (
-                          <button
-                            onClick={() => handleSimulateTrackingClick(o.id)}
-                            className="bg-[#EB1C24] hover:bg-[#CC141B] text-white font-sans text-[10px] font-bold py-1 px-2 rounded transition text-center flex items-center justify-center gap-1 cursor-pointer"
-                          >
-                            <Truck className="w-3.5 h-3.5" /> Maju Kurir ⚡
-                          </button>
-                        )}
-                        <button
+                        {o.status !== 'Cancelled' && o.status !== 'Expired' && !(o.status === 'Pending' && o.paymentDetails?.midtrans) && <button
                           onClick={() => {
                             setUpdatingOrderId(o.id);
-                            setOrderStatusVal(o.status);
+                            setOrderStatusVal(o.status === 'Pending' && o.paymentMethod === 'QRIS' ? 'Cancelled' : o.status);
+                            setOrderLocVal('');
+                            setOrderDescVal('');
+                            setOrderTrackingVal(o.trackingNumber || '');
                           }}
                           className="bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 font-sans text-[10px] py-1 px-2 rounded transition text-center cursor-pointer"
                         >
-                          Ubah Status Manual
-                        </button>
+                          {o.status === 'Pending' && o.paymentMethod === 'QRIS' ? 'Batalkan pesanan' : 'Ubah Status Manual'}
+                        </button>}
                       </td>
                     </tr>
                   ))
@@ -760,7 +766,7 @@ export default function AdminDashboard({
           <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
             <div>
               <h3 className="text-base font-bold text-slate-900 font-sans uppercase tracking-wider flex items-center gap-1.5">
-                <Package className="w-5 h-5 text-[#EB1C24]" /> Katalog Inventori
+                <Package className="w-5 h-5 text-brand" /> Katalog Inventori
               </h3>
               <p className="text-xs text-slate-500 mt-1">Kelola stok, detail suku cadang, unggah foto, dan kecocokan model retro.</p>
             </div>
@@ -769,7 +775,7 @@ export default function AdminDashboard({
                 resetForm();
                 setIsAddingNew(true);
               }}
-              className="px-5 py-3 bg-[#EB1C24] hover:bg-[#CC141B] text-white text-xs font-bold uppercase tracking-wider rounded-xl shadow-md shadow-red-600/10 transition flex items-center gap-2 cursor-pointer self-stretch sm:self-auto justify-center"
+              className="px-5 py-3 bg-brand hover:bg-brand-hover text-white text-xs font-bold uppercase tracking-wider rounded-xl transition flex items-center gap-2 cursor-pointer self-stretch sm:self-auto justify-center"
             >
               <PlusCircle className="w-4 h-4" /> Tambah Suku Cadang Baru
             </button>
@@ -784,13 +790,13 @@ export default function AdminDashboard({
                 placeholder="Cari nama, part number, kategori..."
                 value={productSearch}
                 onChange={(e) => setProductSearch(e.target.value)}
-                className="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm font-mono text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#EB1C24] focus:ring-2 focus:ring-[#EB1C24]/10 transition-all"
+                className="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm font-mono text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/10 transition-all"
               />
             </div>
             <select
               value={categoryFilter}
               onChange={(e) => setCategoryFilter(e.target.value)}
-              className="sm:w-48 px-4 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm font-mono text-slate-800 focus:outline-none focus:border-[#EB1C24] focus:ring-2 focus:ring-[#EB1C24]/10 transition-all"
+              className="sm:w-48 px-4 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm font-mono text-slate-800 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/10 transition-all"
             >
               <option value="">Semua Kategori</option>
               {Array.from(new Set(products.map(p => p.category))).map(cat => (
@@ -829,7 +835,7 @@ export default function AdminDashboard({
                         </div>
                         <div>
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="px-1.5 py-0.5 bg-red-50 text-[#EB1C24] font-mono font-bold text-[9px] border border-red-100 rounded">
+                            <span className="px-1.5 py-0.5 bg-red-50 text-brand font-mono font-bold text-[9px] border border-red-100 rounded">
                               {p.category}
                             </span>
                             <span className="font-mono text-[10px] text-slate-500 font-bold bg-white px-1.5 py-0.5 rounded border border-slate-200">
@@ -845,8 +851,8 @@ export default function AdminDashboard({
 
                       <div className="flex items-center justify-between sm:justify-end gap-6 w-full sm:w-auto font-mono text-xs">
                         <div className="text-left sm:text-right">
-                          <p className="text-[#EB1C24] font-bold text-sm">Rp {(p?.price ?? 0).toLocaleString('id-ID')}</p>
-                          <p className={`text-[10px] mt-1 ${p.stock <= 5 ? 'text-[#EB1C24] font-bold' : 'text-slate-500'}`}>
+                          <p className="text-brand font-bold text-sm">Rp {(p?.price ?? 0).toLocaleString('id-ID')}</p>
+                          <p className={`text-[10px] mt-1 ${p.stock <= 5 ? 'text-brand font-bold' : 'text-slate-500'}`}>
                             Stok: <span className="font-bold">{p.stock}</span> pcs • Berat: {p.weight}g
                           </p>
                           <p className="text-[9px] text-slate-400 font-mono mt-0.5">
@@ -857,7 +863,7 @@ export default function AdminDashboard({
                         <div className="flex items-center gap-2">
                           <button
                             onClick={() => handleEditClick(p)}
-                            className="p-2.5 bg-white border border-slate-200 text-slate-600 hover:border-[#EB1C24] hover:text-[#EB1C24] rounded-lg transition cursor-pointer shadow-xs"
+                            className="p-2.5 bg-white border border-slate-200 text-slate-600 hover:border-brand hover:text-brand rounded-lg transition cursor-pointer shadow-xs"
                             title="Ubah Suku Cadang"
                           >
                             <Edit className="w-4 h-4" />
@@ -886,7 +892,7 @@ export default function AdminDashboard({
                 <div className="p-6 border-b border-slate-200 flex justify-between items-center bg-slate-50 rounded-t-2xl">
                   <div>
                     <h3 className="text-base font-bold text-slate-900 uppercase tracking-wider flex items-center gap-2">
-                      {isEditing ? <Edit className="w-5 h-5 text-[#EB1C24]" /> : <PlusCircle className="w-5 h-5 text-[#EB1C24]" />}
+                      {isEditing ? <Edit className="w-5 h-5 text-brand" /> : <PlusCircle className="w-5 h-5 text-brand" />}
                       {isEditing ? 'Ubah Informasi Suku Cadang JDM' : 'Tambahkan Suku Cadang Baru'}
                     </h3>
                     <p className="text-xs text-slate-500 mt-1">Fokus input detail spesifikasi restorasi suku cadang retro dengan performa optimal.</p>
@@ -907,11 +913,11 @@ export default function AdminDashboard({
                     <div className="lg:col-span-5 flex flex-col gap-4">
                       <div>
                         <label className="text-slate-800 text-xs font-bold uppercase tracking-wider block mb-1">
-                          Galeri Foto Produk ({formImages.length} / 9) <span className="text-[#EB1C24]">*</span>
+                          Galeri Foto Produk ({formImages.length} / 9) <span className="text-brand">*</span>
                         </label>
                         <p className="text-[11px] text-slate-500">Mendukung unggahan maksimal 9 foto. Foto pertama otomatis menjadi cover utama di katalog.</p>
                         {isUploadingImages && (
-                          <p className="text-[11px] text-[#EB1C24] font-semibold mt-1">Mengunggah foto ke cloud storage...</p>
+                          <p className="text-[11px] text-brand font-semibold mt-1">Mengunggah foto ke cloud storage...</p>
                         )}
                       </div>
 
@@ -930,9 +936,9 @@ export default function AdminDashboard({
                       {formImages.length === 0 ? (
                         <label
                           htmlFor="product-images-input"
-                          className="border-2 border-dashed border-slate-300 hover:border-[#EB1C24] rounded-2xl p-8 flex flex-col items-center justify-center gap-3 text-center transition cursor-pointer bg-slate-50 hover:bg-red-50/20 group h-64"
+                          className="border-2 border-dashed border-slate-300 hover:border-brand rounded-2xl p-8 flex flex-col items-center justify-center gap-3 text-center transition cursor-pointer bg-slate-50 hover:bg-red-50/20 group h-64"
                         >
-                          <div className="w-12 h-12 rounded-full bg-white border border-slate-200 group-hover:bg-red-50 flex items-center justify-center text-slate-400 group-hover:text-[#EB1C24] transition shadow-xs">
+                          <div className="w-12 h-12 rounded-full bg-white border border-slate-200 group-hover:bg-red-50 flex items-center justify-center text-slate-400 group-hover:text-brand transition shadow-xs">
                             <Camera className="w-6 h-6" />
                           </div>
                           <div>
@@ -950,7 +956,7 @@ export default function AdminDashboard({
                                 
                                 {/* Primary Cover Stamp */}
                                 {idx === 0 && (
-                                  <span className="absolute top-1 left-1 bg-[#EB1C24] text-white text-[8px] font-bold font-mono px-1.5 py-0.5 rounded shadow-xs uppercase tracking-wider scale-95 origin-top-left">
+                                  <span className="absolute top-1 left-1 bg-brand text-white text-[8px] font-bold font-mono px-1.5 py-0.5 rounded shadow-xs uppercase tracking-wider scale-95 origin-top-left">
                                     Cover Utama
                                   </span>
                                 )}
@@ -962,7 +968,7 @@ export default function AdminDashboard({
                                 <button
                                   type="button"
                                   onClick={() => handleRemoveImage(idx)}
-                                  className="absolute top-1 right-1 p-1 bg-white hover:bg-[#EB1C24] text-slate-700 hover:text-white rounded-full transition shadow-sm cursor-pointer"
+                                  className="absolute top-1 right-1 p-1 bg-white hover:bg-brand text-slate-700 hover:text-white rounded-full transition shadow-sm cursor-pointer"
                                   title="Hapus Foto"
                                 >
                                   <X className="w-3 h-3" />
@@ -974,7 +980,7 @@ export default function AdminDashboard({
                             {formImages.length < 9 && (
                               <label
                                 htmlFor="product-images-input"
-                                className="aspect-square border-2 border-dashed border-slate-300 hover:border-[#EB1C24] rounded-xl flex flex-col items-center justify-center gap-1.5 cursor-pointer transition bg-slate-50 hover:bg-red-50/10 text-slate-400 hover:text-[#EB1C24]"
+                                className="aspect-square border-2 border-dashed border-slate-300 hover:border-brand rounded-xl flex flex-col items-center justify-center gap-1.5 cursor-pointer transition bg-slate-50 hover:bg-red-50/10 text-slate-400 hover:text-brand"
                               >
                                 <Camera className="w-5 h-5" />
                                 <span className="text-[9px] font-bold uppercase tracking-wider font-mono">Tambah Foto</span>
@@ -986,7 +992,7 @@ export default function AdminDashboard({
                             <span className="text-[10px] text-slate-500 font-mono">Bisa tambah foto lagi hingga maksimal 9 foto</span>
                             <label
                               htmlFor="product-images-input"
-                              className="text-[10px] bg-white border border-slate-200 hover:border-[#EB1C24] hover:text-[#EB1C24] font-bold py-1 px-2.5 rounded transition cursor-pointer text-[#EB1C24]"
+                              className="text-[10px] bg-white border border-slate-200 hover:border-brand hover:text-brand font-bold py-1 px-2.5 rounded transition cursor-pointer text-brand"
                             >
                               Buka Finder
                             </label>
@@ -1007,7 +1013,7 @@ export default function AdminDashboard({
                           value={formName}
                           onChange={(e) => setFormName(e.target.value)}
                           placeholder="Contoh: Lampu Depan Sprinter Trueno AE86 Retractable"
-                          className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 text-xs focus:outline-none focus:border-[#EB1C24] focus:ring-1 focus:ring-[#EB1C24] transition font-sans text-sm"
+                          className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 text-xs focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand transition font-sans text-sm"
                         />
                       </div>
 
@@ -1023,7 +1029,7 @@ export default function AdminDashboard({
                               value={formPrice}
                               onChange={(e) => setFormPrice(e.target.value)}
                               placeholder="Contoh: 1200000"
-                              className="w-full bg-slate-50 border border-slate-200 rounded-lg pl-9 pr-3 py-2 text-slate-800 focus:outline-none focus:border-[#EB1C24] focus:ring-1 focus:ring-[#EB1C24] transition font-mono font-bold"
+                              className="w-full bg-slate-50 border border-slate-200 rounded-lg pl-9 pr-3 py-2 text-slate-800 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand transition font-mono font-bold"
                             />
                           </div>
                         </div>
@@ -1035,7 +1041,7 @@ export default function AdminDashboard({
                             value={formStock}
                             onChange={(e) => setFormStock(e.target.value)}
                             placeholder="Contoh: 10"
-                            className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-[#EB1C24] focus:ring-1 focus:ring-[#EB1C24] transition font-mono font-bold"
+                            className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand transition font-mono font-bold"
                           />
                         </div>
                       </div>
@@ -1048,7 +1054,7 @@ export default function AdminDashboard({
                             required
                             value={formCondition}
                             onChange={(e) => setFormCondition(e.target.value as 'New' | 'Used' | 'NOS')}
-                            className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-[#EB1C24] focus:ring-1 focus:ring-[#EB1C24] transition font-sans text-xs"
+                            className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand transition font-sans text-xs"
                           >
                             <option value="New">Baru (New)</option>
                             <option value="Used">Bekas (Used)</option>
@@ -1065,7 +1071,7 @@ export default function AdminDashboard({
                               value={formDiscountPercent}
                               onChange={(e) => setFormDiscountPercent(e.target.value)}
                               placeholder="Contoh: 15 (kosongkan jika tidak diskon)"
-                              className="w-full bg-slate-50 border border-slate-200 rounded-lg pl-3 pr-8 py-2 text-slate-800 focus:outline-none focus:border-[#EB1C24] focus:ring-1 focus:ring-[#EB1C24] transition font-mono font-bold"
+                              className="w-full bg-slate-50 border border-slate-200 rounded-lg pl-3 pr-8 py-2 text-slate-800 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand transition font-mono font-bold"
                             />
                             <span className="absolute right-3 top-2 text-slate-400 font-mono text-[10px]">%</span>
                           </div>
@@ -1084,7 +1090,7 @@ export default function AdminDashboard({
                             value={formPartNumber}
                             onChange={(e) => setFormPartNumber(e.target.value)}
                             placeholder="Contoh: 81510-12160"
-                            className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-[#EB1C24] focus:ring-1 focus:ring-[#EB1C24] transition font-mono"
+                            className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand transition font-mono"
                           />
                         </div>
                         <div className="flex flex-col gap-1">
@@ -1096,38 +1102,51 @@ export default function AdminDashboard({
                               value={formWeight}
                               onChange={(e) => setFormWeight(e.target.value)}
                               placeholder="Contoh: 1200"
-                              className="w-full bg-slate-50 border border-slate-200 rounded-lg pl-3 pr-12 py-2 text-slate-800 focus:outline-none focus:border-[#EB1C24] focus:ring-1 focus:ring-[#EB1C24] transition font-mono"
+                              className="w-full bg-slate-50 border border-slate-200 rounded-lg pl-3 pr-12 py-2 text-slate-800 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand transition font-mono"
                             />
                             <span className="absolute right-3 top-2 text-slate-400 font-mono text-[10px]">Gram</span>
                           </div>
                         </div>
                       </div>
 
-                      {/* Category and Compatibility */}
-                      <div className="grid grid-cols-2 gap-4">
+                      <div className="grid gap-4 sm:grid-cols-2">
                         <div className="flex flex-col gap-1">
                           <label className="text-slate-800 font-bold font-mono">Kategori Suku Cadang</label>
                           <select
                             value={formCategory}
                             onChange={(e) => setFormCategory(e.target.value)}
-                            className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-[#EB1C24] focus:ring-1 focus:ring-[#EB1C24] transition font-sans text-xs"
+                            className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand transition font-sans text-xs"
                           >
                             {categories.map((cat, i) => (
                               <option key={i} value={cat}>{cat}</option>
                             ))}
                           </select>
                         </div>
-                        <div className="flex flex-col gap-1">
-                          <label className="text-slate-800 font-bold font-mono">Kecocokan Mobil</label>
-                          <input
-                            type="text"
-                            value={formCompatibility}
-                            onChange={(e) => setFormCompatibility(e.target.value)}
-                            placeholder="Contoh: Toyota Corolla Levin AE86 GT-Apex"
-                            className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-[#EB1C24] focus:ring-1 focus:ring-[#EB1C24] transition font-sans"
-                          />
-                        </div>
                       </div>
+                      <fieldset className="min-w-0 rounded-lg border border-slate-200 p-3">
+                        <legend className="px-1 font-bold text-slate-800">Kecocokan kendaraan</legend>
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <label className="flex flex-col gap-1 sm:col-span-2">
+                            <span>Model kendaraan</span>
+                            <input value={formCompatibility} onChange={e => setFormCompatibility(e.target.value)}
+                              maxLength={255} placeholder="Contoh: Toyota Corolla Levin AE86"
+                              className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 focus:border-brand focus:outline-none" />
+                          </label>
+                          <label className="flex flex-col gap-1">
+                            <span>Tahun kendaraan</span>
+                            <input value={formFitmentYears} onChange={e => setFormFitmentYears(e.target.value)}
+                              maxLength={64} placeholder="Contoh: 1983–1987"
+                              className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 focus:border-brand focus:outline-none" />
+                          </label>
+                          <label className="flex flex-col gap-1">
+                            <span>Varian kendaraan</span>
+                            <input value={formFitmentVariant} onChange={e => setFormFitmentVariant(e.target.value)}
+                              maxLength={120} placeholder="Contoh: GT-Apex"
+                              className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 focus:border-brand focus:outline-none" />
+                          </label>
+                        </div>
+                        <p className="mt-2 text-xs text-slate-600">Kosongkan detail yang belum bisa dipastikan.</p>
+                      </fieldset>
 
                       {/* DITAMBAHKAN: Kolom Input Baru untuk Dimensi Suku Cadang (Panjang, Lebar, Tinggi) */}
                       <div className="grid grid-cols-3 gap-3">
@@ -1140,7 +1159,7 @@ export default function AdminDashboard({
                               value={formLength}
                               onChange={(e) => setFormLength(e.target.value)}
                               placeholder="cm"
-                              className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-[#EB1C24] transition font-mono"
+                              className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-brand transition font-mono"
                             />
                             <span className="absolute right-2 top-2 text-slate-400 font-mono text-[9px]">cm</span>
                           </div>
@@ -1154,7 +1173,7 @@ export default function AdminDashboard({
                               value={formWidth}
                               onChange={(e) => setFormWidth(e.target.value)}
                               placeholder="cm"
-                              className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-[#EB1C24] transition font-mono"
+                              className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-brand transition font-mono"
                             />
                             <span className="absolute right-2 top-2 text-slate-400 font-mono text-[9px]">cm</span>
                           </div>
@@ -1168,7 +1187,7 @@ export default function AdminDashboard({
                               value={formHeight}
                               onChange={(e) => setFormHeight(e.target.value)}
                               placeholder="cm"
-                              className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-[#EB1C24] transition font-mono"
+                              className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-brand transition font-mono"
                             />
                             <span className="absolute right-2 top-2 text-slate-400 font-mono text-[9px]">m</span>
                           </div>
@@ -1183,7 +1202,7 @@ export default function AdminDashboard({
                           value={formDesc}
                           onChange={(e) => setFormDesc(e.target.value)}
                           placeholder="Berikan spesifikasi teknis restorasi yang mendalam, petunjuk instalasi, dan kondisi fisik suku cadang secara detail..."
-                          className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-[#EB1C24] focus:ring-1 focus:ring-[#EB1C24] transition font-sans text-xs leading-relaxed"
+                          className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand transition font-sans text-xs leading-relaxed"
                         />
                       </div>
 
@@ -1202,7 +1221,7 @@ export default function AdminDashboard({
                     <button
                       type="submit"
                       disabled={isUploadingImages}
-                      className="px-6 py-3 bg-[#EB1C24] hover:bg-[#CC141B] disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold rounded-xl transition flex items-center gap-1.5 cursor-pointer text-xs uppercase tracking-wider"
+                      className="px-6 py-3 bg-brand hover:bg-brand-hover disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold rounded-xl transition flex items-center gap-1.5 cursor-pointer text-xs uppercase tracking-wider"
                     >
                       <Save className="w-4 h-4" />
                       {isUploadingImages ? 'Menunggu Upload Foto...' : (isEditing ? 'Simpan Perubahan Suku Cadang' : 'Publish Suku Cadang Baru')}
@@ -1220,23 +1239,28 @@ export default function AdminDashboard({
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
           <div className="bg-white border border-slate-200 rounded-xl p-6 w-full max-w-md shadow-xl">
             <h3 className="text-sm font-bold text-slate-900 font-sans mb-3 flex items-center gap-1.5 uppercase">
-              <RefreshCcw className="w-4 h-4 text-[#EB1C24]" /> Ubah Status Transaksi {updatingOrderId}
+              <RefreshCcw className="w-4 h-4 text-brand" /> Ubah Status Transaksi {updatingOrderId}
             </h3>
 
             <form onSubmit={handleUpdateStatusSubmit} className="flex flex-col gap-4 text-xs font-mono">
               <div className="flex flex-col gap-1">
-                <label className="text-slate-500">Pilih Status Utama *</label>
+                <label htmlFor="admin-order-status" className="text-slate-500">Pilih Status Utama *</label>
                 <select
+                  id="admin-order-status"
                   value={orderStatusVal}
                   onChange={(e) => setOrderStatusVal(e.target.value as OrderStatus)}
-                  className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 text-xs focus:outline-none focus:border-[#EB1C24]"
+                  className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 text-xs focus:outline-none focus:border-brand"
                 >
-                  <option value="Pending">Pending (Menunggu Pembayaran)</option>
-                  <option value="Paid">Paid (Pembayaran Otomatis Lunas)</option>
-                  <option value="Processing">Processing (Sedang Dipacking)</option>
-                  <option value="Shipped">Shipped (Sudah di Kurir)</option>
-                  <option value="Delivered">Delivered (Telah Diterima)</option>
+                  {!waitingForQRIS && <>
+                    {canCancelOrder && <option value="Pending">Pending (Menunggu Pembayaran)</option>}
+                    {(updatingOrder?.paymentMethod !== 'QRIS' || updatingOrder.status === 'Paid') && <option value="Paid">Paid (Pembayaran Lunas)</option>}
+                    <option value="Processing">Processing (Sedang Dipacking)</option>
+                    <option value="Shipped">Shipped (Sudah di Kurir)</option>
+                    <option value="Delivered">Delivered (Telah Diterima)</option>
+                  </>}
+                  {canCancelOrder && <option value="Cancelled">Batalkan pesanan dan kembalikan stok</option>}
                 </select>
+                {updatingClosedOrder && <p>Pesanan sudah ditutup.</p>}
               </div>
 
               <div className="flex flex-col gap-1">
@@ -1246,7 +1270,7 @@ export default function AdminDashboard({
                   value={orderLocVal}
                   onChange={(e) => setOrderLocVal(e.target.value)}
                   placeholder="Contoh: Jakarta Transit Hub"
-                  className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-[#EB1C24]"
+                  className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-brand"
                 />
               </div>
 
@@ -1257,25 +1281,30 @@ export default function AdminDashboard({
                   value={orderDescVal}
                   onChange={(e) => setOrderDescVal(e.target.value)}
                   placeholder="Contoh: Paket sedang dipindahkan ke armada JNE..."
-                  className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-[#EB1C24]"
+                  className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-brand"
                 />
               </div>
 
               <div className="flex flex-col gap-1">
-                <label className="text-slate-500">Nomor Resi (Opsional)</label>
+                <label htmlFor="order-tracking-number" className="text-slate-600">
+                  Nomor resi kurir {orderStatusVal === 'Shipped' ? '(wajib)' : '(opsional)'}
+                </label>
                 <input
+                  id="order-tracking-number"
                   type="text"
+                  required={orderStatusVal === 'Shipped'}
+                  maxLength={100}
                   value={orderTrackingVal}
                   onChange={(e) => setOrderTrackingVal(e.target.value)}
                   placeholder="Contoh: JNE-1234567890"
-                  className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-[#EB1C24] font-mono text-xs"
+                  className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-brand font-mono text-xs"
                 />
-                <p className="text-[10px] text-slate-400 mt-0.5">Biarkan kosong agar sistem generate otomatis saat status = Shipped</p>
               </div>
 
               <div className="flex gap-2.5 justify-end">
                 <button
                   type="button"
+                  disabled={savingOrderStatus}
                   onClick={() => setUpdatingOrderId(null)}
                   className="px-4 py-2 bg-slate-100 border border-slate-200 hover:bg-slate-200 text-slate-700 rounded-lg transition cursor-pointer"
                 >
@@ -1283,9 +1312,10 @@ export default function AdminDashboard({
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-[#EB1C24] hover:bg-[#CC141B] text-white font-bold rounded-lg transition cursor-pointer"
+                  disabled={savingOrderStatus || updatingClosedOrder || (orderStatusVal === 'Shipped' && !orderTrackingVal.trim())}
+                  className="px-4 py-2 bg-brand hover:bg-brand-hover text-white font-bold rounded-lg transition cursor-pointer"
                 >
-                  Simpan Status
+                  {savingOrderStatus ? 'Menyimpan…' : 'Simpan Status'}
                 </button>
               </div>
             </form>
@@ -1302,7 +1332,7 @@ export default function AdminDashboard({
             <div className="p-6 border-b border-slate-200 flex justify-between items-center bg-slate-50 rounded-t-2xl">
               <div>
                 <h3 className="text-base font-bold text-slate-900 uppercase tracking-wider flex items-center gap-2">
-                  <FileText className="w-5 h-5 text-[#EB1C24]" />
+                  <FileText className="w-5 h-5 text-brand" />
                   Detail Formulir Pemesanan {viewingOrder.id}
                 </h3>
                 <p className="text-xs text-slate-500 mt-1">Data identitas lengkap pembeli dan alamat pengiriman logistik 3PL.</p>
@@ -1331,7 +1361,7 @@ export default function AdminDashboard({
                   <div>
                     <span className="text-slate-400 font-mono">No. Telepon:</span>
                     <p className="font-bold text-slate-900 text-sm mt-0.5 flex items-center gap-1">
-                      <Phone className="w-3.5 h-3.5 text-[#EB1C24]" /> {viewingOrder.customerPhone}
+                      <Phone className="w-3.5 h-3.5 text-brand" /> {viewingOrder.customerPhone}
                     </p>
                   </div>
                   <div className="sm:col-span-2">
@@ -1346,18 +1376,25 @@ export default function AdminDashboard({
               {/* Seksi 2: Alamat Pengiriman (Sangat Sensitif) */}
               <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
                 <h4 className="font-bold text-slate-900 uppercase tracking-wider border-b border-slate-200 pb-1.5 flex items-center gap-1.5">
-                  <MapPin className="w-4 h-4 text-[#EB1C24]" /> Alamat Pengiriman
+                  <MapPin className="w-4 h-4 text-brand" /> Alamat Pengiriman
                 </h4>
                 <div className="text-slate-800 bg-white border border-slate-200 p-4 rounded-lg flex items-start gap-2.5">
-                  <MapPin className="w-5 h-5 text-[#EB1C24] shrink-0 mt-0.5 animate-bounce" />
-                  <p className="font-sans text-sm font-semibold leading-relaxed">{viewingOrder.customerAddress}</p>
+                  <MapPin className="w-5 h-5 text-brand shrink-0 mt-0.5 animate-bounce" />
+                  <div className="font-sans text-sm leading-relaxed">
+                    <p className="font-semibold">{viewingOrder.customerAddress}</p>
+                    <p>{[viewingOrder.destinationCityName, viewingOrder.destinationProvince].filter(Boolean).join(', ')}</p>
+                    <p>{viewingOrder.shippingCourier} {viewingOrder.selectedService}
+                      {viewingOrder.selectedServiceEtd && ` · ${viewingOrder.selectedServiceEtd}`}
+                      {' · '}{viewingOrder.items.reduce((total, item) => total + (item.product.weight || 0) * item.quantity, 0).toLocaleString('id-ID')} g
+                    </p>
+                  </div>
                 </div>
               </div>
 
               {/* Seksi 3: Daftar Suku Cadang JDM yang Dibeli */}
               <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
                 <h4 className="font-bold text-slate-900 uppercase tracking-wider border-b border-slate-200 pb-1.5 flex items-center gap-1.5">
-                  <Package className="w-4 h-4 text-[#EB1C24]" /> Rincian Keranjang Belanja
+                  <Package className="w-4 h-4 text-brand" /> Rincian Keranjang Belanja
                 </h4>
                 <div className="space-y-2">
                   {viewingOrder.items.map((item, idx) => (
@@ -1410,12 +1447,25 @@ export default function AdminDashboard({
                   <div className="h-px bg-slate-200 my-1" />
                   <div className="flex justify-between sm:justify-end sm:gap-4 items-center">
                     <span className="font-sans font-bold text-slate-900">TOTAL NET:</span>
-                    <span className="text-[#EB1C24] font-black text-sm">Rp {(viewingOrder?.total ?? 0).toLocaleString('id-ID')}</span>
+                    <span className="text-brand font-black text-sm">Rp {(viewingOrder?.total ?? 0).toLocaleString('id-ID')}</span>
                   </div>
                 </div>
               </div>
 
             </div>
+
+            {viewingOrder.status === 'Pending' && (
+              <div className="px-6 pb-5">
+                {viewingOrder.paymentDetails.midtrans?.url ? (
+                  <PaymentStatus admin key={viewingOrder.id} order={viewingOrder} token={viewingOrder.paymentToken}
+                    onUpdate={summary => setViewingOrder(current => current?.id === summary.id ? { ...current, ...summary } : current)} />
+                ) : (
+                  <MidtransPaymentLink key={viewingOrder.id} order={viewingOrder} onCreated={updated => {
+                    setViewingOrder(current => current?.id === updated.id ? updated : current);
+                  }} />
+                )}
+              </div>
+            )}
 
             {/* Modal Footer */}
             <div className="p-6 border-t border-slate-200 bg-slate-50 rounded-b-2xl flex justify-end">

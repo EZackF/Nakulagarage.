@@ -20,6 +20,8 @@ model Product {
   subcategory     String?  @db.VarChar(100)
   partNumber      String   @db.VarChar(100) @unique
   compatibility   String   @db.VarChar(255)
+  fitmentYears    String?  @db.VarChar(64)
+  fitmentVariant  String?  @db.VarChar(120)
   stock           Int      @default(0)
   weight          Int      @default(0)
   length          Int      @default(0)
@@ -69,6 +71,21 @@ model User {
   featureSuggestions FeatureSuggestion[]
 }
 
+model AdminSession {
+  tokenHash String   @id @db.Char(64)
+  expiresAt DateTime
+
+  @@index([expiresAt])
+}
+
+model AdminLoginLimit {
+  bucket    String   @id @db.VarChar(64)
+  attempts  Int
+  expiresAt DateTime
+
+  @@index([expiresAt])
+}
+
 model Order {
   id                   String   @id @default(uuid())
   customerName         String   @db.VarChar(255)
@@ -85,6 +102,9 @@ model Order {
   shippingFee          Float?
   total                Float
   status               String   @default("Pending")
+  checkoutKey          String?  @unique @db.VarChar(36)
+  checkoutFingerprint  String?  @db.Char(64)
+  paymentDueAt         DateTime?
   paymentMethod        String?  @db.VarChar(50)
   paymentDetails       String?  @db.Text
   shippingCourier      String?  @db.VarChar(50)
@@ -97,6 +117,7 @@ model Order {
   user                 User?      @relation("UserOrders", fields: [userId], references: [id])
 
   @@index([status])
+  @@index([status, paymentDueAt])
   @@index([createdAt(sort: Desc)])
   @@index([customerEmail])
   @@index([userId])

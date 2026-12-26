@@ -1,20 +1,29 @@
 import { createServer as createViteServer } from 'vite';
+import react from '@vitejs/plugin-react';
+import { createHash } from 'node:crypto';
 import express from 'express';
-import { app } from './app.js';
+import { app, expirePendingOrders, productionCsp } from './app.js';
 import path from 'path';
-import { fileURLToPath } from 'url';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+import { createServer } from 'node:http';
 
 const PORT = 3000;
 
 async function startServer() {
-  if (process.env.NODE_ENV !== 'production') {
+  const development = process.env.NODE_ENV !== 'production';
+  const server = createServer(app);
+  if (development) {
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: process.env.DISABLE_HMR === 'true' ? false : { server },
+      },
       appType: 'spa',
     });
+    const refreshHash = createHash('sha256').update(react.preambleCode.replace('__BASE__', '/')).digest('base64');
+    app.set('contentSecurityPolicy', productionCsp
+      .replace("script-src 'self'", `script-src 'self' 'sha256-${refreshHash}'`)
+      .replace("connect-src 'self'", `connect-src 'self' ws://localhost:${PORT} ws://127.0.0.1:${PORT}`)
+      .replace('; upgrade-insecure-requests', ''));
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), 'dist');
@@ -24,8 +33,11 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  server.listen(PORT, development ? '127.0.0.1' : '0.0.0.0', () => {
     console.log(`Server NakulaGarage berjalan di http://localhost:${PORT}`);
+    setInterval(() => {
+      expirePendingOrders().catch(error => console.error('Gagal memeriksa batas bayar:', error));
+    }, 60_000).unref();
   });
 }
 

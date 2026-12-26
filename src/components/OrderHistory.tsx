@@ -1,65 +1,93 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { Package, Clock, ChevronDown, ChevronUp, MapPin } from 'lucide-react';
 import { Order } from '../types';
+import PaymentStatus from './PaymentStatus';
+
+const orderStatusLabel: Record<Order['status'], string> = {
+  Pending: 'Belum Bayar', Paid: 'Lunas', Processing: 'Diproses', Shipped: 'Dikirim',
+  Delivered: 'Sampai', Cancelled: 'Dibatalkan', Expired: 'Lewat Batas Bayar'
+};
 
 interface OrderHistoryProps {
   userToken: string | null;
   defaultEmail?: string;
-  defaultPhone?: string;
+  guestOrderToken?: string;
 }
 
-// Member: riwayat berdasarkan akun. Guest: wajib email + nomor HP saat checkout (server menolak email saja).
-export default function OrderHistory({ userToken, defaultEmail = '', defaultPhone = '' }: OrderHistoryProps) {
+export default function OrderHistory({ userToken, defaultEmail = '', guestOrderToken = '' }: OrderHistoryProps) {
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(false);
   const [searched, setSearched] = useState(false);
   const [guestEmail, setGuestEmail] = useState(defaultEmail);
-  const [guestPhone, setGuestPhone] = useState(defaultPhone);
+  const [emailStatus, setEmailStatus] = useState('');
+  const [error, setError] = useState('');
+  const [sending, setSending] = useState(false);
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
+  const accountToken = guestOrderToken ? null : userToken;
+  const [guestReceipt] = useState(() => {
+    try { return sessionStorage.getItem('ng-guest-payment'); } catch { return null; }
+  });
 
-  const loadOrders = (query: string, headers?: Record<string, string>) => {
+  const loadOrders = async (path: string, options: RequestInit) => {
     setLoading(true);
-    fetch(`/api/orders/customer${query}`, { headers })
-      .then(res => {
-        if (!res.ok) throw new Error('Failed to load orders');
-        return res.json();
-      })
-      .then((data: Order[]) => {
-        setOrders(Array.isArray(data) ? data : []);
-      })
-      .catch(err => {
-        console.error('Order history fetch error:', err);
-        setOrders([]);
-      })
-      .finally(() => {
-        setLoading(false);
-        setSearched(true);
-      });
+    setError('');
+    try {
+      const res = await fetch(path, options);
+      const data = await res.json();
+      if (!res.ok || !Array.isArray(data)) throw new Error(data.error || 'Riwayat pesanan gagal dimuat.');
+      setOrders(data);
+      setSearched(true);
+    } catch (err) {
+      setOrders([]);
+      setSearched(false);
+      setError(err instanceof Error ? err.message : 'Riwayat pesanan gagal dimuat.');
+    } finally {
+      setLoading(false);
+    }
   };
 
-  const loadGuestOrders = (email: string, phone: string) =>
-    loadOrders(`?email=${encodeURIComponent(email.trim())}&phone=${encodeURIComponent(phone.trim())}`);
-
   useEffect(() => {
-    if (userToken) loadOrders('', { Authorization: `Bearer ${userToken}` });
-    else if (defaultEmail && defaultPhone) loadGuestOrders(defaultEmail, defaultPhone);
-  }, [userToken]);
+    if (accountToken) void loadOrders('/api/orders/customer', { headers: { Authorization: `Bearer ${accountToken}` } });
+  }, [accountToken]);
 
-  const guestForm = !userToken && (
-    <form
-      onSubmit={(e) => { e.preventDefault(); loadGuestOrders(guestEmail, guestPhone); }}
-      className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col sm:flex-row gap-3 sm:items-end shadow-sm text-xs"
-    >
-      <label className="flex-1 flex flex-col gap-1 font-bold text-slate-600">
-        Email saat checkout
-        <input type="email" required value={guestEmail} onChange={(e) => setGuestEmail(e.target.value)} className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 font-normal text-slate-800 focus:outline-none focus:border-[#EB1C24]" />
-      </label>
-      <label className="flex-1 flex flex-col gap-1 font-bold text-slate-600">
-        No. HP saat checkout
-        <input type="tel" required value={guestPhone} onChange={(e) => setGuestPhone(e.target.value)} className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 font-normal text-slate-800 focus:outline-none focus:border-[#EB1C24]" />
-      </label>
-      <button type="submit" className="px-4 py-2 bg-[#EB1C24] hover:bg-[#CC141B] text-white font-bold rounded-lg cursor-pointer">Cari Pesanan</button>
-    </form>
+  const requestGuestLink = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSending(true);
+    setEmailStatus('');
+    setError('');
+    try {
+      const res = await fetch('/api/orders/guest/request-link', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: guestEmail })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Tautan gagal diminta. Coba lagi.');
+      setEmailStatus(data.message);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Tautan gagal diminta. Coba lagi.');
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const actionClass = 'min-h-11 rounded-lg bg-brand px-4 text-sm font-bold text-white hover:bg-brand-hover focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60';
+  const guestForm = !accountToken && !searched && (
+    <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 text-sm">
+      <h1 className="text-lg font-bold text-slate-900">Lacak pesanan tamu</h1>
+      {!guestOrderToken && guestReceipt && <PaymentStatus token={guestReceipt} />}
+      {guestOrderToken && (
+        <button type="button" className={actionClass} onClick={() => void loadOrders('/api/orders/guest/view', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: guestOrderToken })
+        })}>Lihat pesanan</button>
+      )}
+      <form onSubmit={requestGuestLink} className="flex flex-col gap-3 sm:flex-row sm:items-end">
+        <label className="flex flex-1 flex-col gap-1 font-bold text-slate-700">
+          Email saat checkout
+          <input type="email" autoComplete="email" required value={guestEmail} onChange={(e) => setGuestEmail(e.target.value)} className="min-h-11 rounded-lg border border-slate-300 bg-slate-50 px-3 font-normal text-slate-900" />
+        </label>
+        <button type="submit" disabled={sending} className={actionClass}>{sending ? 'Mengirim…' : 'Kirim tautan ke email'}</button>
+      </form>
+      {emailStatus && <p role="status" className="text-slate-700">{emailStatus}</p>}
+    </div>
   );
 
   const toggleExpandOrder = (id: string) => {
@@ -80,8 +108,8 @@ export default function OrderHistory({ userToken, defaultEmail = '', defaultPhon
   if (loading) {
     return (
       <div className="flex flex-col items-center justify-center py-20 gap-3 font-mono">
-        <div className="w-8 h-8 border-4 border-[#EB1C24] border-t-transparent rounded-full animate-spin" />
-        <p className="text-xs text-slate-400 uppercase tracking-widest">Memuat Riwayat Suku Cadang...</p>
+        <div className="w-8 h-8 border-4 border-brand border-t-transparent rounded-full animate-spin" />
+        <p role="status" className="text-xs text-slate-600 uppercase tracking-widest">Memuat riwayat pesanan…</p>
       </div>
     );
   }
@@ -90,15 +118,19 @@ export default function OrderHistory({ userToken, defaultEmail = '', defaultPhon
     return (
       <div className="flex flex-col gap-4 max-w-2xl mx-auto font-sans w-full">
         {guestForm}
-        {(userToken || searched) && (
+        {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+        {error && accountToken && (
+          <button type="button" className={actionClass} onClick={() => void loadOrders('/api/orders/customer', { headers: { Authorization: `Bearer ${accountToken}` } })}>Coba lagi</button>
+        )}
+        {searched && (
           <div className="bg-white border border-slate-200 rounded-xl p-12 text-center flex flex-col items-center justify-center gap-4 shadow-sm">
             <Package className="w-12 h-12 text-slate-300 animate-pulse" />
             <div>
               <h3 className="font-bold text-slate-800 text-sm">Tidak Ada Transaksi</h3>
               <p className="text-xs text-slate-500 mt-1 font-sans">
-                {userToken
+                {accountToken
                   ? 'Anda belum pernah memesan suku cadang restorasi retro di NakulaGarage menggunakan akun ini.'
-                  : 'Tidak ada pesanan dengan email dan nomor HP tersebut.'}
+                  : 'Tidak ada pesanan tamu untuk email ini.'}
               </p>
             </div>
           </div>
@@ -109,9 +141,8 @@ export default function OrderHistory({ userToken, defaultEmail = '', defaultPhon
 
   return (
     <div className="flex flex-col gap-5 max-w-4xl mx-auto font-sans">
-      {guestForm}
       <h2 className="text-base font-bold text-slate-900 uppercase tracking-wider border-b border-slate-200 pb-3 flex items-center gap-2">
-        <Clock className="w-5 h-5 text-[#EB1C24]" /> Riwayat Pembelian Suku Cadang JDM Anda
+        <Clock className="w-5 h-5 text-brand" /> Riwayat Pembelian Suku Cadang JDM Anda
       </h2>
 
       <div className="flex flex-col gap-4">
@@ -130,7 +161,7 @@ export default function OrderHistory({ userToken, defaultEmail = '', defaultPhon
                   <div className="flex items-center gap-2">
                     <span className="font-mono font-bold text-xs text-slate-900">{order.id}</span>
                     <span className={`px-2 py-0.5 border rounded text-[9px] font-mono font-bold uppercase ${getStatusBadgeClass(order.status)}`}>
-                      {order.status === 'Paid' ? 'Lunas' : order.status === 'Processing' ? 'Diproses' : order.status === 'Shipped' ? 'Dikirim' : order.status === 'Delivered' ? 'Sampai' : 'Belum Bayar'}
+                      {orderStatusLabel[order.status] ?? order.status}
                     </span>
                   </div>
                   <p className="text-[10px] text-slate-400 font-mono">
@@ -140,8 +171,8 @@ export default function OrderHistory({ userToken, defaultEmail = '', defaultPhon
 
                 <div className="flex items-center justify-between sm:justify-end gap-6 w-full sm:w-auto">
                   <div className="text-left sm:text-right font-mono">
-                    <span className="text-[9px] text-slate-400 block font-bold uppercase">Total Tagihan:</span>
-                    <span className="text-sm font-black text-[#EB1C24]">Rp {(order.total ?? 0).toLocaleString('id-ID')}</span>
+                    <span className="text-[9px] text-slate-400 block font-bold uppercase">{order.status === 'Pending' && !order.paymentDetails?.midtrans?.url ? 'Estimasi total' : 'Total tagihan'}</span>
+                    <span className="text-sm font-black text-brand">Rp {(order.total ?? 0).toLocaleString('id-ID')}</span>
                   </div>
                   <div className="text-slate-400">
                     {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
@@ -149,6 +180,11 @@ export default function OrderHistory({ userToken, defaultEmail = '', defaultPhon
                 </div>
               </div>
 
+              {order.status === 'Pending' && order.paymentToken && (
+                <PaymentStatus order={order} token={order.paymentToken} onUpdate={summary => {
+                  setOrders(previous => previous.map(item => item.id === order.id ? { ...item, ...summary } : item));
+                }} />
+              )}
               {/* Rincian Detail Transaksi (Collapse/Expand) */}
               {isExpanded && (
                 <div className="border-t border-slate-100 bg-slate-50/50 p-4 sm:p-5 flex flex-col gap-5">
@@ -177,11 +213,12 @@ export default function OrderHistory({ userToken, defaultEmail = '', defaultPhon
                       <p className="text-[9px] text-slate-400 font-bold uppercase">Tujuan Pengiriman:</p>
                       <p className="font-bold text-slate-800 font-sans">{order.customerName}</p>
                       <p className="text-slate-500 text-[10px] leading-relaxed font-sans">{order.customerAddress}</p>
+                      <p>{[order.destinationCityName, order.destinationProvince].filter(Boolean).join(', ')}</p>
                     </div>
 
                     <div className="bg-white border border-slate-200 rounded-lg p-3.5 space-y-1">
                       <p className="text-[9px] text-slate-400 font-bold uppercase">Kurir & Resi:</p>
-                      <p className="font-bold text-slate-800">{order.shippingCourier} (Reguler)</p>
+                      <p className="font-bold text-slate-800">{order.shippingCourier} {order.selectedService}</p>
                       <p className="text-slate-500 text-[10px]">
                         No. Resi: <span className="font-bold text-slate-800">{order.trackingNumber || 'Belum Dibuat'}</span>
                       </p>
@@ -198,7 +235,7 @@ export default function OrderHistory({ userToken, defaultEmail = '', defaultPhon
                           {hIdx !== order.trackingHistory.length - 1 && (
                             <div className="absolute left-[5px] top-4 bottom-[-16px] w-[1px] bg-slate-200" />
                           )}
-                          <div className={`w-2.5 h-2.5 rounded-full mt-1 shrink-0 ${hIdx === 0 ? 'bg-[#EB1C24] animate-pulse' : 'bg-slate-300'}`} />
+                          <div className={`w-2.5 h-2.5 rounded-full mt-1 shrink-0 ${hIdx === 0 ? 'bg-brand animate-pulse' : 'bg-slate-300'}`} />
                           <div className="space-y-0.5">
                             <div className="flex items-center gap-2 flex-wrap">
                               <span className="font-bold text-slate-800">{h.status}</span>
