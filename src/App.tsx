@@ -1,11 +1,13 @@
-import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
-import { ShoppingCart, LayoutDashboard, MessageSquare, Heart, Trash2, Plus, Minus, MapPin, ChevronRight, CheckCircle, Phone, Mail, Lock, Unlock, ShieldAlert, Search, User as UserIcon, LogOut, Grid3x3, Home, ClipboardList } from 'lucide-react';
+import React, { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { ShoppingCart, LayoutDashboard, MessageSquare, Heart, Trash2, Plus, Minus, MapPin, ChevronRight, CheckCircle, Phone, Mail, Lock, ShieldAlert, Search, User as UserIcon, LogOut, Grid3x3, Home, ClipboardList, X } from 'lucide-react';
 import { Product, CartItem, Order, OrderStatus } from './types';
 import ProductCatalog from './components/ProductCatalog';
 import CategoryPanel from './components/CategoryPanel';
 import BrandMenu from './components/BrandMenu';
 import { calculateSubtotal, getUnitPrice, MEMBER_DISCOUNT_RATE } from './lib/pricing';
 import PaymentStatus from './components/PaymentStatus';
+import { betterAuthClient } from './lib/better-auth-client';
 import { whatsappLink } from './lib/whatsapp';
 
 const AdminDashboard = lazy(() => import('./components/AdminDashboard'));
@@ -15,6 +17,7 @@ const AuthScreen = lazy(() => import('./components/AuthScreen'));
 const SHIPPING_CONFIRMATION = 'Setelah admin mengonfirmasi ongkir, buka Pesanan untuk membayar dengan QRIS Midtrans.';
 
 export default function App() {
+  const reduceMotion = useReducedMotion();
   // DIPERBARUI: Menambahkan tab 'wishlist' ke daftar tipe tab yang valid
   const [activeTab, setActiveTab] = useState<'catalog' | 'cart' | 'admin' | 'history' | 'profile' | 'wishlist' | 'auth'>('catalog');
   const [role, setRole] = useState<'customer' | 'admin'>('customer');
@@ -26,6 +29,57 @@ export default function App() {
   const [pinError, setPinError] = useState('');
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [logoutDialog, setLogoutDialog] = useState<'customer' | 'all-devices' | 'admin' | null>(null);
+  const [logoutError, setLogoutError] = useState('');
+  const logoutDialogRef = useRef<HTMLDivElement>(null);
+  const logoutCancelRef = useRef<HTMLButtonElement>(null);
+  const logoutReturnFocusRef = useRef<HTMLElement | null>(null);
+  const returnFocusAfterLogoutRef = useRef(false);
+
+  const openLogoutConfirmation = (kind: NonNullable<typeof logoutDialog>) => {
+    logoutReturnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setLogoutError('');
+    setLogoutDialog(kind);
+  };
+
+  const closeLogoutConfirmation = () => {
+    if (isLoggingOut) return;
+    returnFocusAfterLogoutRef.current = true;
+    setLogoutDialog(null);
+  };
+
+  useEffect(() => {
+    if (!logoutDialog) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    logoutCancelRef.current?.focus();
+
+    const handleDialogKeydown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !isLoggingOut) {
+        event.preventDefault();
+        closeLogoutConfirmation();
+        return;
+      }
+      if (event.key !== 'Tab' || !logoutDialogRef.current) return;
+      const focusable = [...logoutDialogRef.current.querySelectorAll<HTMLElement>('button:not([disabled])')];
+      if (!focusable.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    document.addEventListener('keydown', handleDialogKeydown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener('keydown', handleDialogKeydown);
+    };
+  }, [logoutDialog, isLoggingOut]);
   
   // State untuk pencarian global di header (Diletakkan di Header)
   const [searchTermGlobal, setSearchTermGlobal] = useState('');
@@ -83,15 +137,22 @@ export default function App() {
   const [toastMessage, setToastMessage] = useState('');
   const [toastType, setToastType] = useState<'success' | 'error' | 'info'>('info');
   const [showToast, setShowToast] = useState(false);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => () => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+  }, []);
 
   // State untuk autentikasi customer
-  const [userToken, setUserToken] = useState<string | null>(localStorage.getItem('userToken'));
+  const sessionRestore = useRef<AbortController | null>(null);
   const [currentUser, setCurrentUser] = useState<any | null>(null);
+  const isMember = !!currentUser;
   const [authMode, setAuthMode] = useState<'login' | 'register' | 'forgot' | 'reset'>('login');
+  const [linkEmail, setLinkEmail] = useState('');
   const [authToken, setAuthToken] = useState('');
   const [guestOrderToken, setGuestOrderToken] = useState('');
   const [wishlist, setWishlist] = useState<{ key: string; ids: string[] } | null>(null);
-  const wishlistKey = userToken && currentUser?.id ? `ng-wishlist:${currentUser.id}` : '';
+  const wishlistKey = currentUser?.id ? `ng-wishlist:${currentUser.id}` : '';
   const wishlistIds = wishlist?.key === wishlistKey ? wishlist.ids : [];
   useEffect(() => {
     if (!wishlistKey) {
@@ -161,6 +222,28 @@ export default function App() {
 
   useEffect(() => {
     const urlParams = new URLSearchParams(window.location.search);
+    const socialAuthError = urlParams.get('error');
+    const socialLinkReturn = urlParams.has('social-link');
+    if (socialLinkReturn || urlParams.has('social-login') || socialAuthError === 'signup_disabled') {
+      if (socialLinkReturn) {
+        setActiveTab('profile');
+        if (socialAuthError) {
+          triggerToast('Akun belum bisa ditautkan. Pastikan email kedua akun sama dan bisa diakses.', 'error');
+        }
+      } else if (socialAuthError) {
+        setActiveTab('auth');
+        const messages: Record<string, string> = {
+          signup_disabled: 'Akun ini belum terdaftar. Buka tab Daftar untuk membuat akun.',
+          account_not_linked: 'Masuk dengan email, lalu hubungkan akun ini dari profil.',
+          email_not_verified: 'Verifikasi email lewat tautan yang kami kirim, lalu masuk lagi. Cek folder spam juga.',
+          email_not_found: 'Facebook tidak mengirim email. Daftar atau masuk dengan email.',
+        };
+        setAuthError(Object.hasOwn(messages, socialAuthError) ? messages[socialAuthError] : 'Belum bisa masuk. Coba lagi atau masuk dengan email.');
+      }
+      const url = new URL(window.location.href);
+      for (const param of ['social-link', 'social-login', 'error', 'error_description']) url.searchParams.delete(param);
+      window.history.replaceState({}, document.title, url);
+    }
     if (wantsAdmin) {
       setShowAdminLogin(true);
       const newUrl = window.location.pathname;
@@ -210,28 +293,21 @@ export default function App() {
     };
   }, [role]);
 
-  // Efek untuk fetch data profil customer jika token login tersedia
+  const refreshCustomerSession = useCallback(() => {
+    sessionRestore.current?.abort();
+    const controller = new AbortController();
+    sessionRestore.current = controller;
+    void fetch('/api/auth/me', { signal: controller.signal })
+      .then(response => response.ok ? response.json() : null)
+      .then(user => { if (!controller.signal.aborted) setCurrentUser(user); })
+      .catch(() => {});
+  }, []);
+
   useEffect(() => {
-    if (userToken) {
-      fetch('/api/auth/me', {
-        headers: { 'Authorization': `Bearer ${userToken}` }
-      })
-      .then(res => {
-        if (res.ok) return res.json();
-        throw new Error();
-      })
-      .then(data => {
-        setCurrentUser(data);
-      })
-      .catch(() => {
-        localStorage.removeItem('userToken');
-        setUserToken(null);
-        setCurrentUser(null);
-      });
-    } else {
-      setCurrentUser(null);
-    }
-  }, [userToken]);
+    try { localStorage.removeItem('userToken'); } catch { /* Legacy storage may be disabled. */ }
+    refreshCustomerSession();
+    return () => sessionRestore.current?.abort();
+  }, [refreshCustomerSession]);
 
   // Efek untuk otomatis autofill data checkout jika customer sudah login
   useEffect(() => {
@@ -240,11 +316,13 @@ export default function App() {
       setCustomerEmail(currentUser.email || '');
       setCustomerPhone(currentUser.phone || '');
       setCustomerAddress(currentUser.address || '');
+      setCitySearchQuery(currentUser.city || '');
     } else {
       setCustomerName('');
       setCustomerEmail('');
       setCustomerPhone('');
       setCustomerAddress('');
+      setCitySearchQuery('');
     }
   }, [currentUser]);
 
@@ -375,6 +453,7 @@ export default function App() {
     setIsSubmitting(true);
     try {
       const payload = {
+        memberCheckout: isMember,
         customerName,
         customerEmail,
         customerPhone,
@@ -405,9 +484,7 @@ export default function App() {
       } catch { /* The in-memory key still protects retries on this page. */ }
 
       const headers: Record<string, string> = { 'Content-Type': 'application/json', 'Idempotency-Key': checkoutKey };
-      if (userToken) {
-        headers['Authorization'] = `Bearer ${userToken}`;
-      }
+
 
       const res = await fetch('/api/orders', {
         method: 'POST',
@@ -420,7 +497,7 @@ export default function App() {
         checkoutAttempt.current = '';
         try {
           sessionStorage.removeItem(storageKey);
-          if (!userToken && newOrder.paymentToken) sessionStorage.setItem('ng-guest-payment', newOrder.paymentToken);
+          if (!isMember && newOrder.paymentToken) sessionStorage.setItem('ng-guest-payment', newOrder.paymentToken);
         } catch { /* Storage may be blocked. */ }
         if (newOrder.status === 'Cancelled' || newOrder.status === 'Expired') {
           triggerToast('Pesanan sebelumnya sudah ditutup. Kirim checkout lagi untuk membuat pesanan baru.', 'error');
@@ -430,6 +507,7 @@ export default function App() {
         setOrders((prev: Order[]) => [newOrder, ...prev.filter(order => order.id !== newOrder.id)]);
         setActiveInvoice(newOrder);
         setShowCheckoutSuccess(true);
+        if (isMember) refreshCustomerSession();
         setCart([]);
         
         void fetchCatalog();
@@ -536,15 +614,17 @@ export default function App() {
     setActiveTab('catalog');
   };
 
-  const handleAdminLogout = async () => {
-    if (isLoggingOut) return;
+  const handleAdminLogout = async (): Promise<boolean> => {
+    if (isLoggingOut) return false;
     setIsLoggingOut(true);
     try {
       const res = await fetch('/api/admin/logout', { method: 'POST' });
       if (!res.ok) throw new Error('Logout failed');
       clearAdminView();
+      return true;
     } catch {
-      triggerToast('Sesi admin belum dicabut. Coba keluar lagi.', 'error');
+      setLogoutError('Sesi admin belum berhasil dicabut. Coba lagi.');
+      return false;
     } finally {
       setIsLoggingOut(false);
     }
@@ -579,6 +659,7 @@ export default function App() {
   };
 
   const switchAuthMode = (mode: 'login' | 'register' | 'forgot' | 'reset', options?: { clearForm?: boolean }) => {
+    setLinkEmail('');
     setAuthMode(mode);
     setAuthError('');
     if (options?.clearForm) {
@@ -592,6 +673,15 @@ export default function App() {
   };
 
   // Eksekusi Login, Registrasi & Forgot Password Customer dari Frontend
+  const acceptLogin = (data: { user: { id: string; name: string } }) => {
+    setLinkEmail('');
+    sessionRestore.current?.abort();
+    setCurrentUser(data.user);
+    refreshCustomerSession();
+    resetAuthForm();
+    setActiveTab('catalog');
+    triggerToast(`Selamat datang, ${data.user?.name?.split(' ')[0] ?? 'member'}!`, 'success');
+  };
   const handleUserAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError('');
@@ -631,7 +721,8 @@ export default function App() {
         });
         const data = await res.json();
         if (res.ok) {
-          triggerToast('Password berhasil diubah. Silakan masuk dengan password baru.', 'success');
+          refreshCustomerSession();
+          triggerToast(data.message, 'success');
           switchAuthMode('login');
           setAuthToken('');
           setAuthPassword('');
@@ -646,35 +737,30 @@ export default function App() {
       return;
     }
 
-    const endpoint = authMode === 'login' ? '/api/auth/login' : '/api/auth/register';
-    const payload = authMode === 'login' 
-      ? { email: authEmail, password: authPassword }
-      : { email: authEmail, password: authPassword, name: authName, phone: authPhone, address: authAddress };
-
     try {
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-      
-      const data = await res.json();
-
-      if (res.ok) {
-        if (authMode === 'login') {
-          localStorage.setItem('userToken', data.token);
-          setUserToken(data.token);
-          setCurrentUser(data.user);
-          resetAuthForm();
-          setActiveTab('catalog');
-          triggerToast(`Selamat datang, ${data.user?.name?.split(' ')[0] ?? 'member'}!`, 'success');
+      if (authMode === 'login') {
+        const { data, error } = await betterAuthClient.signIn.email({ email: authEmail, password: authPassword });
+        if (error || !data?.user) {
+          setAuthError(error?.code === 'EMAIL_NOT_VERIFIED'
+            ? 'Buka tautan verifikasi di email sebelum masuk. Cek folder Spam jika belum terlihat.'
+            : error?.message || 'Email atau password salah.');
         } else {
-          triggerToast('Registrasi berhasil! Silakan masuk kembali.', 'success');
+          acceptLogin(data);
+        }
+      } else {
+        const { error } = await betterAuthClient.signUp.email({
+          email: authEmail,
+          password: authPassword,
+          name: authName,
+          fetchOptions: { body: { phone: authPhone, address: authAddress } },
+        });
+        if (error) {
+          setAuthError(error.message || 'Pendaftaran ditolak oleh server.');
+        } else {
+          triggerToast('Verifikasi email sebelum masuk. Jika tautan belum tiba, pilih Kirim ulang email verifikasi.', 'info');
           switchAuthMode('login');
           setAuthPassword('');
         }
-      } else {
-        setAuthError(data.error || 'Autentikasi ditolak oleh server.');
       }
     } catch (err: any) {
       console.error("Gagal melakukan fetch autentikasi:", err);
@@ -696,10 +782,11 @@ export default function App() {
 
   // Toast Notification Helper
   const triggerToast = (message: string, type: 'success' | 'error' | 'info' = 'info') => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     setToastMessage(message);
     setToastType(type);
     setShowToast(true);
-    setTimeout(() => setShowToast(false), 4000);
+    toastTimerRef.current = setTimeout(() => setShowToast(false), 4000);
   };
 
   // Add to cart with immediate feedback toast; total quantity never exceeds stock
@@ -727,14 +814,41 @@ export default function App() {
     }
   };
 
-  const handleUserLogout = () => {
-    const confirmLogout = window.confirm("Apakah Anda yakin ingin keluar dari akun NakulaGarage Anda? 🏁");
-    if (confirmLogout) {
-      localStorage.removeItem('userToken');
-      setUserToken(null);
+  const handleUserLogout = () => openLogoutConfirmation('customer');
+
+  const confirmLogout = async () => {
+    if (!logoutDialog || isLoggingOut) return;
+    if (logoutDialog === 'admin') {
+      const loggedOut = await handleAdminLogout();
+      if (!loggedOut) return;
+    } else {
+      setIsLoggingOut(true);
+      try {
+        if (logoutDialog === 'all-devices') {
+          const response = await fetch('/api/auth/logout-all', { method: 'POST' });
+          if (!response.ok) throw new Error();
+          // The sessions are already revoked. This clears the Better Auth cookie.
+          await betterAuthClient.signOut({}).catch(() => {});
+        } else {
+          const { error } = await betterAuthClient.signOut({});
+          if (error) throw new Error('Better Auth logout failed');
+          const response = await fetch('/api/auth/logout', { method: 'POST' });
+          if (!response.ok) throw new Error();
+        }
+      } catch {
+        setLogoutError('Gagal keluar. Silakan coba lagi.');
+        return;
+      } finally {
+        setIsLoggingOut(false);
+      }
+      sessionRestore.current?.abort();
       setCurrentUser(null);
       setActiveTab('catalog'); // Otomatis kembali ke katalog utama setelah logout
     }
+    closeLogoutConfirmation();
+    triggerToast(logoutDialog === 'admin' ? 'Anda keluar dari mode admin.'
+      : logoutDialog === 'all-devices' ? 'Kamu sudah keluar dari semua perangkat.'
+        : 'Sesi akun telah diakhiri.', 'success');
   };
 
   const handleBuyNow = (product: Product, quantity: number = 1) => {
@@ -743,7 +857,7 @@ export default function App() {
   };
 
   // Pricing math helper — same functions the server uses (src/lib/pricing.ts)
-  const isMember = !!userToken;
+
   const pricedCart = cart.filter((item: CartItem) => item?.product);
   const subtotalBeforeMember = calculateSubtotal(pricedCart, false);
   const cartSubtotal = calculateSubtotal(pricedCart, isMember);
@@ -782,10 +896,12 @@ export default function App() {
             <span className="text-slate-400 hidden sm:inline">| Anda dapat memantau pesanan, mengelola inventaris, dan melacak logistik secara real-time.</span>
           </div>
           <button
-            onClick={handleAdminLogout}
-            className="px-2 py-0.5 bg-brand hover:bg-brand-hover rounded text-[10px] font-bold transition flex items-center gap-1 cursor-pointer"
+            onClick={() => openLogoutConfirmation('admin')}
+            className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-3 text-[11px] font-bold transition hover:border-red-300/70 hover:bg-red-500/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
           >
-            <Lock className="w-3 h-3" /> Kembali ke Customer Mode
+            <LogOut className="h-4 w-4" aria-hidden="true" />
+            <span className="sm:hidden">Keluar admin</span>
+            <span className="hidden sm:inline">Keluar dari mode admin</span>
           </button>
         </div>
       )}
@@ -823,7 +939,7 @@ export default function App() {
             {activeTab !== 'catalog' && (
               <button
                 onClick={() => { setActiveTab('catalog'); resetCatalogFilters(); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
-                className="hidden md:inline-flex px-3 py-1.5 rounded-lg text-xs font-mono font-bold uppercase transition-all duration-300 hover:-translate-y-0.5 active:scale-95 cursor-pointer bg-white/10 hover:bg-white/20 border border-white/25 text-white animate-in fade-in duration-200"
+                className="button-feedback hidden md:inline-flex px-3 py-1.5 rounded-lg text-xs font-mono font-bold uppercase cursor-pointer bg-white/10 hover:bg-white/20 border border-white/25 text-white animate-in fade-in duration-200"
               >
                 ← Katalog Parts
               </button>
@@ -833,21 +949,21 @@ export default function App() {
             {role === 'admin' && activeTab === 'catalog' && (
               <button
                 onClick={() => setActiveTab('admin')}
-                className="hidden md:inline-flex px-3 py-1.5 rounded-lg text-xs font-mono font-bold uppercase transition-all duration-300 hover:-translate-y-0.5 active:scale-95 cursor-pointer bg-brand hover:bg-brand-hover text-white shadow-sm animate-in fade-in duration-200"
+                className="button-feedback hidden md:inline-flex px-3 py-1.5 rounded-lg text-xs font-mono font-bold uppercase cursor-pointer bg-brand hover:bg-brand-hover text-white shadow-sm animate-in fade-in duration-200"
                 title="Kembali ke Backoffice Admin"
               >
                 Backoffice →
               </button>
             )}
 
-            {!currentUser && <button onClick={openOrderHistory} className="hidden md:block text-xs font-bold text-white">Pesanan</button>}
+            {!currentUser && <button onClick={openOrderHistory} className="button-feedback hidden md:block text-xs font-bold text-white cursor-pointer">Pesanan</button>}
             {/* Kontrol Tombol Login / Info Akun Customer */}
             {currentUser ? (
               <div className="flex items-center gap-1.5 sm:gap-2">
                 {/* Tombol Riwayat Pembelian (desktop; di HP ada di navigasi bawah) */}
                 <button
                   onClick={openOrderHistory}
-                  className={`hidden md:inline-flex px-3 py-1.5 rounded-lg text-xs font-mono font-bold uppercase transition-all duration-300 hover:-translate-y-0.5 active:scale-95 cursor-pointer ${
+                  className={`button-feedback hidden md:inline-flex px-3 py-1.5 rounded-lg text-xs font-mono font-bold uppercase cursor-pointer ${
                     activeTab === 'history' 
                       ? 'bg-white text-brand-hover shadow-md font-extrabold'
                       : 'bg-white/10 hover:bg-white/20 border border-white/25 text-white'
@@ -860,7 +976,7 @@ export default function App() {
                 <button
                   onClick={() => setActiveTab('profile')}
                   title="Klik untuk ubah profil & alamat pengiriman Anda"
-                  className={`hidden md:inline text-xs font-mono font-bold px-3 py-1.5 rounded-lg border transition-all duration-300 hover:-translate-y-0.5 active:scale-95 cursor-pointer ${
+                  className={`button-feedback hidden md:inline text-xs font-mono font-bold px-3 py-1.5 rounded-lg border cursor-pointer ${
                     activeTab === 'profile'
                       ? 'bg-white text-brand-hover border-white/20 shadow-md font-extrabold'
                       : 'bg-slate-950/40 hover:bg-slate-950/60 text-white border-white/10'
@@ -869,20 +985,12 @@ export default function App() {
                   Hi, {currentUser.name.split(' ')[0]} 🏁
                 </button>
 
-                <button
-                  onClick={handleUserLogout}
-                  title="Logout"
-                  aria-label="Logout"
-                  className="p-2 sm:p-2.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/25 text-white shadow-xs transition-all duration-300 hover:-translate-y-0.5 active:scale-95 cursor-pointer hover:border-red-500 hover:text-red-500"
-                >
-                  <LogOut className="w-4.5 h-4.5 text-white" />
-                </button>
               </div>
             ) : (
               <button
                 onClick={() => { switchAuthMode('login', { clearForm: true }); setActiveTab('auth'); }}
                 aria-label="Masuk"
-                className="p-2 sm:p-2.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/25 text-white shadow-xs transition-all duration-300 hover:-translate-y-0.5 active:scale-95 cursor-pointer flex items-center gap-1 text-xs font-mono font-bold"
+                className="button-feedback p-2 sm:p-2.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/25 text-white shadow-xs cursor-pointer flex items-center gap-1 text-xs font-mono font-bold"
               >
                 <UserIcon className="w-4.5 h-4.5 text-white" /> <span className="hidden sm:inline">Masuk</span>
               </button>
@@ -891,14 +999,14 @@ export default function App() {
             {/* Wishlist Button (desktop; di HP ada di navigasi bawah) */}
             <button
               onClick={() => {
-                if (!userToken || !currentUser) {
+                if (!currentUser) {
                   switchAuthMode('login', { clearForm: true });
                   setActiveTab('auth');
                 } else {
                   setActiveTab(activeTab === 'wishlist' ? 'catalog' : 'wishlist');
                 }
               }}
-              className={`relative hidden md:inline-flex p-2.5 rounded-xl transition-all duration-300 hover:-translate-y-0.5 active:scale-95 cursor-pointer ${activeTab === 'wishlist'
+              className={`button-feedback relative hidden md:inline-flex p-2.5 rounded-xl cursor-pointer ${activeTab === 'wishlist'
                 ? 'bg-brand text-white shadow-sm'
                 : 'bg-white/10 hover:bg-white/20 border border-white/25 text-white'}`}
               title="Lihat produk yang disukai"
@@ -910,7 +1018,7 @@ export default function App() {
             <button
               onClick={() => setActiveTab('cart')}
               aria-label="Keranjang belanja"
-              className="relative p-2 sm:p-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/25 text-white shadow-sm transition-all duration-300 hover:-translate-y-0.5 active:scale-95 cursor-pointer"
+              className="button-feedback relative p-2 sm:p-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/25 text-white shadow-sm cursor-pointer"
             >
               <ShoppingCart className="w-5 h-5 text-white" />
               {cart.length > 0 && (
@@ -936,7 +1044,7 @@ export default function App() {
       </header>
 
       {/* MAIN CONTAINER LAYOUT */}
-      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 py-5 sm:py-8">
+      <main id="main-content" tabIndex={-1} className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 py-5 sm:py-8">
         
         <Suspense fallback={<p role="status" className="py-12 text-center text-sm text-slate-500">Memuat halaman...</p>}>
         {/* Loading overlay */}
@@ -969,7 +1077,7 @@ export default function App() {
                 selectedCategory={selectedCategoryGlobal}
                 setSelectedCategory={setSelectedCategoryGlobal}
                 isAdmin={role === 'admin'}
-                userToken={userToken}
+                isMember={isMember}
                 wishlistIds={wishlistIds}
                 onToggleLike={toggleWishlist}
                 onOpenCategory={() => setShowCatPanel(true)}
@@ -981,7 +1089,7 @@ export default function App() {
             )}
 
             {/* Wishlist Tab: Show only liked products */}
-            {activeTab === 'wishlist' && userToken && (
+            {activeTab === 'wishlist' && isMember && (
               <ProductCatalog
                 products={products}
                 onAddToCart={handleAddToCart}
@@ -991,7 +1099,7 @@ export default function App() {
                 selectedCategory={selectedCategoryGlobal}
                 setSelectedCategory={setSelectedCategoryGlobal}
                 isAdmin={role === 'admin'}
-                userToken={userToken}
+                isMember={isMember}
                 wishlistIds={wishlistIds}
                 onToggleLike={toggleWishlist}
                 onOpenCategory={() => setShowCatPanel(true)}
@@ -1005,15 +1113,28 @@ export default function App() {
 
             {/* Render Komponen Riwayat Pesanan Saya */}
             {activeTab === 'history' && (
-              <OrderHistory key={guestOrderToken ? 'guest-link' : 'history'} userToken={userToken} defaultEmail={customerEmail} guestOrderToken={guestOrderToken} />
+              <OrderHistory key={guestOrderToken ? 'guest-link' : 'history'} isMember={isMember} defaultEmail={customerEmail} guestOrderToken={guestOrderToken} />
             )}
 
             {/* Render Komponen Edit Profil & Alamat */}
-            {activeTab === 'profile' && userToken && currentUser && (
+            {activeTab === 'profile' && currentUser && (
               <UserProfile 
-                userToken={userToken} 
                 currentUser={currentUser} 
                 onProfileUpdate={setCurrentUser} 
+                onLogout={handleUserLogout}
+                onLogoutAll={() => openLogoutConfirmation('all-devices')}
+                onPasswordChanged={(message) => {
+                  sessionRestore.current?.abort();
+                  setCurrentUser(null);
+                  switchAuthMode('login', { clearForm: true });
+                  setActiveTab('auth');
+                  triggerToast(message, 'success');
+                }}
+                onForgotPassword={() => {
+                  switchAuthMode('forgot', { clearForm: true });
+                  setAuthEmail(currentUser.email);
+                  setActiveTab('auth');
+                }}
               />
             )}
 
@@ -1358,6 +1479,8 @@ export default function App() {
                           <p className="font-sans text-slate-600">{SHIPPING_CONFIRMATION}</p>
                         </div>
 
+                        {isMember && <p className="text-xs text-slate-600">Nama penerima, nomor HP, dan alamat pengiriman akan disimpan ke profil setelah pesanan dibuat.</p>}
+
                         <button
                           type="submit"
                           disabled={!destinationCity || isSubmitting || isLoadingShipping}
@@ -1399,7 +1522,7 @@ export default function App() {
             { key: 'catalog', label: 'Beranda', icon: Home, onClick: () => { setActiveTab('catalog'); window.scrollTo({ top: 0, behavior: 'smooth' }); }, show: true },
             { key: 'category', label: 'Kategori', icon: Grid3x3, onClick: () => { setActiveTab('catalog'); setShowCatPanel(true); }, show: true },
             { key: 'cart', label: 'Keranjang', icon: ShoppingCart, onClick: () => setActiveTab('cart'), show: true, badge: cart.reduce((sum, item) => sum + item.quantity, 0) },
-            { key: 'wishlist', label: 'Wishlist', icon: Heart, onClick: () => { if (userToken && currentUser) setActiveTab('wishlist'); else { switchAuthMode('login', { clearForm: true }); setActiveTab('auth'); } }, show: true },
+            { key: 'wishlist', label: 'Wishlist', icon: Heart, onClick: () => { if (currentUser) setActiveTab('wishlist'); else { switchAuthMode('login', { clearForm: true }); setActiveTab('auth'); } }, show: true },
             { key: 'history', label: 'Pesanan', icon: ClipboardList, onClick: openOrderHistory, show: true },
             { key: 'admin', label: 'Admin', icon: LayoutDashboard, onClick: () => setActiveTab('admin'), show: role === 'admin' },
             { key: currentUser ? 'profile' : 'auth', label: currentUser ? 'Akun' : 'Masuk', icon: UserIcon, onClick: () => { if (currentUser) setActiveTab('profile'); else { switchAuthMode('login', { clearForm: true }); setActiveTab('auth'); } }, show: true },
@@ -1446,6 +1569,91 @@ export default function App() {
         }}
       />
 
+      <AnimatePresence onExitComplete={() => {
+        if (!returnFocusAfterLogoutRef.current) return;
+        returnFocusAfterLogoutRef.current = false;
+        const opener = logoutReturnFocusRef.current;
+        if (opener?.isConnected) opener.focus();
+        else document.getElementById('main-content')?.focus();
+      }}>
+        {logoutDialog && (
+          <motion.div
+            key="logout-backdrop"
+            className="fixed inset-0 z-[10000] flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-[3px]"
+            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            transition={{ duration: reduceMotion ? 0.1 : 0.18, ease: 'easeOut' }}
+            onMouseDown={(event) => { if (event.target === event.currentTarget) closeLogoutConfirmation(); }}
+          >
+            <motion.div
+              ref={logoutDialogRef}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="logout-dialog-title"
+              aria-describedby="logout-dialog-description"
+              className="w-full max-w-md overflow-hidden rounded-2xl border border-white/70 bg-white shadow-[0_24px_80px_-24px_rgba(15,23,42,.5)]"
+              initial={{ opacity: 0, y: reduceMotion ? 0 : 14, scale: reduceMotion ? 1 : 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: reduceMotion ? 0 : 8, scale: reduceMotion ? 1 : 0.985 }}
+              transition={reduceMotion ? { duration: 0.1 } : { type: 'spring', stiffness: 360, damping: 30, mass: 0.8 }}
+            >
+              <div className="flex items-start gap-3.5 p-5 sm:p-6">
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-red-50 text-red-700 ring-1 ring-red-100" aria-hidden="true">
+                  <LogOut className="h-5 w-5" />
+                </div>
+                <div className="min-w-0 flex-1 pt-0.5">
+                  <h2 id="logout-dialog-title" className="text-base font-bold tracking-tight text-slate-900">
+                    {logoutDialog === 'admin' ? 'Keluar dari mode admin?'
+                      : logoutDialog === 'all-devices' ? 'Keluar dari semua perangkat?' : 'Keluar dari akun?'}
+                  </h2>
+                  <p id="logout-dialog-description" className="mt-1 text-sm leading-relaxed text-slate-600">
+                    {logoutDialog === 'admin'
+                      ? 'Sesi backoffice akan dicabut dan kamu kembali ke katalog customer.'
+                      : logoutDialog === 'all-devices'
+                        ? 'Kamu perlu masuk lagi di semua browser dan perangkat yang memakai akun ini.'
+                        : 'Sesi akun berakhir di perangkat ini. Keranjang tetap tersimpan dan riwayat pesanan tetap terhubung ke akunmu.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={closeLogoutConfirmation}
+                  disabled={isLoggingOut}
+                  aria-label="Tutup konfirmasi keluar"
+                  className="-mr-2 -mt-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+
+              {logoutError && (
+                <p role="alert" className="mx-5 rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-sm leading-relaxed text-red-800 sm:mx-6">
+                  {logoutError}
+                </p>
+              )}
+
+              <div className="grid grid-cols-2 gap-2.5 p-5 pt-4 sm:p-6 sm:pt-4">
+                <button
+                  ref={logoutCancelRef}
+                  type="button"
+                  onClick={closeLogoutConfirmation}
+                  disabled={isLoggingOut}
+                  className="min-h-11 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-brand disabled:cursor-wait disabled:opacity-60"
+                >
+                  Tetap masuk
+                </button>
+                <button
+                  type="button"
+                  onClick={confirmLogout}
+                  disabled={isLoggingOut}
+                  className="min-h-11 rounded-xl bg-red-700 px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-red-800 hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700 active:scale-[.98] disabled:cursor-wait disabled:bg-red-400"
+                >
+                  {isLoggingOut ? 'Mencabut sesi…' : logoutDialog === 'admin' ? 'Keluar admin' : 'Keluar'}
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* FOOTER */}
       <footer className={`bg-white border-t border-slate-200 py-8 mt-auto font-mono text-xs ${activeTab === 'auth' ? 'hidden' : ''}`}>
         <div className="w-full mx-auto px-4 sm:px-6 lg:px-8 xl:px-16 2xl:px-24 flex flex-col md:flex-row justify-between items-center gap-4 text-slate-500 text-center md:text-left">
@@ -1455,7 +1663,7 @@ export default function App() {
           <div className="flex flex-wrap justify-center gap-x-4 gap-y-2">
             <span className="flex items-center gap-1"><Phone className="w-3.5 h-3.5 text-brand" /> 0812-8686-4AGE</span>
             <span className="flex items-center gap-1"><Mail className="w-3.5 h-3.5 text-brand" /> parts@nakulagarage.com</span>
-            {!userToken && (
+            {!isMember && (
               <button type="button" onClick={() => setActiveTab('history')} className="min-h-11 px-2 font-bold text-slate-700 underline">
                 Lacak pesanan tamu
               </button>
@@ -1475,12 +1683,6 @@ export default function App() {
                   <MessageSquare className="w-3.5 h-3.5" />
                   Hubungi Admin
                 </a>
-                <button
-                  onClick={handleAdminLogout}
-                  className="text-[10px] text-slate-400 hover:text-brand transition-all duration-300 font-bold uppercase flex items-center gap-1 cursor-pointer"
-                >
-                  <Unlock className="w-3 h-3 text-emerald-500" /> Mode Admin Aktif (Keluar)
-                </button>
               </div>
             )}
           </div>
@@ -1563,6 +1765,7 @@ export default function App() {
       {activeTab === 'auth' && (
         <Suspense fallback={<p role="status" className="py-12 text-center text-sm text-slate-500">Memuat halaman...</p>}>
         <AuthScreen
+          linkEmail={linkEmail}
           mode={authMode}
           onSwitchMode={switchAuthMode}
           onSubmit={handleUserAuthSubmit}
@@ -1631,18 +1834,51 @@ export default function App() {
       )}
 
       {/* Toast Notification */}
-      {showToast && (
-        <div className="pointer-events-none fixed top-4 left-4 right-4 sm:left-auto z-[9999] flex justify-end animate-in slide-in-from-right duration-300 pt-safe">
-          <div className={`px-4 py-3 rounded-xl shadow-lg border font-sans text-sm flex items-center gap-2 w-full sm:w-auto max-w-sm ${
-            toastType === 'success' ? 'bg-emerald-50 border-emerald-200 text-emerald-800' :
-            toastType === 'error' ? 'bg-red-50 border-red-200 text-red-800' :
-            'bg-blue-50 border-blue-200 text-blue-800'
-          }`}>
-            <span>{toastType === 'success' ? '✅' : toastType === 'error' ? '❌' : 'ℹ️'}</span>
-            <span role={toastType === 'error' ? 'alert' : 'status'}>{toastMessage}</span>
-          </div>
-        </div>
-      )}
+      <AnimatePresence>
+        {showToast && (
+          <motion.aside
+            key={`${toastType}-${toastMessage}`}
+            initial={{ opacity: 0, y: reduceMotion ? 0 : -12, scale: reduceMotion ? 1 : 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: reduceMotion ? 0 : -8, scale: reduceMotion ? 1 : 0.98 }}
+            transition={reduceMotion ? { duration: 0.1 } : { type: 'spring', stiffness: 420, damping: 34, mass: 0.8 }}
+            className="fixed left-3 right-3 top-3 z-[9999] pt-safe sm:left-auto sm:right-5 sm:top-5 sm:w-[min(25rem,calc(100vw-2.5rem))]"
+          >
+            <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_18px_55px_-20px_rgba(15,23,42,.45)]">
+              <div className="flex items-start gap-3 p-3.5 sm:p-4">
+                <div className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+                  toastType === 'success' ? 'bg-emerald-50 text-emerald-700' :
+                  toastType === 'error' ? 'bg-red-50 text-red-700' : 'bg-blue-50 text-blue-700'
+                }`} aria-hidden="true">
+                  {toastType === 'success' ? <CheckCircle className="h-5 w-5" /> :
+                    toastType === 'error' ? <ShieldAlert className="h-5 w-5" /> : <MessageSquare className="h-5 w-5" />}
+                </div>
+                <div className="min-w-0 flex-1 pt-0.5">
+                  <p className="text-sm font-bold text-slate-900">
+                    {toastType === 'success' ? 'Berhasil' : toastType === 'error' ? 'Perlu diperiksa' : 'Informasi'}
+                  </p>
+                  <p role={toastType === 'error' ? 'alert' : 'status'} aria-live={toastType === 'error' ? 'assertive' : 'polite'} className="mt-0.5 text-sm leading-snug text-slate-600">
+                    {toastMessage}
+                  </p>
+                  {toastType === 'success' && toastMessage.toLowerCase().includes('keranjang') && (
+                    <button type="button" onClick={() => { setShowToast(false); setActiveTab('cart'); }} className="mt-2 text-xs font-bold text-brand underline decoration-brand/30 underline-offset-4 transition hover:decoration-brand">
+                      Lihat keranjang
+                    </button>
+                  )}
+                </div>
+                <button type="button" onClick={() => setShowToast(false)} aria-label="Tutup notifikasi" className="-mr-1 -mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-2 focus-visible:outline-brand">
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+              <motion.div
+                aria-hidden="true"
+                className={`h-0.5 origin-left ${toastType === 'success' ? 'bg-emerald-500' : toastType === 'error' ? 'bg-red-500' : 'bg-blue-500'}`}
+                initial={{ scaleX: 1 }} animate={{ scaleX: 0 }} transition={{ duration: reduceMotion ? 0 : 4, ease: 'linear' }}
+              />
+            </div>
+          </motion.aside>
+        )}
+      </AnimatePresence>
 
     </div>
   );

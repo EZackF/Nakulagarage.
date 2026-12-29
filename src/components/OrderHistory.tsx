@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Package, Clock, ChevronDown, ChevronUp, MapPin } from 'lucide-react';
+import { Package, Clock, ChevronDown, MapPin } from 'lucide-react';
 import { Order } from '../types';
 import PaymentStatus from './PaymentStatus';
 
@@ -9,12 +9,12 @@ const orderStatusLabel: Record<Order['status'], string> = {
 };
 
 interface OrderHistoryProps {
-  userToken: string | null;
+  isMember: boolean;
   defaultEmail?: string;
   guestOrderToken?: string;
 }
 
-export default function OrderHistory({ userToken, defaultEmail = '', guestOrderToken = '' }: OrderHistoryProps) {
+export default function OrderHistory({ isMember, defaultEmail = '', guestOrderToken = '' }: OrderHistoryProps) {
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(false);
   const [searched, setSearched] = useState(false);
@@ -23,12 +23,12 @@ export default function OrderHistory({ userToken, defaultEmail = '', guestOrderT
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
-  const accountToken = guestOrderToken ? null : userToken;
+  const showMemberOrders = !guestOrderToken && isMember;
   const [guestReceipt] = useState(() => {
     try { return sessionStorage.getItem('ng-guest-payment'); } catch { return null; }
   });
 
-  const loadOrders = async (path: string, options: RequestInit) => {
+  const loadOrders = async (path: string, options: RequestInit = {}) => {
     setLoading(true);
     setError('');
     try {
@@ -47,8 +47,8 @@ export default function OrderHistory({ userToken, defaultEmail = '', guestOrderT
   };
 
   useEffect(() => {
-    if (accountToken) void loadOrders('/api/orders/customer', { headers: { Authorization: `Bearer ${accountToken}` } });
-  }, [accountToken]);
+    if (showMemberOrders) void loadOrders('/api/orders/customer');
+  }, [showMemberOrders]);
 
   const requestGuestLink = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -70,7 +70,7 @@ export default function OrderHistory({ userToken, defaultEmail = '', guestOrderT
   };
 
   const actionClass = 'min-h-11 rounded-lg bg-brand px-4 text-sm font-bold text-white hover:bg-brand-hover focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60';
-  const guestForm = !accountToken && !searched && (
+  const guestForm = !showMemberOrders && !searched && (
     <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 text-sm">
       <h1 className="text-lg font-bold text-slate-900">Lacak pesanan tamu</h1>
       {!guestOrderToken && guestReceipt && <PaymentStatus token={guestReceipt} />}
@@ -116,19 +116,19 @@ export default function OrderHistory({ userToken, defaultEmail = '', guestOrderT
 
   if (orders.length === 0) {
     return (
-      <div className="flex flex-col gap-4 max-w-2xl mx-auto font-sans w-full">
+      <div className="feature-enter flex flex-col gap-4 max-w-2xl mx-auto font-sans w-full">
         {guestForm}
         {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
-        {error && accountToken && (
-          <button type="button" className={actionClass} onClick={() => void loadOrders('/api/orders/customer', { headers: { Authorization: `Bearer ${accountToken}` } })}>Coba lagi</button>
+        {error && showMemberOrders && (
+          <button type="button" className={actionClass} onClick={() => void loadOrders('/api/orders/customer')}>Coba lagi</button>
         )}
         {searched && (
           <div className="bg-white border border-slate-200 rounded-xl p-12 text-center flex flex-col items-center justify-center gap-4 shadow-sm">
-            <Package className="w-12 h-12 text-slate-300 animate-pulse" />
+            <Package className="w-12 h-12 text-slate-300" />
             <div>
               <h3 className="font-bold text-slate-800 text-sm">Tidak Ada Transaksi</h3>
               <p className="text-xs text-slate-500 mt-1 font-sans">
-                {accountToken
+                {showMemberOrders
                   ? 'Anda belum pernah memesan suku cadang restorasi retro di NakulaGarage menggunakan akun ini.'
                   : 'Tidak ada pesanan tamu untuk email ini.'}
               </p>
@@ -140,7 +140,7 @@ export default function OrderHistory({ userToken, defaultEmail = '', guestOrderT
   }
 
   return (
-    <div className="flex flex-col gap-5 max-w-4xl mx-auto font-sans">
+    <div className="feature-enter flex flex-col gap-5 max-w-4xl mx-auto font-sans">
       <h2 className="text-base font-bold text-slate-900 uppercase tracking-wider border-b border-slate-200 pb-3 flex items-center gap-2">
         <Clock className="w-5 h-5 text-brand" /> Riwayat Pembelian Suku Cadang JDM Anda
       </h2>
@@ -153,32 +153,30 @@ export default function OrderHistory({ userToken, defaultEmail = '', guestOrderT
             <div key={order.id} className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
               
               {/* HEADER KARTU (RINGKASAN UTAMA) */}
-              <div 
+              <button type="button" aria-expanded={isExpanded}
                 onClick={() => toggleExpandOrder(order.id)}
-                className="p-4 sm:p-5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 cursor-pointer hover:bg-slate-50/50 transition select-none"
+                className="w-full text-left p-4 sm:p-5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 cursor-pointer hover:bg-slate-50/50 transition select-none"
               >
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
+                <span className="space-y-1">
+                  <span className="flex items-center gap-2">
                     <span className="font-mono font-bold text-xs text-slate-900">{order.id}</span>
                     <span className={`px-2 py-0.5 border rounded text-[9px] font-mono font-bold uppercase ${getStatusBadgeClass(order.status)}`}>
                       {orderStatusLabel[order.status] ?? order.status}
                     </span>
-                  </div>
-                  <p className="text-[10px] text-slate-400 font-mono">
+                  </span>
+                  <span className="block text-[10px] text-slate-400 font-mono">
                     Tanggal Order: {new Date(order.createdAt).toLocaleDateString('id-ID')}
-                  </p>
-                </div>
+                  </span>
+                </span>
 
-                <div className="flex items-center justify-between sm:justify-end gap-6 w-full sm:w-auto">
-                  <div className="text-left sm:text-right font-mono">
+                <span className="flex items-center justify-between sm:justify-end gap-6 w-full sm:w-auto">
+                  <span className="text-left sm:text-right font-mono">
                     <span className="text-[9px] text-slate-400 block font-bold uppercase">{order.status === 'Pending' && !order.paymentDetails?.midtrans?.url ? 'Estimasi total' : 'Total tagihan'}</span>
                     <span className="text-sm font-black text-brand">Rp {(order.total ?? 0).toLocaleString('id-ID')}</span>
-                  </div>
-                  <div className="text-slate-400">
-                    {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                  </div>
-                </div>
-              </div>
+                  </span>
+                  <ChevronDown aria-hidden="true" className={`w-4 h-4 text-slate-400 transition-transform ${isExpanded ? 'rotate-180' : ''}`} />
+                </span>
+              </button>
 
               {order.status === 'Pending' && order.paymentToken && (
                 <PaymentStatus order={order} token={order.paymentToken} onUpdate={summary => {
@@ -187,7 +185,7 @@ export default function OrderHistory({ userToken, defaultEmail = '', guestOrderT
               )}
               {/* Rincian Detail Transaksi (Collapse/Expand) */}
               {isExpanded && (
-                <div className="border-t border-slate-100 bg-slate-50/50 p-4 sm:p-5 flex flex-col gap-5">
+                <div className="feature-enter border-t border-slate-100 bg-slate-50/50 p-4 sm:p-5 flex flex-col gap-5">
                   
                   {/* List Barang yang dibeli */}
                   <div className="space-y-2.5">

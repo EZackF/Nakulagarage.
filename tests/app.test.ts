@@ -32,9 +32,21 @@ const checkout = (over: object = {}) => ({
   items: [{ product: { id: 'p1' }, quantity: 2 }], ...over,
 });
 const postCheckout = () => request(app).post('/api/orders')
+  .set({ Host: 'shop.example', Origin: 'https://shop.example' })
   .set('Idempotency-Key', '115bd53d-7066-4a2e-9a68-f85d2330f043');
 const adminOrigin = { Host: '127.0.0.1:3000', Origin: 'http://127.0.0.1:3000' };
 const adminCookie = { ...adminOrigin, Cookie: `ng_admin_session=${'a'.repeat(64)}` };
+
+const customerCookie = { ...adminOrigin, Cookie: `ng_customer_session=${'b'.repeat(64)}` };
+
+describe('Better Auth pilot routes', () => {
+  it('exposes Google availability and removes the legacy Google signup routes', async () => {
+    const config = await request(app).get('/api/auth/google/config').expect(200);
+    expect(typeof config.body.enabled).toBe('boolean');
+    await request(app).get('/api/auth/google/start').expect(410);
+    await request(app).post('/api/auth/google/finish').set(adminOrigin).send({}).expect(410);
+  });
+});
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -47,6 +59,8 @@ beforeEach(() => {
   db.product.findMany.mockResolvedValue([product()]);
   db.product.updateMany.mockResolvedValue({ count: 1 });
   db.user.findUnique.mockResolvedValue({ id: 'u1', name: 'Budi', email: 'budi@mail.com' });
+  db.betterAuthAccount.findFirst.mockResolvedValue(null);
+  db.customerSession.findUnique.mockResolvedValue({ userId: 'u1' });
   db.adminSession.findUnique.mockResolvedValue({ tokenHash: 'active' });
   db.$executeRaw.mockResolvedValue(1);
   db.adminLoginLimit.findUniqueOrThrow.mockResolvedValue({ attempts: 1, expiresAt: new Date(Date.now() + 900_000) });
@@ -55,7 +69,7 @@ beforeEach(() => {
 describe('shared customer and checkout limits', () => {
   it.each([['/api/auth/login', 16], ['/api/orders', 11]])('blocks %s when its bucket is full', async (url, attempts) => {
     db.adminLoginLimit.findUniqueOrThrow.mockResolvedValue({ attempts, expiresAt: new Date(Date.now() + 900_000) });
-    const result = await request(app).post(url).send({}).expect(429);
+    const result = await request(app).post(url).set(adminOrigin).send({}).expect(429);
     expect(Number(result.headers['retry-after'])).toBeGreaterThan(0);
     expect(db.user.findUnique).not.toHaveBeenCalled();
     expect(db.order.create).not.toHaveBeenCalled();
@@ -64,7 +78,7 @@ describe('shared customer and checkout limits', () => {
   it('fails closed when the shared store is unavailable', async () => {
     db.$executeRaw.mockRejectedValueOnce(new Error('database unavailable'));
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
-    try { await request(app).post('/api/auth/login').send({}).expect(503); }
+    try { await request(app).post('/api/auth/login').set(adminOrigin).send({}).expect(503); }
     finally { log.mockRestore(); }
   });
 });
@@ -160,8 +174,49 @@ describe('admin routes', () => {
 });
 
 describe('customer session', () => {
-  it('accepts a customer token on /api/auth/me', async () => {
-    await request(app).get('/api/auth/me').set(bearer(customerToken())).expect(200);
+  it('accepts a customer session cookie on /api/auth/me', async () => {
+    await request(app).get('/api/auth/me').set(customerCookie).expect(200);
+  });
+
+  it('issues a protected cookie and stores only its hash on email login', async () => {
+    const password = await bcrypt.hash('TestPassword123', 4);
+    db.user.findUnique.mockResolvedValueOnce({ id: 'u1', email: 'budi@mail.com', name: 'Budi', password, emailVerified: true });
+    db.betterAuthAccount.findFirst.mockResolvedValueOnce({ password });
+    db.$queryRaw.mockResolvedValueOnce([{ password }]);
+    const result = await request(app).post('/api/auth/login').set(adminOrigin)
+      .send({ email: 'budi@mail.com', password: 'TestPassword123' }).expect(200);
+    expect(result.body.token).toBeUndefined();
+    const cookie = result.headers['set-cookie'][0];
+    for (const flag of ['HttpOnly', 'Secure', 'SameSite=Strict']) expect(cookie).toContain(flag);
+    const [pair] = cookie.split(';');
+    const tokenHash = createHash('sha256').update(pair.split('=')[1]).digest('hex');
+    expect(db.customerSession.create).toHaveBeenCalledWith({ data: {
+      userId: 'u1', tokenHash, expiresAt: expect.any(Date),
+    } });
+    await request(app).post('/api/auth/logout').set(adminOrigin).set('Cookie', pair).expect(204);
+    expect(db.customerSession.deleteMany).toHaveBeenCalledWith({ where: { tokenHash } });
+    await request(app).get('/api/auth/me').set(bearer(customerToken())).expect(403);
+  });
+
+  it('rejects a login verified before a password change', async () => {
+    const password = await bcrypt.hash('OldPassword1', 4);
+    db.user.findUnique.mockResolvedValueOnce({ id: 'u1', email: 'budi@mail.com', password, emailVerified: true });
+    db.betterAuthAccount.findFirst.mockResolvedValueOnce({ password });
+    db.$queryRaw.mockResolvedValueOnce([{ password: 'updated-hash' }]);
+    const result = await request(app).post('/api/auth/login').set(adminOrigin)
+      .send({ email: 'budi@mail.com', password: 'OldPassword1' }).expect(401);
+    expect(result.headers['set-cookie']).toBeUndefined();
+    expect(db.customerSession.create).not.toHaveBeenCalled();
+  });
+
+  it('blocks customer account mutations without a same origin', async () => {
+    await request(app).post('/api/auth/change-password').set('Cookie', customerCookie.Cookie).send({}).expect(403);
+    const headers = { ...customerCookie, Origin: 'http://localhost:3001' };
+    await request(app).post('/api/auth/reset-password').set(headers).send({}).expect(403);
+    await request(app).put('/api/auth/me').set(headers).send({}).expect(403);
+    await request(app).post('/api/auth/logout').set(headers).expect(403);
+    expect(db.user.updateMany).not.toHaveBeenCalled();
+    expect(db.customerSession.deleteMany).not.toHaveBeenCalled();
   });
 
   it('rejects reset and admin tokens on /api/auth/me', async () => {
@@ -223,7 +278,8 @@ describe('GET /api/orders/customer', () => {
   });
 
   it('returns only the logged-in customer orders', async () => {
-    await request(app).get('/api/orders/customer?email=other@b.co').set(bearer(customerToken('u9'))).expect(200);
+    db.customerSession.findUnique.mockResolvedValueOnce({ userId: 'u9' });
+    await request(app).get('/api/orders/customer?email=other@b.co').set(customerCookie).expect(200);
     expect(db.order.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { userId: 'u9' } }));
   });
 });
@@ -297,7 +353,7 @@ describe('POST /api/orders', () => {
       [order({ paymentDetails: JSON.stringify({ midtransSandbox: old }) })]);
     try {
       await postCheckout().send(checkout()).expect(503);
-      const list = await request(app).get('/api/orders/customer').set(bearer(customerToken())).expect(200);
+      const list = await request(app).get('/api/orders/customer').set(customerCookie).expect(200);
       expect(list.body[0].paymentDetails.midtrans.url).toBeUndefined();
       expect(db.order.create).not.toHaveBeenCalled();
     } finally { vi.unstubAllEnvs(); }
@@ -325,10 +381,14 @@ describe('POST /api/orders', () => {
     } finally { provider.mockRestore(); }
   });
 
-  it('applies the member discount for logged-in customers', async () => {
-    const res = await postCheckout().set(bearer(customerToken())).send(checkout()).expect(201);
+  it('applies the member discount and saves their shipping details', async () => {
+    const res = await postCheckout().set(customerCookie).send(checkout()).expect(201);
     expect(res.body.subtotal).toBe(190000);
     expect(db.order.create.mock.calls[0][0].data.userId).toBe('u1');
+    expect(db.user.update).toHaveBeenCalledWith({
+      where: { id: 'u1' },
+      data: { name: 'Budi', phone: '081234567890', address: 'Jl. Merdeka 1', city: 'Kota Bandung' },
+    });
   });
 
   it('escapes customer input in the confirmation email', async () => {
@@ -665,7 +725,8 @@ describe('POST /api/auth/forgot-password', () => {
     vi.stubEnv('NODE_ENV', 'production');
     vi.stubEnv('RESEND_API_KEY', '');
     try {
-      const res = await request(app).post('/api/auth/forgot-password').send({ email: ' Budi@Mail.com ' }).expect(503);
+      const res = await request(app).post('/api/auth/forgot-password')
+        .set({ Host: 'shop.example', Origin: 'https://shop.example' }).send({ email: ' Budi@Mail.com ' }).expect(503);
       expect(res.body.resetLink).toBeUndefined();
     } finally {
       vi.unstubAllEnvs();
@@ -678,9 +739,10 @@ describe('POST /api/auth/forgot-password', () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     sendMail.mockResolvedValue({ data: null, error: { name: 'validation_error', message: 'Rejected', statusCode: 400 } });
     db.user.findUnique.mockResolvedValueOnce({ id: 'u1', email: 'budi@mail.com', password: 'existing-hash' }).mockResolvedValueOnce(null);
+    db.betterAuthAccount.findFirst.mockResolvedValueOnce({ password: 'existing-hash' });
     try {
-      const rejected = await request(app).post('/api/auth/forgot-password').send({ email: 'budi@mail.com' }).expect(202);
-      const unknown = await request(app).post('/api/auth/forgot-password').send({ email: 'unknown@example.test' }).expect(202);
+      const rejected = await request(app).post('/api/auth/forgot-password').set(adminOrigin).send({ email: 'budi@mail.com' }).expect(202);
+      const unknown = await request(app).post('/api/auth/forgot-password').set(adminOrigin).send({ email: 'unknown@example.test' }).expect(202);
       expect(rejected.body).toEqual(unknown.body);
       expect(log).toHaveBeenCalledWith('Email was not accepted by the configured provider.');
     } finally {
@@ -694,21 +756,25 @@ describe('POST /api/auth/forgot-password', () => {
     vi.stubEnv('BASE_URL', 'https://shop.example');
     let password = await bcrypt.hash('OldPassword1', 4);
     db.user.findUnique.mockImplementation(async () => ({ id: 'u1', name: 'Budi', email: 'budi@mail.com', password }));
-    db.user.updateMany.mockImplementation(async ({ where, data }: any) => {
+    db.betterAuthAccount.findFirst.mockImplementation(async () => ({ password }));
+    db.betterAuthAccount.updateMany.mockImplementation(async ({ where, data }: any) => {
       if (where.password !== password) return { count: 0 };
       password = data.password;
       return { count: 1 };
     });
+    db.user.update.mockResolvedValue({});
+    db.betterAuthSession.deleteMany.mockResolvedValue({ count: 1 });
     try {
-      const response = await request(app).post('/api/auth/forgot-password').send({ email: ' Budi@Mail.com ' }).expect(202);
+      const response = await request(app).post('/api/auth/forgot-password').set(adminOrigin).send({ email: ' Budi@Mail.com ' }).expect(202);
       expect(response.body.resetLink).toBeUndefined();
       expect(sendMail.mock.calls[0][0].to).toBe('budi@mail.com');
       const html = sendMail.mock.calls[0][0].html;
       const token = new URLSearchParams(new URL(html.match(/href="([^"]+)"/)![1]).hash.slice(1)).get('token');
       expect(token).toBeTruthy();
-      await request(app).post('/api/auth/reset-password').send({ token, password: 'NewPassword1' }).expect(200);
+      await request(app).post('/api/auth/reset-password').set(adminOrigin).send({ token, password: 'NewPassword1' }).expect(200);
       expect(await bcrypt.compare('NewPassword1', password)).toBe(true);
-      await request(app).post('/api/auth/reset-password').send({ token, password: 'NewPassword2' }).expect(400);
+      expect(db.customerSession.deleteMany).toHaveBeenCalledWith({ where: { userId: 'u1' } });
+      await request(app).post('/api/auth/reset-password').set(adminOrigin).send({ token, password: 'NewPassword2' }).expect(400);
       expect(await bcrypt.compare('NewPassword1', password)).toBe(true);
     } finally {
       vi.unstubAllEnvs();
@@ -726,7 +792,7 @@ describe('order cleanup regressions', () => {
       createdAt, items: JSON.stringify(items),
       paymentDetails: '{"paidAt":"2026-12-20"}', trackingHistory: JSON.stringify(trackingHistory)
     })]);
-    for (const [path, headers] of [['/api/orders', adminCookie], ['/api/orders/customer', bearer(customerToken())]] as const) {
+    for (const [path, headers] of [['/api/orders', adminCookie], ['/api/orders/customer', customerCookie]] as const) {
       const res = await request(app).get(path).set(headers).expect(200);
       expect(res.body[0]).toMatchObject({
         id: 'TRX-1', items, paymentDetails: { paidAt: '2026-12-20' },

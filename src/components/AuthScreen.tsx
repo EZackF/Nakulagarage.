@@ -4,11 +4,14 @@ import {
   AlertCircle, ArrowLeft, CheckCircle2, Eye, EyeOff, KeyRound, Loader2,
   Lock, Mail, MapPin, Phone, User, X,
 } from 'lucide-react';
+import SocialAuthButtons from './SocialAuthButtons';
+import { betterAuthClient } from '../lib/better-auth-client';
 
 export type AuthMode = 'login' | 'register' | 'forgot' | 'reset';
 
 interface AuthScreenProps {
   mode: AuthMode;
+  linkEmail: string;
   onSwitchMode: (mode: AuthMode, options?: { clearForm?: boolean }) => void;
   onSubmit: (e: React.FormEvent) => void;
   onClose: () => void;
@@ -34,6 +37,29 @@ const isValidEmail = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v.trim(
 
 export default function AuthScreen(props: AuthScreenProps) {
   const { mode, onSwitchMode, onSubmit, onClose, isLoading, error } = props;
+  const [resending, setResending] = useState(false);
+  const [verificationNotice, setVerificationNotice] = useState<{ email: string; message: string }>();
+
+  async function resendVerification() {
+    const email = props.email.trim();
+    setResending(true);
+    setVerificationNotice(undefined);
+    try {
+      let reference: string | null = null;
+      const { error } = await betterAuthClient.sendVerificationEmail({
+        email,
+        fetchOptions: { onResponse: ({ response }) => { reference = response.headers.get('X-Verification-Reference'); } },
+      });
+      const message = error
+        ? 'Belum bisa meminta tautan baru. Coba lagi beberapa saat.'
+        : 'Jika akun belum terverifikasi, cek Inbox dan Spam untuk tautan baru.';
+      setVerificationNotice({ email, message: reference ? `${message} Kode bantuan: ${reference}` : message });
+    } catch {
+      setVerificationNotice({ email, message: 'Gagal terhubung. Coba kirim ulang.' });
+    } finally {
+      setResending(false);
+    }
+  }
   const [touched, setTouched] = useState<Record<string, boolean>>({});
 
   // Escape menutup layar sign in
@@ -48,7 +74,7 @@ export default function AuthScreen(props: AuthScreenProps) {
   const touch = (field: string) => setTouched((t) => ({ ...t, [field]: true }));
   const isTab = mode === 'login' || mode === 'register';
 
-  const heading = {
+  const heading = props.linkEmail ? {title: 'Hubungkan akun Google', sub: 'Masukkan password akun toko ' + props.linkEmail + ' untuk memakai wishlist dan pesanan yang sama.'} : {
     login: { title: 'Selamat datang kembali', sub: 'Masuk untuk melihat wishlist dan riwayat pesanan.' },
     register: { title: 'Buat akun gratis', sub: 'Daftar sekali, nikmati diskon member di setiap belanja.' },
     forgot: { title: 'Lupa password?', sub: 'Masukkan email akunmu, kami kirim link untuk reset.' },
@@ -60,8 +86,9 @@ export default function AuthScreen(props: AuthScreenProps) {
       <div
         role="dialog"
         aria-modal="true"
+        data-lenis-prevent
         aria-label={heading.title}
-        className="fixed inset-0 z-[60] h-[100dvh] w-full overflow-y-auto overscroll-contain bg-slate-50 font-sans text-slate-800"
+        className="fixed inset-0 z-[60] w-full overflow-y-auto overscroll-contain bg-slate-50 font-sans text-slate-800"
       >
         <div className="min-h-full bg-paper">
           <header className="flex items-center justify-between gap-4 border-b border-white/10 bg-ink px-4 pt-safe text-white sm:px-8">
@@ -80,7 +107,7 @@ export default function AuthScreen(props: AuthScreenProps) {
               className="w-full max-w-md bg-white border border-slate-200 rounded-xl p-5 sm:p-8"
             >
               {/* Tab Masuk / Daftar */}
-              {isTab ? (
+              {props.linkEmail ? null : isTab ? (
                 <div className="relative grid grid-cols-2 p-1 bg-slate-100 rounded-2xl mb-6" role="tablist">
                   {(['login', 'register'] as const).map((m) => (
                     <button
@@ -89,7 +116,7 @@ export default function AuthScreen(props: AuthScreenProps) {
                       role="tab"
                       aria-selected={mode === m}
                       onClick={() => mode !== m && onSwitchMode(m)}
-                      className={`relative z-10 py-2.5 text-sm font-bold rounded-xl transition-colors cursor-pointer ${mode === m ? 'text-white' : 'text-slate-500 hover:text-slate-800'}`}
+                      className={`button-feedback relative z-10 py-2.5 text-sm font-bold rounded-xl cursor-pointer ${mode === m ? 'text-white' : 'text-slate-500 hover:text-slate-800'}`}
                     >
                       {mode === m && (
                         <motion.span
@@ -123,8 +150,12 @@ export default function AuthScreen(props: AuthScreenProps) {
                   <h3 className="text-2xl font-extrabold text-slate-900 leading-tight">{heading.title}</h3>
                   <p className="text-sm text-slate-500 mt-1 mb-6">{heading.sub}</p>
 
+                  {isTab && !props.linkEmail && (
+                    <SocialAuthButtons mode={mode} disabled={isLoading} />
+                  )}
                   <form onSubmit={onSubmit} noValidate={false} className="space-y-4">
-                    {mode === 'login' && <LoginFields {...props} touched={touched} touch={touch} />}
+                    {props.linkEmail && <PasswordField label="Password akun toko" value={props.password} onChange={props.setPassword} autoComplete="current-password" />}
+                    {mode === 'login' && !props.linkEmail && <LoginFields {...props} touched={touched} touch={touch} />}
                     {mode === 'register' && <RegisterFields {...props} touched={touched} touch={touch} />}
                     {mode === 'forgot' && (
                       <EmailField value={props.email} onChange={props.setEmail} touched={!!touched.email} onBlur={() => touch('email')} autoFocus />
@@ -167,11 +198,23 @@ export default function AuthScreen(props: AuthScreenProps) {
                       )}
                     </AnimatePresence>
 
-                    <SubmitButton mode={mode} isLoading={isLoading} disabled={isLoading || !canSubmit(props)} />
-
+                    <SubmitButton linking={!!props.linkEmail} mode={mode} isLoading={isLoading} disabled={isLoading || !canSubmit(props)} />
+                    {mode === 'login' && !props.linkEmail && (
+                      <div>
+                        <button type="button" onClick={resendVerification}
+                          disabled={resending || isLoading || !isValidEmail(props.email)}
+                          className="min-h-11 text-sm font-semibold text-brand hover:underline disabled:opacity-50">
+                          {resending ? 'Meminta tautan…' : 'Kirim ulang email verifikasi'}
+                        </button>
+                        {verificationNotice?.email === props.email.trim() && (
+                          <p role="status" className="text-sm text-slate-600">{verificationNotice.message}</p>
+                        )}
+                      </div>
+                    )}
                   </form>
 
-                  {mode === 'login' && (
+                  {props.linkEmail && <button className="mt-4 text-sm font-semibold text-brand" onClick={() => onSwitchMode('forgot')}>Lupa password akun toko?</button>}
+                  {mode === 'login' && !props.linkEmail && (
                     <p className="text-center text-sm text-slate-500 mt-6">
                       Belum punya akun?{' '}
                       <button type="button" onClick={() => onSwitchMode('register')} className="font-bold text-brand hover:underline cursor-pointer">Daftar gratis</button>
@@ -453,18 +496,16 @@ function PasswordField({ label, value, onChange, autoComplete, showRules, labelA
   );
 }
 
-function SubmitButton({ mode, isLoading, disabled }: { mode: AuthMode; isLoading: boolean; disabled: boolean }) {
-  const label = { login: 'Masuk', register: 'Buat Akun', forgot: 'Kirim Link Reset', reset: 'Simpan Password Baru' }[mode];
+function SubmitButton({ mode, isLoading, disabled, linking }: { linking: boolean; mode: AuthMode; isLoading: boolean; disabled: boolean }) {
+  const label = linking ? 'Hubungkan dan masuk' : { login: 'Masuk', register: 'Buat Akun', forgot: 'Kirim Link Reset', reset: 'Simpan Password Baru' }[mode];
   const loading = { login: 'Memeriksa akun...', register: 'Membuat akun...', forgot: 'Mengirim...', reset: 'Menyimpan...' }[mode];
   return (
-    <motion.button
+    <button
       type="submit"
       disabled={disabled}
-      whileHover={disabled ? undefined : { y: -1 }}
-      whileTap={disabled ? undefined : { scale: 0.98 }}
-      className="w-full flex items-center justify-center gap-2 py-3.5 rounded-xl text-sm font-bold text-white bg-brand hover:bg-brand-hover transition-colors disabled:bg-slate-300 disabled:cursor-not-allowed cursor-pointer"
+      className="button-feedback w-full flex items-center justify-center gap-2 py-3.5 rounded-xl text-sm font-bold text-white bg-brand enabled:hover:bg-brand-hover disabled:bg-slate-300 disabled:cursor-not-allowed cursor-pointer"
     >
       {isLoading ? <><Loader2 className="w-4 h-4 animate-spin" /> {loading}</> : label}
-    </motion.button>
+    </button>
   );
 }

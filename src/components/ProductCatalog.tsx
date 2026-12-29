@@ -19,7 +19,7 @@ interface ProductCatalogProps {
   selectedCategory: string;
   setSelectedCategory: (val: string) => void;
   isAdmin?: boolean;
-  userToken?: string | null;
+  isMember?: boolean;
   /** Callback to open category panel from search bar */
   onOpenCategory?: () => void;
   /** Wishlist IDs managed by App.tsx */
@@ -68,7 +68,7 @@ export default function ProductCatalog({
   searchTerm, setSearchTerm,
   selectedCategory, setSelectedCategory,
   isAdmin = false,
-  userToken = null,
+  isMember = false,
   isWishlistView = false,
   wishlistIds = [],
   onToggleLike,
@@ -128,7 +128,7 @@ export default function ProductCatalog({
 
   const toggleFavorite = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!userToken || !onToggleLike) return; // Guest tidak bisa like
+    if (!isMember || !onToggleLike) return; // Guest tidak bisa like
     onToggleLike(id);
   };
 

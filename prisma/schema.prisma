@@ -48,9 +48,15 @@ model Product {
 }
 
 model User {
+  sessions  CustomerSession[]
+  emailVerified Boolean @default(false)
+  image String? @db.VarChar(500)
+  authAccounts BetterAuthAccount[]
+  authSessions BetterAuthSession[]
+  googleSub String? @unique @db.VarChar(255)
   id        String   @id @default(uuid())
   email     String   @unique
-  password  String
+  password  String?
   name      String   @db.VarChar(255)
   phone     String?  @db.VarChar(20)
   address   String?  @db.Text
@@ -69,6 +75,61 @@ model User {
   luckyDraws     LuckyDrawEntry[]
   abTestAssignments ABTestAssignment[]
   featureSuggestions FeatureSuggestion[]
+}
+
+model BetterAuthSession {
+  id        String   @id @default(uuid())
+  expiresAt DateTime
+  token     String   @unique @db.VarChar(255)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?  @db.VarChar(64)
+  userAgent String?  @db.Text
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model BetterAuthAccount {
+  id                    String    @id @default(uuid())
+  accountId             String    @db.VarChar(255)
+  providerId            String    @db.VarChar(255)
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?   @db.Text
+  refreshToken          String?   @db.Text
+  idToken               String?   @db.Text
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?   @db.Text
+  password              String?   @db.Text
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@unique([providerId, accountId])
+  @@index([userId])
+}
+
+model BetterAuthVerification {
+  id         String   @id @default(uuid())
+  identifier String   @db.VarChar(255)
+  value      String   @db.Text
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+}
+
+model CustomerSession {
+  tokenHash String   @id @db.Char(64)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+
+  @@index([userId])
+  @@index([expiresAt])
 }
 
 model AdminSession {

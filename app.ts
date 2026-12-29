@@ -1,3 +1,7 @@
+import { sendEmail } from './send-email.js';
+import { customerLogin, clearCustomerCookie, sessionHash } from './customer-session.js';
+import { betterAuthPilot, handleBetterAuth, prisma, socialProviders } from './better-auth-pilot.js';
+import { fromNodeHeaders } from 'better-auth/node';
 import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
 import crypto from 'crypto'; // Untuk membuat nama file unik
 import { isIP } from 'node:net';
@@ -28,8 +32,6 @@ declare global {
 }
 
 dotenv.config();
-
-const prisma = new PrismaClient();
 
 export const app = express();
 
@@ -87,6 +89,35 @@ const shippingLimiter = rateLimit({
   legacyHeaders: false,
 });
 
+const betterAuthRateLimit: express.RequestHandler = (req, res, next) => {
+  if (req.method === 'POST' && req.path === '/api/better-auth/send-verification-email') {
+    const reference = crypto.randomUUID();
+    res.set('X-Verification-Reference', reference);
+    res.set('Cache-Control', 'no-store');
+    if (!process.env.RESEND_API_KEY?.trim()) {
+      console.error('Verification email unavailable.', { reference, reason: 'missing_api_key' });
+      return res.status(503).json({ error: 'Layanan email sedang tidak tersedia.' });
+    }
+    return strictLimiter(req, res, next);
+  }
+  if (req.method === 'POST' && (/^\/api\/better-auth\/(?:sign-in|sign-up)\//.test(req.path) || req.path === '/api/better-auth/link-social')) {
+    return userAuthLimiter(req, res, next);
+  }
+  next();
+};
+app.all('/api/better-auth/*', betterAuthRateLimit, handleBetterAuth);
+app.get('/api/auth/social/config', (_req, res) => {
+  res.json({ providers: Object.keys(socialProviders) });
+});
+app.get('/api/auth/google/config', (_req, res) => {
+  res.json({ enabled: Boolean(socialProviders.google) });
+});
+app.all([
+  '/api/auth/google/start',
+  '/api/auth/google/callback',
+  '/api/auth/google/finish',
+], (_req, res) => res.status(410).json({ error: 'Login Google sekarang ditangani oleh Better Auth.' }));
+
 // KEAMANAN: Membatasi request body
 app.use(express.json({ limit: '2mb' }));
 app.use(express.urlencoded({ limit: '2mb', extended: true }));
@@ -120,33 +151,40 @@ const upload = multer({
 // ==========================================
 // MIDDLEWARE AUTENTIKASI (ADMIN & CUSTOMER)
 // ==========================================
-const getBearerToken = (req: any): string | null => {
-  const header = req.headers['authorization'];
-  return typeof header === 'string' && header.startsWith('Bearer ') ? header.slice(7) : null;
-};
-
-// Password-reset tokens share JWT_SECRET, but cannot authorize a customer session.
-const verifyCustomerSession = (token: string | null): any | null => {
-  if (!token) return null;
+const readCustomerSession: express.RequestHandler = async (req, res, next) => {
+  const tokenHash = sessionHash(req);
   try {
-    const decoded: any = jwt.verify(token, process.env.JWT_SECRET as string, { algorithms: ['HS256'] });
-    if (decoded.role !== 'customer' || decoded.purpose || !decoded.userId) return null;
-    return decoded;
+    const authSession = await betterAuthPilot.api.getSession({ headers: fromNodeHeaders(req.headers) });
+    if (authSession?.user?.id) {
+      if (!authSession.user.emailVerified) {
+        return res.status(403).json({ error: 'Verifikasi email sebelum melanjutkan.' });
+      }
+      req.user = { userId: authSession.user.id, role: 'customer' };
+      return next();
+    }
+    if (!tokenHash) {
+      if (req.get('Authorization')) return res.status(403).json({ error: 'Silakan masuk kembali.' });
+      if (!req.get('cookie')?.match(/(?:^|;\s*)ng_customer_session=/)) return next();
+    }
+    const session = tokenHash && await prisma.customerSession.findUnique({
+      where: { tokenHash, expiresAt: { gt: new Date() }, user: { emailVerified: true } },
+      select: { userId: true }
+    });
+    if (!session) {
+      clearCustomerCookie(res);
+      return res.status(401).json({ error: 'Sesi berakhir, silakan masuk kembali.' });
+    }
+    req.user = { userId: session.userId, role: 'customer' };
+    next();
   } catch {
-    return null;
+    res.status(503).json({ error: 'Sesi pelanggan belum dapat diperiksa.' });
   }
 };
 
-const authenticateUser: express.RequestHandler = (req, res, next) => {
-  const token = getBearerToken(req);
-  if (!token) return res.status(401).json({ error: 'Sesi berakhir, silakan masuk kembali.' });
-  const session = verifyCustomerSession(token);
-  if (!session) return res.status(403).json({ error: 'Sesi habis atau token tidak valid.' });
-  req.user = session;
+const authenticateUser: express.RequestHandler[] = [readCustomerSession, (req, res, next) => {
+  if (!req.user) return res.status(401).json({ error: 'Silakan masuk kembali.' });
   next();
-};
-
-const getOptionalCustomerId = (req: express.Request): string | null => verifyCustomerSession(getBearerToken(req))?.userId ?? null;
+}];
 
 const ADMIN_COOKIE = 'ng_admin_session';
 const ADMIN_SESSION_MS = 2 * 60 * 60 * 1000;
@@ -192,16 +230,16 @@ const adminCookieOptions: express.CookieOptions = {
   httpOnly: true, secure: true, sameSite: 'strict', path: '/api'
 };
 
-const requireAdminOrigin: express.RequestHandler = (req, res, next) => {
+const requireStoreOrigin: express.RequestHandler = (req, res, next) => {
   res.set('Cache-Control', 'no-store');
   const origin = req.get('origin');
   const host = req.get('host');
   if (host && (origin === `https://${host}` || (isLocalAdminRequest(req) && origin === `http://${host}`))) return next();
   if (!origin && (req.method === 'GET' || req.method === 'HEAD')) return next();
-  res.status(403).json({ error: 'Permintaan admin harus berasal dari halaman toko.' });
+  res.status(403).json({ error: 'Permintaan harus berasal dari halaman toko.' });
 };
 
-const authenticateAdmin: express.RequestHandler[] = [requireAdminOrigin, async (req, res, next) => {
+const authenticateAdmin: express.RequestHandler[] = [requireStoreOrigin, async (req, res, next) => {
   const token = readAdminCookie(req);
   if (!token) return res.status(401).json({ error: 'Silakan masuk sebagai admin.' });
   try {
@@ -282,7 +320,7 @@ app.use('/api/upload', (err: any, req: any, res: any, next: any) => {
 // ==========================================
 // ENDPOINT AUTENTIKASI ADMIN (LOGIN)
 // ==========================================
-app.post('/api/admin/login', requireAdminOrigin, limitAdminLogin, async (req, res) => {
+app.post('/api/admin/login', requireStoreOrigin, limitAdminLogin, async (req, res) => {
   const pin = typeof req.body?.pin === 'string' ? req.body.pin.trim() : '';
 
   if (!pin) {
@@ -325,7 +363,7 @@ app.get('/api/admin/session', authenticateAdmin, (_req, res) => {
   res.json({ role: 'admin' });
 });
 
-app.post('/api/admin/logout', requireAdminOrigin, async (req, res) => {
+app.post('/api/admin/logout', requireStoreOrigin, async (req, res) => {
   try {
     const token = readAdminCookie(req);
     if (token) await prisma.adminSession.deleteMany({ where: { tokenHash: adminTokenHash(token) } });
@@ -341,23 +379,46 @@ app.post('/api/admin/logout', requireAdminOrigin, async (req, res) => {
 // BARU: ENDPOINT AUTENTIKASI CUSTOMER (OPSIONAL)
 // ==========================================
 
+function passwordPolicyError(password: unknown) {
+  if (typeof password !== 'string' || password.length < 8) return 'Password minimal 8 karakter.';
+  if (Buffer.byteLength(password, 'utf8') > 72) return 'Password maksimal 72 byte.';
+  if (!/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/[0-9]/.test(password)) {
+    return 'Password harus mengandung huruf besar, huruf kecil, dan angka.';
+  }
+}
+
+async function replaceCustomerPassword(userId: string, previousHash: string, password: string) {
+  const hash = await bcrypt.hash(password, 10);
+  return prisma.$transaction(async tx => {
+    const updated = await tx.betterAuthAccount.updateMany({
+      where: { userId, accountId: userId, providerId: 'credential', password: previousHash },
+      data: { password: hash },
+    });
+    if (updated.count !== 1) return false;
+    await tx.user.update({ where: { id: userId }, data: { password: hash } });
+    await tx.customerSession.deleteMany({ where: { userId } });
+    await tx.betterAuthSession.deleteMany({ where: { userId } });
+    return true;
+  });
+}
+
+async function credentialPasswordHash(userId: string) {
+  const account = await prisma.betterAuthAccount.findFirst({
+    where: { userId, accountId: userId, providerId: 'credential' }, select: { password: true },
+  });
+  return account?.password ?? null;
+}
+
 // 1. Registrasi Akun Customer
-app.post('/api/auth/register', userAuthLimiter, async (req, res) => {
+app.post('/api/auth/register', requireStoreOrigin, userAuthLimiter, async (req, res) => {
   const { email, password, name, phone, address } = req.body;
 
   if (!normalizeEmail(email) || typeof password !== 'string' || !password || typeof name !== 'string' || !name.trim()) {
     return res.status(400).json({ error: 'Nama, email, dan password wajib diisi.' });
   }
 
-  // VALIDASI: kekuatan password minimal
-  const cleanPassword = password;
-  if (Buffer.byteLength(password, 'utf8') > 72) return res.status(400).json({ error: 'Password maksimal 72 byte.' });
-  if (cleanPassword.length < 8) {
-    return res.status(400).json({ error: 'Password minimal 8 karakter.' });
-  }
-  if (!/[A-Z]/.test(cleanPassword) || !/[a-z]/.test(cleanPassword) || !/[0-9]/.test(cleanPassword)) {
-    return res.status(400).json({ error: 'Password harus mengandung huruf besar, huruf kecil, dan angka.' });
-  }
+  const error = passwordPolicyError(password);
+  if (error) return res.status(400).json({ error });
 
   try {
     const cleanEmail = String(email).trim().toLowerCase();
@@ -372,17 +433,22 @@ app.post('/api/auth/register', userAuthLimiter, async (req, res) => {
     const hashedPassword = await bcrypt.hash(password, 10);
 
     // Buat User Baru
-    await prisma.user.create({
-      data: {
+    await prisma.$transaction(async tx => {
+      const user = await tx.user.create({ data: {
         email: cleanEmail,
         password: hashedPassword,
         name,
         phone: phone || '',
         address: address || '',
-      }
+      } });
+      await tx.betterAuthAccount.create({ data: {
+        id: crypto.randomUUID(), accountId: user.id, providerId: 'credential',
+        userId: user.id, password: hashedPassword,
+      } });
     });
 
-    res.status(201).json({ success: true, message: 'Registrasi berhasil! Silakan login.' });
+    await betterAuthPilot.api.sendVerificationEmail({ body: { email: cleanEmail } });
+    res.status(201).json({ success: true, message: 'Cek email untuk verifikasi sebelum masuk.' });
   } catch (error) {
     console.error('Error User Register:', error);
     res.status(500).json({ error: 'Gagal melakukan pendaftaran akun.' });
@@ -390,7 +456,7 @@ app.post('/api/auth/register', userAuthLimiter, async (req, res) => {
 });
 
 // 2. Login Akun Customer
-app.post('/api/auth/login', userAuthLimiter, async (req, res) => {
+app.post('/api/auth/login', requireStoreOrigin, userAuthLimiter, async (req, res) => {
   const { email, password } = req.body;
 
   if (!normalizeEmail(email) || typeof password !== 'string' || !password) {
@@ -407,28 +473,73 @@ app.post('/api/auth/login', userAuthLimiter, async (req, res) => {
     }
 
     // Verifikasi password
-    const isMatch = await bcrypt.compare(password, user.password);
+    const passwordHash = await credentialPasswordHash(user.id);
+    const isMatch = passwordHash && await bcrypt.compare(password, passwordHash);
     if (!isMatch) {
       return res.status(401).json({ error: 'Email atau password salah.' });
     }
 
-    // Buat token JWT untuk sesi customer (Berlaku 7 Hari)
-    const token = jwt.sign({ userId: user.id, role: 'customer' }, process.env.JWT_SECRET as string, { expiresIn: '7d' });
+    if (!user.emailVerified) {
+      await betterAuthPilot.api.sendVerificationEmail({ body: { email: cleanEmail } });
+      return res.status(403).json({ error: 'Verifikasi email lewat tautan yang dikirim sebelum masuk.' });
+    }
 
-    res.json({
-      success: true,
-      token,
-      user: {
-        id: user.id,
-        name: user.name,
-        email: user.email,
-        phone: user.phone,
-        address: user.address
-      }
-    });
+    if (!await customerLogin(prisma, req, res, user, passwordHash)) {
+      return res.status(401).json({ error: 'Akun berubah. Silakan masuk kembali.' });
+    }
   } catch (error) {
     console.error('Error User Login:', error);
     res.status(500).json({ error: 'Terjadi kegagalan login di server.' });
+  }
+});
+
+app.post('/api/auth/logout', requireStoreOrigin, async (req, res) => {
+  try {
+    const tokenHash = sessionHash(req);
+    if (tokenHash) await prisma.customerSession.deleteMany({ where: { tokenHash } });
+    clearCustomerCookie(res);
+    res.sendStatus(204);
+  } catch {
+    res.status(503).json({ error: 'Gagal keluar. Silakan coba lagi.' });
+  }
+});
+
+app.post('/api/auth/logout-all', requireStoreOrigin, authenticateUser, async (req, res) => {
+  const where = { userId: req.user!.userId };
+  try {
+    await prisma.$transaction(async tx => {
+      await tx.betterAuthSession.deleteMany({ where });
+      await tx.customerSession.deleteMany({ where });
+    });
+    clearCustomerCookie(res);
+    res.sendStatus(204);
+  } catch {
+    res.status(503).json({ error: 'Gagal keluar dari semua perangkat. Coba lagi.' });
+  }
+});
+
+app.post('/api/auth/change-password', requireStoreOrigin, userAuthLimiter, authenticateUser, async (req, res) => {
+  const { currentPassword, password } = req.body ?? {};
+  if (typeof currentPassword !== 'string' || !currentPassword || Buffer.byteLength(currentPassword, 'utf8') > 72) {
+    return res.status(400).json({ error: 'Masukkan password saat ini.' });
+  }
+  const error = passwordPolicyError(password);
+  if (error) return res.status(400).json({ error });
+  if (password === currentPassword) return res.status(400).json({ error: 'Password baru harus berbeda.' });
+
+  try {
+    const userId = req.user!.userId;
+    const currentHash = await credentialPasswordHash(userId);
+    if (!currentHash || !await bcrypt.compare(currentPassword, currentHash)) {
+      return res.status(400).json({ error: 'Password saat ini salah.' });
+    }
+    if (!await replaceCustomerPassword(userId, currentHash, password)) {
+      return res.status(409).json({ error: 'Password sudah berubah. Silakan masuk kembali.' });
+    }
+    clearCustomerCookie(res);
+    res.json({ message: 'Password berhasil diubah. Silakan masuk dengan password baru.' });
+  } catch {
+    res.status(500).json({ error: 'Gagal mengganti password. Silakan coba lagi.' });
   }
 });
 
@@ -459,7 +570,7 @@ app.get('/api/auth/me', authenticateUser, async (req, res) => {
 });
 
 // 4. Update data profil customer aktif
-app.put('/api/auth/me', authenticateUser, async (req, res) => {
+app.put('/api/auth/me', requireStoreOrigin, authenticateUser, async (req, res) => {
   try {
     const { name, phone, address, city, district, subDistrict, postalCode } = req.body;
 
@@ -866,7 +977,7 @@ app.get('/api/orders/customer', authenticateUser, async (req, res) => {
   }
 });
 
-app.post('/api/orders', strictLimiter, async (req, res) => {
+app.post('/api/orders', requireStoreOrigin, strictLimiter, readCustomerSession, async (req, res) => {
   const { customerName, customerEmail, customerPhone, customerAddress, destination, items, shippingService } = req.body ?? {};
   const checkoutKey = req.get('Idempotency-Key')?.toLowerCase();
   if (!checkoutKey || !/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/.test(checkoutKey)) {
@@ -918,8 +1029,8 @@ app.post('/api/orders', strictLimiter, async (req, res) => {
     return res.status(400).json({ error: 'Format nomor HP tidak valid. Harus berupa 10-14 digit angka saja.' });
   }
 
-  const userId = getOptionalCustomerId(req);
-  if (req.get('Authorization') && !userId) return res.status(401).json({ error: 'Sesi sudah habis. Masuk kembali sebelum checkout.' });
+  const userId = req.user?.userId ?? null;
+  if (req.body.memberCheckout === true && !userId) return res.status(401).json({ error: 'Sesi sudah habis. Masuk kembali sebelum checkout.' });
   const checkoutFingerprint = crypto.createHash('sha256').update(JSON.stringify([
     userId, customerName.trim(), cleanEmail, cleanPhone, customerAddress.trim(),
     destinationCityId, cityName.trim(), province.trim(), shippingService || null, [...quantities].sort()
@@ -1052,6 +1163,17 @@ app.post('/api/orders', strictLimiter, async (req, res) => {
           data: { stock: { decrement: quantity } }
         });
         if (count === 0) throw new OrderInputError(`Stok ${product.name} tidak mencukupi untuk ${quantity} unit.`);
+      }
+      if (userId) {
+        await tx.user.update({
+          where: { id: userId },
+          data: {
+            name: created.customerName,
+            phone: created.customerPhone,
+            address: created.customerAddress,
+            city: cityName.trim().slice(0, 100),
+          },
+        });
       }
       return created;
     });
@@ -1550,48 +1672,6 @@ app.post('/api/shipping/calculate', shippingLimiter, async (req, res) => {
   }
 });
 
-// ==========================================
-// EMAIL SERVICE (Resend) — for forgot-password & order notifications
-// ==========================================
-// Fallback mailer stub: jika RESEND_API_KEY tidak dikonfigurasi, email
-// "dikirim" hanya dicatat di log (agar flow tetap bisa diuji secara lokal).
-let resendClient: any = null;
-let resendInitPromise: Promise<void> | null = null;
-
-function initResend(): Promise<void> {
-  if (!process.env.RESEND_API_KEY) return Promise.resolve();
-  if (resendInitPromise) return resendInitPromise;
-  resendInitPromise = (async () => {
-    try {
-      const { Resend } = await import('resend');
-      resendClient = new Resend(process.env.RESEND_API_KEY);
-    } catch (error) {
-      console.warn('Failed to initialize Resend client:', error);
-    }
-  })();
-  return resendInitPromise;
-}
-
-async function sendEmail(to: string, subject: string, html: string): Promise<void> {
-  if (process.env.RESEND_API_KEY) {
-    await initResend();
-    if (resendClient) {
-      try {
-        const { error } = await resendClient.emails.send({
-          from: process.env.EMAIL_FROM || 'NakulaGarage <onboarding@resend.dev>',
-          to,
-          subject,
-          html,
-        });
-        if (!error) return;
-      } catch {
-        // Report provider failures without logging recipients or private links.
-      }
-    }
-  }
-  console.error('Email was not accepted by the configured provider.');
-}
-
 const accountEmailMessage = 'Jika email terdaftar, cek kotak masuk dan folder spam. Jika tautan belum datang, coba lagi nanti.';
 const guestEmailMessage = 'Jika ada pesanan tamu dengan email ini, cek kotak masuk dan folder spam.';
 const emailUnavailable = { error: 'Layanan email sedang tidak tersedia. Coba lagi nanti.' };
@@ -1661,7 +1741,7 @@ app.post('/api/orders/guest/view', strictLimiter, async (req, res) => {
 
 const passwordVersion = (hash: string) => crypto.createHash('sha256').update(hash).digest('hex');
 
-app.post('/api/auth/forgot-password', strictLimiter, async (req, res) => {
+app.post('/api/auth/forgot-password', requireStoreOrigin, strictLimiter, async (req, res) => {
   const email = normalizeEmail(req.body.email);
   if (!email) return res.status(400).json({ error: 'Masukkan alamat email yang valid.' });
   const link = emailLinkBase();
@@ -1669,8 +1749,10 @@ app.post('/api/auth/forgot-password', strictLimiter, async (req, res) => {
   try {
     const user = await prisma.user.findUnique({ where: { email } });
     if (user && normalizeEmail(user.email) === email) {
+      const currentHash = await credentialPasswordHash(user.id);
+      if (!currentHash) return res.status(202).json({ message: accountEmailMessage });
       const token = jwt.sign(
-        { userId: user.id, purpose: 'password-reset', passwordVersion: passwordVersion(user.password) },
+        { userId: user.id, purpose: 'password-reset', passwordVersion: passwordVersion(currentHash) },
         process.env.JWT_SECRET!, { expiresIn: '1h' }
       );
       link.hash = new URLSearchParams({ token }).toString();
@@ -1686,20 +1768,13 @@ app.post('/api/auth/forgot-password', strictLimiter, async (req, res) => {
 
 
 // POST /api/auth/reset-password — Set password baru dengan token valid
-app.post('/api/auth/reset-password', strictLimiter, async (req, res) => {
+app.post('/api/auth/reset-password', requireStoreOrigin, strictLimiter, async (req, res) => {
   const { token, password } = req.body;
   if (typeof token !== 'string' || typeof password !== 'string' || !token || !password) {
     return res.status(400).json({ error: 'Token dan password baru wajib diisi.' });
   }
-  if (String(password).length < 8) {
-    return res.status(400).json({ error: 'Password minimal 8 karakter.' });
-  }
-  if (!/[A-Z]/.test(String(password)) || !/[a-z]/.test(String(password)) || !/[0-9]/.test(String(password))) {
-    return res.status(400).json({ error: 'Password harus mengandung huruf besar, huruf kecil, dan angka.' });
-  }
-  if (Buffer.byteLength(password, 'utf8') > 72) {
-    return res.status(400).json({ error: 'Password maksimal 72 byte.' });
-  }
+  const error = passwordPolicyError(password);
+  if (error) return res.status(400).json({ error });
   const invalid = { error: 'Tautan reset tidak valid, sudah dipakai, atau kedaluwarsa. Minta tautan baru.' };
   try {
     let payload: any;
@@ -1712,14 +1787,11 @@ app.post('/api/auth/reset-password', strictLimiter, async (req, res) => {
       return res.status(400).json(invalid);
     }
 
-    const user = await prisma.user.findUnique({ where: { id: payload.userId }, select: { password: true } });
-    if (!user || passwordVersion(user.password) !== payload.passwordVersion) return res.status(400).json(invalid);
-    const hashedPassword = await bcrypt.hash(password, 10);
-    const result = await prisma.user.updateMany({
-      where: { id: payload.userId, password: user.password },
-      data: { password: hashedPassword },
-    });
-    if (!result.count) return res.status(400).json(invalid);
+    const currentHash = await credentialPasswordHash(payload.userId);
+    if (!currentHash || passwordVersion(currentHash) !== payload.passwordVersion) return res.status(400).json(invalid);
+    if (!await replaceCustomerPassword(payload.userId, currentHash, password)) {
+      return res.status(400).json(invalid);
+    }
 
     res.json({ message: 'Password berhasil diubah. Silakan masuk dengan password baru.' });
   } catch (error: any) {
