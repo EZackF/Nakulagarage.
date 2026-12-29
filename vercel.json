@@ -6,7 +6,7 @@
   "crons": [{ "path": "/api/cron/expire-orders", "schedule": "0 0 * * *" }],
   "builds": [
     {
-      "src": "dist/api.cjs",
+      "src": "dist/api.mjs",
       "use": "@vercel/node",
       "config": {
         "includeFiles": [
@@ -34,7 +34,7 @@
     },
     {
       "src": "/api/(.*)",
-      "dest": "/dist/api.cjs"
+      "dest": "/dist/api.mjs"
     },
     {
       "src": "/assets/(.*)",
