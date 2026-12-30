@@ -16,7 +16,7 @@ export const db: any = {
   betterAuthAccount: model(),
   betterAuthSession: model(),
   adminLoginLimit: model(),
-  review: { ...model(), aggregate: vi.fn() },
+  review: { ...model(), aggregate: vi.fn(), upsert: vi.fn() },
   featureSuggestion: model(),
   $executeRaw: vi.fn(),
   $queryRaw: vi.fn(),

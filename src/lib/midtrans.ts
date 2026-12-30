@@ -7,7 +7,7 @@ export function midtransConfig() {
   if (mode === 'sandbox' && (!hosted || process.env.VERCEL_ENV === 'preview')) {
     const key = process.env.MIDTRANS_SANDBOX_SERVER_KEY?.trim();
     const signatureKey = process.env.MIDTRANS_SANDBOX_SIGNATURE_KEY?.trim() || key;
-    if (key && /^SB-Mid-server-\S+$/.test(key)) {
+    if (key && signatureKey && /^SB-Mid-server-\S+$/.test(key)) {
       return { mode, key, signatureKey, endpoint: 'https://api.sandbox.midtrans.com/v1/payment-links', origin: 'https://app.sandbox.midtrans.com' } as const;
     }
   }

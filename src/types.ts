@@ -50,9 +50,9 @@ export interface Order {
   customerEmail: string;
   customerPhone: string;
   customerAddress: string;
-  destinationCityId?: string;
-  destinationCityName?: string;
-  destinationProvince?: string;
+  destinationCityId?: string | null;
+  destinationCityName?: string | null;
+  destinationProvince?: string | null;
   selectedService?: string | null;
   selectedServiceEtd?: string | null;
   items: CartItem[];

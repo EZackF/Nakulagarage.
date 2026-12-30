@@ -44,24 +44,27 @@ function productionAuthOrigin() {
   return url.origin;
 }
 
+const authSecret = process.env.BETTER_AUTH_SECRET || (!isProduction ? process.env.JWT_SECRET : undefined);
+if ((isProduction || process.env.VERCEL) && (!authSecret || authSecret.length < 32)) {
+  throw new Error('Production Better Auth requires BETTER_AUTH_SECRET of at least 32 characters.');
+}
+
 export const betterAuthPilot = betterAuth({
   appName: 'NakulaGarage Better Auth Pilot',
   basePath: '/api/better-auth',
-  disabledPaths: ['/change-password', '/reset-password', '/request-password-reset'],
-  secret: process.env.BETTER_AUTH_SECRET || (
-    !isProduction ? process.env.JWT_SECRET : undefined
-  ),
+  disabledPaths: ['/change-password', '/reset-password', '/request-password-reset', '/update-user'],
+  secret: authSecret,
   baseURL: process.env.VERCEL_ENV === 'preview'
     ? previewAuthOrigin(process.env.VERCEL_URL)
     : isProduction
       ? productionAuthOrigin()
       : { allowedHosts: ['localhost:3000', '127.0.0.1:3000'], protocol: 'http', fallback: 'http://localhost:3000' },
   advanced: { trustedProxyHeaders: false },
-  database: options => {
+  database: (options: Parameters<ReturnType<typeof prismaAdapter>>[0]) => {
     const adapter = prismaAdapter(prisma, prismaOptions)(options);
     return {
       ...adapter,
-      create(input) {
+      create(input: Parameters<typeof adapter.create>[0]) {
         const verifiedHash = authRequest.getStore()?.verifiedHash;
         if (input.model !== 'session' || !verifiedHash) return adapter.create(input);
         return prisma.$transaction(async tx => {
@@ -86,7 +89,7 @@ export const betterAuthPilot = betterAuth({
   hooks: {
     before: createAuthMiddleware(async ctx => {
       if (ctx.path !== '/sign-up/email') return { context: ctx };
-      const body = ctx.body as { password?: unknown; phone?: unknown } | undefined;
+      const body = ctx.body as Record<string, unknown> | undefined;
       const password = body?.password;
       const message = typeof password !== 'string' || password.length < 8
         ? 'Password minimal 8 karakter.'
@@ -96,6 +99,15 @@ export const betterAuthPilot = betterAuth({
             ? 'Password harus mengandung huruf besar, huruf kecil, dan angka.'
             : null;
       if (message) throw new APIError('BAD_REQUEST', { message });
+      const lengthLimits = [
+        ['name', 255], ['address', 2000], ['city', 100], ['district', 100], ['subDistrict', 100], ['postalCode', 10],
+      ] as const;
+      for (const [field, max] of lengthLimits) {
+        const val = body?.[field];
+        if (val !== undefined && (typeof val !== 'string' || val.trim().length > max)) {
+          throw new APIError('BAD_REQUEST', { message: `Field ${field} melebihi batas panjang.` });
+        }
+      }
       if (body && typeof body.phone === 'string' && body.phone.trim()) {
         const cleanPhone = normalizePhone(body.phone);
         if (!isValidPhone(cleanPhone)) {

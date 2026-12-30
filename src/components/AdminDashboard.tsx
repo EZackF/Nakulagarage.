@@ -48,7 +48,7 @@ function playOrderNotificationChime() {
 
 function csvCell(value: unknown): string {
   let str = String(value ?? '').replace(/\r?\n/g, ' ');
-  if (/^[=+\-@\t\r]/.test(str)) str = "'" + str;
+  if (/^\s*[=+\-@\t\r]/.test(str)) str = "'" + str;
   return `"${str.replace(/"/g, '""')}"`;
 }
 
@@ -487,7 +487,7 @@ export default function AdminDashboard({
           <div className="flex-1 text-xs">
             <div className="flex justify-between items-center mb-1">
               <span className="font-mono font-bold text-amber-500">TRANSAKSI BARU MASUK!</span>
-              <button onClick={() => setNewOrderAlert(null)} className="text-slate-400 hover:text-white">
+              <button type="button" onClick={() => setNewOrderAlert(null)} aria-label="Tutup notifikasi pesanan" className="text-slate-400 hover:text-white">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -632,10 +632,10 @@ export default function AdminDashboard({
                     <YAxis yAxisId="right" orientation="right" allowDecimals={false} tick={{ fontSize: 10, fill: '#3b82f6' }} axisLine={false} tickLine={false} />
                     <Tooltip 
                       contentStyle={{ backgroundColor: '#1e293b', border: 'none', borderRadius: '8px', color: 'white' }}
-                      formatter={(value: number | string, name: string) =>
+                      formatter={(value, name) =>
                         name === 'Jumlah Order'
-                          ? [`${Number(value).toLocaleString('id-ID')} order`, 'Jumlah Order']
-                          : [`Rp ${Number(value).toLocaleString('id-ID')}`, 'Omset']
+                          ? [`${Number(value ?? 0).toLocaleString('id-ID')} order`, 'Jumlah Order']
+                          : [`Rp ${Number(value ?? 0).toLocaleString('id-ID')}`, 'Omset']
                       }
                       labelFormatter={(label) => `Hari: ${label}`}
                     />
@@ -684,10 +684,10 @@ export default function AdminDashboard({
                     <YAxis yAxisId="right" orientation="right" allowDecimals={false} tick={{ fontSize: 10, fill: '#3b82f6' }} axisLine={false} tickLine={false} />
                     <Tooltip 
                       contentStyle={{ backgroundColor: '#1e293b', border: 'none', borderRadius: '8px', color: 'white' }}
-                      formatter={(value: number | string, name: string) =>
+                      formatter={(value, name) =>
                         name === 'Jumlah Order'
-                          ? [`${Number(value).toLocaleString('id-ID')} order`, 'Jumlah Order']
-                          : [`Rp ${Number(value).toLocaleString('id-ID')}`, 'Omset']
+                          ? [`${Number(value ?? 0).toLocaleString('id-ID')} order`, 'Jumlah Order']
+                          : [`Rp ${Number(value ?? 0).toLocaleString('id-ID')}`, 'Omset']
                       }
                       labelFormatter={(label) => `Bulan: ${label}`}
                     />
@@ -722,7 +722,7 @@ export default function AdminDashboard({
                     <YAxis tick={{ fontSize: 10, fill: '#64748b' }} axisLine={false} tickLine={false} tickFormatter={(val) => `Rp ${(val/1000000).toFixed(1)}M`} />
                     <Tooltip 
                       contentStyle={{ backgroundColor: '#1e293b', border: 'none', borderRadius: '8px', color: 'white' }}
-                      formatter={(value: number | string) => [`Rp ${Number(value).toLocaleString('id-ID')}`, 'Omset']}
+                      formatter={(value) => [`Rp ${Number(value ?? 0).toLocaleString('id-ID')}`, 'Omset']}
                       labelFormatter={(label) => `Tahun: ${label}`}
                     />
                     <Legend />
@@ -1132,6 +1132,8 @@ export default function AdminDashboard({
                     <p className="text-xs text-slate-500 mt-1">Fokus input detail spesifikasi restorasi suku cadang retro dengan performa optimal.</p>
                   </div>
                   <button
+                    type="button"
+                    aria-label="Tutup form produk"
                     onClick={resetForm}
                     className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition cursor-pointer"
                   >
@@ -1572,6 +1574,8 @@ export default function AdminDashboard({
                 <p className="text-xs text-slate-500 mt-1">Data identitas lengkap pembeli dan alamat pengiriman logistik 3PL.</p>
               </div>
               <button
+                type="button"
+                aria-label="Tutup detail pesanan"
                 onClick={() => setViewingOrder(null)}
                 className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition cursor-pointer"
               >
@@ -1613,7 +1617,7 @@ export default function AdminDashboard({
                   <MapPin className="w-4 h-4 text-brand" /> Alamat Pengiriman
                 </h4>
                 <div className="text-slate-800 bg-white border border-slate-200 p-4 rounded-lg flex items-start gap-2.5">
-                  <MapPin className="w-5 h-5 text-brand shrink-0 mt-0.5 animate-bounce" />
+                  <MapPin className="w-5 h-5 text-brand shrink-0 mt-0.5" />
                   <div className="font-sans text-sm leading-relaxed">
                     <p className="font-semibold">{viewingOrder.customerAddress}</p>
                     <p>{[viewingOrder.destinationCityName, viewingOrder.destinationProvince].filter(Boolean).join(', ')}</p>

@@ -1,20 +1,34 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# NakulaGarage
 
-# Run and deploy your AI Studio app
+Toko online suku cadang Toyota klasik & JDM (AE86, Corolla KE70, Starlet KP61, Celica, Land Cruiser FJ40, Crown, Kijang, dan model retro Jepang lainnya).
 
-This contains everything you need to run your app locally.
+## Stack
+- **Frontend:** React 19, Vite 6, Tailwind CSS 4, TypeScript
+- **Backend:** Express 4, Prisma ORM (MySQL), Better Auth, Midtrans QRIS, RajaOngkir V2, Cloudflare R2, Resend
+- **Hosting:** Vercel (`dist/api.mjs` + static `dist/`)
 
-View your app in AI Studio: https://github.com/EZackF/Nakulagarage..git
+## Menjalankan Secara Lokal
 
-## Run Locally
+1. Install dependensi:
+   ```bash
+   npm install
+   ```
+2. Salin template environment dan isi kredensial lokal:
+   ```bash
+   cp .env.example .env
+   ```
+3. Terapkan migrasi database MySQL:
+   ```bash
+   npx prisma migrate deploy
+   ```
+4. Jalankan server pengembangan (`http://localhost:3000`):
+   ```bash
+   npm run dev
+   ```
 
-**Prerequisites:**  Node.js
+## Perintah Penting
+- `npm run lint` — TypeScript check (`tsc --noEmit`)
+- `npm run build` — Build frontend Vite + bundle `dist/server.mjs` dan `dist/api.mjs`
+- `npm test` — Jalankan seluruh test suite Vitest
 
-
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+Untuk panduan setup & migrasi database produksi, lihat [prisma-production/README.md](prisma-production/README.md).

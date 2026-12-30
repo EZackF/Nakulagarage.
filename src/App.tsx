@@ -58,6 +58,7 @@ export default function App() {
     }, () => {});
   };
   const openProductDetail = (product: Product) => {
+    leaveProduct(false);
     const root = document.getElementById('root');
     if (root) root.dataset.product = product.id;
     setActiveProductId(product.id);
@@ -148,15 +149,31 @@ export default function App() {
   const [isLoading, setIsLoading] = useState(true);
   const [catalogError, setCatalogError] = useState(false);
 
-  // Cart Local State — persisted across sessions
+  // Cart Local State — persisted across sessions with defensive schema validation
   const [cart, setCart] = useState<CartItem[]>(() => {
     try {
       const saved = localStorage.getItem('ng-cart');
-      return saved ? JSON.parse(saved) : [];
+      if (!saved) return [];
+      const parsed: unknown = JSON.parse(saved);
+      if (!Array.isArray(parsed)) {
+        localStorage.removeItem('ng-cart');
+        return [];
+      }
+      return parsed.filter((item): item is CartItem =>
+        !!item && typeof item === 'object'
+        && typeof (item as CartItem).product?.id === 'string'
+        && typeof (item as CartItem).product?.name === 'string'
+        && typeof (item as CartItem).product?.price === 'number' && Number.isFinite((item as CartItem).product.price) && (item as CartItem).product.price >= 0
+        && typeof (item as CartItem).product?.stock === 'number' && Number.isFinite((item as CartItem).product.stock)
+        && Number.isSafeInteger((item as CartItem).quantity) && (item as CartItem).quantity >= 1 && (item as CartItem).quantity <= 999
+      );
     } catch {
+      try { localStorage.removeItem('ng-cart'); } catch { /* ignore */ }
       return [];
     }
   });
+  const cartRef = useRef<CartItem[]>(cart);
+  cartRef.current = cart;
 
   // Checkout Form State
   const [customerName, setCustomerName] = useState('');
@@ -456,49 +473,65 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  // Segarkan harga, diskon, dan stok keranjang dari server saat membuka halaman keranjang
+  // Segarkan harga, diskon, dan stok keranjang dari server saat membuka halaman keranjang (chunk 24 agar item >24 tidak hilang)
   useEffect(() => {
-    if (activeTab !== 'cart' || cart.length === 0) return;
-    const ids = Array.from(new Set(cart.map(item => item?.product?.id).filter((id): id is string => !!id)));
+    const snapshot = cartRef.current;
+    if (activeTab !== 'cart' || snapshot.length === 0) return;
+    const ids = Array.from(new Set(snapshot.map(item => item?.product?.id).filter((id): id is string => !!id)));
     if (!ids.length) return;
     const controller = new AbortController();
-    void fetch('/api/catalog/wishlist', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ids }),
-      signal: controller.signal,
-    })
-      .then(res => (res.ok ? res.json() : null))
-      .then(data => {
-        if (controller.signal.aborted || !Array.isArray(data?.items)) return;
-        const freshById = new Map<string, Product>(data.items.map((p: Product) => [p.id, p]));
+    void (async () => {
+      try {
+        const freshById = new Map<string, Product>();
+        for (let i = 0; i < ids.length; i += 24) {
+          const chunk = ids.slice(i, i + 24);
+          const res = await fetch('/api/catalog/wishlist', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ids: chunk }),
+            signal: controller.signal,
+          });
+          if (!res.ok) return;
+          const data = await res.json();
+          if (controller.signal.aborted || !Array.isArray(data?.items)) return;
+          for (const p of data.items as Product[]) freshById.set(p.id, p);
+        }
+        const current = cartRef.current;
+        const next: CartItem[] = [];
         let changed = false;
         let removedCount = 0;
-        setCart(prev => {
-          const next: CartItem[] = [];
-          for (const item of prev) {
-            const fresh = freshById.get(item.product.id);
-            if (!fresh || fresh.stock <= 0) {
-              changed = true;
-              removedCount++;
-              continue;
-            }
-            const qty = Math.min(item.quantity, fresh.stock);
-            if (qty !== item.quantity || fresh.price !== item.product.price
-              || fresh.discountPercent !== item.product.discountPercent || fresh.stock !== item.product.stock) {
-              changed = true;
-            }
-            next.push({ product: fresh, quantity: qty });
+        for (const item of current) {
+          const fresh = freshById.get(item.product.id);
+          if (!fresh || fresh.stock <= 0) {
+            changed = true;
+            removedCount++;
+            continue;
           }
-          return changed ? next : prev;
-        });
+          const qty = Math.min(item.quantity, fresh.stock);
+          if (qty !== item.quantity || fresh.price !== item.product.price
+            || fresh.discountPercent !== item.product.discountPercent || fresh.stock !== item.product.stock) {
+            changed = true;
+          }
+          next.push({ product: fresh, quantity: qty });
+        }
+        if (changed) setCart(next);
         if (removedCount > 0) {
           triggerToast(`${removedCount} item di keranjang dihapus karena stok habis atau tidak lagi tersedia.`, 'info');
         }
-      })
-      .catch(() => {});
+      } catch {
+        // Keep current cart snapshot if offline
+      }
+    })();
     return () => controller.abort();
   }, [activeTab]);
+
+  // Tutup modal login admin dengan tombol Escape
+  useEffect(() => {
+    if (!showAdminLogin) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !isLoggingIn) setShowAdminLogin(false); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [showAdminLogin, isLoggingIn]);
 
   const filterKey = JSON.stringify([activeTab, selectedCategoryGlobal, selectedBrandGlobal, selectedModelGlobal, searchTermGlobal, selectedCondition, onlyInStock, catalogSort]);
   const [pagination, setPagination] = useState(() => ({ key: filterKey, page: Number(initialQuery.get('halaman')) || 1 }));
@@ -1217,7 +1250,7 @@ export default function App() {
                       : 'bg-slate-950/40 hover:bg-slate-950/60 text-white border-white/10'
                   }`}
                 >
-                  Hi, {currentUser.name.split(' ')[0]} 🏁
+                  Hi, {currentUser.name.split(' ')[0]}
                 </button>
 
               </div>
@@ -1406,7 +1439,7 @@ export default function App() {
                 />
               ) : (
                 <div className="text-center py-20 font-mono text-xs text-red-500 bg-white border border-slate-200 rounded-2xl max-w-md mx-auto p-6 shadow-sm">
-                  <ShieldAlert className="w-12 h-12 text-brand mx-auto mb-3 animate-bounce" />
+                  <ShieldAlert className="w-12 h-12 text-brand mx-auto mb-3" />
                   <h3 className="font-bold text-slate-800 text-sm">AKSES DITOLAK</h3>
                   <p className="text-xs text-slate-500 mt-1 font-sans">
                     Sesi administrator Anda tidak valid atau telah kedaluwarsa. Silakan login kembali.
@@ -1520,8 +1553,9 @@ export default function App() {
 
                       <form onSubmit={handlePlaceOrder} className="flex flex-col gap-3 text-sm font-mono">
                         <div className="flex flex-col gap-1">
-                          <label className="text-slate-600 font-bold">Nama Lengkap Penerima *</label>
+                          <label htmlFor="checkout-name" className="text-slate-600 font-bold">Nama Lengkap Penerima *</label>
                           <input
+                            id="checkout-name"
                             type="text"
                             required
                             value={customerName}
@@ -1533,8 +1567,9 @@ export default function App() {
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           <div className="flex flex-col gap-1">
-                            <label className="text-slate-600 font-bold">Email *</label>
+                            <label htmlFor="checkout-email" className="text-slate-600 font-bold">Email *</label>
                             <input
+                              id="checkout-email"
                               type="email"
                               required
                               value={customerEmail}
@@ -1544,8 +1579,9 @@ export default function App() {
                             />
                           </div>
                           <div className="flex flex-col gap-1">
-                            <label className="text-slate-600 font-bold">No. Telepon *</label>
+                            <label htmlFor="checkout-phone" className="text-slate-600 font-bold">No. Telepon *</label>
                             <input
+                              id="checkout-phone"
                               type="tel"
                               required
                               value={customerPhone}
@@ -1557,10 +1593,12 @@ export default function App() {
                         </div>
 
                         <div className="flex flex-col gap-1">
-                          <label className="text-slate-600 font-bold">Alamat Pengiriman Suku Cadang *</label>
+                          <label htmlFor="checkout-address" className="text-slate-600 font-bold">Alamat Pengiriman Suku Cadang *</label>
                           <textarea
+                            id="checkout-address"
                             required
                             rows={3}
+                            maxLength={2000}
                             value={customerAddress}
                             onChange={(e) => setCustomerAddress(e.target.value)}
                             placeholder="Tulis alamat detail, RT/RW, Kecamatan, Kota, Kode Pos..."
@@ -1735,6 +1773,7 @@ export default function App() {
                         </div>
 
                         {isMember && <p className="text-xs text-slate-600">Nama penerima, nomor HP, dan alamat pengiriman akan disimpan ke profil setelah pesanan dibuat.</p>}
+                        <p className="font-sans text-[11px] text-slate-500">Data pengiriman hanya digunakan untuk memproses pesanan, kurir, dan notifikasi transaksi sesuai UU PDP.</p>
 
                         <button
                           type="submit"
@@ -1960,13 +1999,16 @@ export default function App() {
 
       {/* ADMIN LOGIN MODAL */}
       {showAdminLogin && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-          <div className="bg-white border border-slate-200 rounded-2xl p-6 w-full max-w-sm font-sans relative shadow-2xl">
+        <div
+          className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 z-50"
+          onMouseDown={(e) => { if (e.target === e.currentTarget && !isLoggingIn) setShowAdminLogin(false); }}
+        >
+          <div role="dialog" aria-modal="true" aria-labelledby="admin-login-title" className="bg-white border border-slate-200 rounded-2xl p-6 w-full max-w-sm font-sans relative shadow-2xl">
             <div className="text-center flex flex-col items-center gap-3">
               <div className="w-12 h-12 rounded-full bg-red-50 border border-red-100 flex items-center justify-center text-brand mb-1">
                 <Lock className="w-6 h-6" />
               </div>
-              <h3 className="text-base font-bold text-slate-900 uppercase">Akses Portal Backoffice Admin</h3>
+              <h3 id="admin-login-title" className="text-base font-bold text-slate-900 uppercase">Akses Portal Backoffice Admin</h3>
               <p className="text-xs text-slate-500">
                 Gunakan password administrator Anda untuk masuk ke panel pengelolaan toko.
               </p>
@@ -1974,8 +2016,9 @@ export default function App() {
 
             <form onSubmit={handleAdminLoginSubmit} className="mt-5 flex flex-col gap-4">
               <div className="flex flex-col gap-1">
-                <label className="text-slate-500 text-xs font-bold font-mono">PASSWORD ADMINISTRATOR</label>
+                <label htmlFor="admin-pin-input" className="text-slate-500 text-xs font-bold font-mono">PASSWORD ADMINISTRATOR</label>
                 <input
+                  id="admin-pin-input"
                   type="password"
                   value={adminPin}
                   onChange={(e) => setAdminPin(e.target.value)}

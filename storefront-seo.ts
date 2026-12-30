@@ -23,6 +23,17 @@ function safeJsonLd(schema: unknown): string {
   return JSON.stringify(schema).replace(/</g, '\\u003c');
 }
 
+function brandedNotFoundHtml(title: string, message: string, escape: (value: unknown) => string): string {
+  return [
+    '<!doctype html><html lang="id"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">',
+    '<meta name="robots" content="noindex, nofollow"><title>' + escape(title) + ' | NakulaGarage</title>',
+    '<style>body{margin:0;min-height:100dvh;display:grid;place-items:center;background:#f7f6f2;color:#252724;font-family:system-ui,sans-serif;padding:24px}',
+    'main{max-width:440px;background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:28px;text-align:center}',
+    'a{display:inline-block;margin-top:16px;padding:11px 20px;border-radius:10px;background:#8e3f36;color:#fff;font-weight:700;text-decoration:none;font-size:14px}</style>',
+    '</head><body><main><h1>' + escape(title) + '</h1><p>' + escape(message) + '</p><a href="/katalog">Kembali ke Katalog</a></main></body></html>',
+  ].join('');
+}
+
 export function installStorefrontSeo(app: Express, prisma: PrismaClient, escape: (value: unknown) => string) {
   const origin = new URL(process.env.BASE_URL || fallbackOrigin).origin;
   const logoUrl = origin + '/logo.png';
@@ -116,7 +127,9 @@ export function installStorefrontSeo(app: Express, prisma: PrismaClient, escape:
 
   app.get(['/kategori/:id', '/katalog'], async (req, res) => {
     const official = catalogCategory(req.path);
-    if (req.params.id && !official) return res.sendStatus(404);
+    if (req.params.id && !official) {
+      return res.status(404).type('html').send(brandedNotFoundHtml('Kategori tidak ditemukan', 'Kategori suku cadang yang Anda cari tidak tersedia.', escape));
+    }
     const category = official?.label || String(req.query.kategori || 'Semua');
     const page = Number(req.query.halaman || 1);
     if (!Number.isSafeInteger(page) || page < 1 || page >= 1e8) return res.sendStatus(404);
@@ -197,7 +210,9 @@ export function installStorefrontSeo(app: Express, prisma: PrismaClient, escape:
   app.get('/produk/:id', async (req, res) => {
     try {
       const p = await prisma.product.findUnique({ where: { id: req.params.id } });
-      if (!p) return res.status(404).type('html').send('<h1>Produk tidak ditemukan</h1><a href="/">Kembali ke katalog</a>');
+      if (!p) {
+        return res.status(404).type('html').send(brandedNotFoundHtml('Produk tidak ditemukan', 'Suku cadang yang Anda cari sudah dihapus atau tautan tidak valid.', escape));
+      }
       const canonical = origin + productPath(p.id);
       const price = getUnitPrice(p, false);
       const description = p.description.trim() || [p.name, p.partNumber, p.compatibility].filter(Boolean).join(' · ');

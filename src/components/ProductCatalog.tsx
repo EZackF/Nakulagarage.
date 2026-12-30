@@ -107,11 +107,12 @@ export default function ProductCatalog({
   const detailProduct = detailId ? products.find(p => p.id === detailId) : undefined;
   const [activeImageIdx, setActiveImageIdx] = useState(0);
   const [purchaseQty, setPurchaseQty] = useState(1);
-  // Reset galeri & jumlah saat pindah produk detail secara SPA
+  // Reset galeri & jumlah serta sinkronkan judul dokumen saat pindah produk detail secara SPA / popstate
   useEffect(() => {
     setActiveImageIdx(0);
     setPurchaseQty(1);
-  }, [detailProduct?.id]);
+    if (detailProduct) document.title = `${detailProduct.name} | NakulaGarage`;
+  }, [detailProduct?.id, detailProduct?.name]);
   // Sembunyikan tombol WhatsApp melayang saat halaman detail dibuka (di HP ia menutupi bar beli)
   useEffect(() => {
     document.body.classList.toggle('product-detail-open', !!detailProduct);
@@ -209,7 +210,7 @@ export default function ProductCatalog({
         </div>
         <div className="flex flex-col gap-1.5 p-3 flex-1">
           <span className="text-[11px] text-slate-600 font-mono truncate">{p.partNumber}</span>
-          <h4 className="font-bold text-slate-900 text-sm leading-snug line-clamp-2 group-hover:text-brand transition-colors"><a href={productPath(p.id)} onClick={e => onProductLinkClick(p, e)}>{p.name}</a></h4>
+          <h3 className="font-bold text-slate-900 text-sm leading-snug line-clamp-2 group-hover:text-brand transition-colors"><a href={productPath(p.id)} onClick={e => onProductLinkClick(p, e)}>{p.name}</a></h3>
           {p.compatibility && <p className="text-[10px] text-slate-500 truncate">{p.compatibility}</p>}
           <div className="mt-auto pt-2 border-t border-slate-100">
             {p.discountPercent > 0 ? (
@@ -325,11 +326,11 @@ export default function ProductCatalog({
               <div className="flex items-center gap-4">
                 <span className="font-bold text-slate-800 text-sm">Jumlah</span>
                 <div className="flex items-center bg-slate-100 rounded-lg p-1 border border-slate-200">
-                  <button onClick={() => setPurchaseQty(p => Math.max(1, p - 1))} disabled={dp.stock <= 0}
-                    className="p-1.5 hover:text-brand text-slate-400 transition cursor-pointer disabled:opacity-50"><Minus className="w-4 h-4" /></button>
+                  <button type="button" aria-label="Kurangi jumlah" onClick={() => setPurchaseQty(p => Math.max(1, p - 1))} disabled={dp.stock <= 0}
+                    className="min-h-11 min-w-11 grid place-items-center hover:text-brand text-slate-500 transition cursor-pointer disabled:opacity-50"><Minus className="w-4 h-4" /></button>
                   <span className="w-10 text-center text-slate-800 font-bold font-mono text-sm">{purchaseQty}</span>
-                  <button onClick={() => setPurchaseQty(p => Math.min(dp.stock, p + 1))} disabled={dp.stock <= 0}
-                    className="p-1.5 hover:text-brand text-slate-400 transition cursor-pointer disabled:opacity-50"><Plus className="w-4 h-4" /></button>
+                  <button type="button" aria-label="Tambah jumlah" onClick={() => setPurchaseQty(p => Math.min(dp.stock, p + 1))} disabled={dp.stock <= 0}
+                    className="min-h-11 min-w-11 grid place-items-center hover:text-brand text-slate-500 transition cursor-pointer disabled:opacity-50"><Plus className="w-4 h-4" /></button>
                 </div>
                 <span className={`text-xs font-mono ${dp.stock <= 5 ? 'text-brand font-bold' : 'text-slate-400'}`}><StockDot stock={dp.stock} /> Sisa {dp.stock}</span>
               </div>
@@ -538,9 +539,9 @@ export default function ProductCatalog({
       {specialDeals.length > 0 && selectedCategory !== 'Special Deals Parts' && (
         <div className="mb-8">
           <div className="flex items-center justify-between mb-3">
-            <h3 className="text-lg font-bold tracking-tight text-ink flex items-center gap-2">
+            <h2 className="text-lg font-bold tracking-tight text-ink flex items-center gap-2">
               Penawaran spesial <span className="text-[10px] font-mono text-slate-400 font-normal">({specialDeals.length})</span>
-            </h3>
+            </h2>
             <button onClick={() => setSelectedCategory('Special Deals Parts')} className="text-[10px] text-brand font-bold hover:underline cursor-pointer">
               Lihat Semua
             </button>
@@ -555,7 +556,7 @@ export default function ProductCatalog({
                   <span className="absolute top-1.5 left-1.5 badge-discount">-{p.discountPercent}%</span>
                 </div>
                 <div className="p-2.5">
-                  <h4 className="font-bold text-slate-800 text-[11px] line-clamp-2 leading-snug h-7"><a href={productPath(p.id)} onClick={e => onProductLinkClick(p, e)}>{p.name}</a></h4>
+                  <h3 className="font-bold text-slate-800 text-[11px] line-clamp-2 leading-snug h-7"><a href={productPath(p.id)} onClick={e => onProductLinkClick(p, e)}>{p.name}</a></h3>
                   <p className="price-original text-[10px]">Rp {(p.price ?? 0).toLocaleString('id-ID')}</p>
                   <p className="price-current text-xs">Rp {getUnitPrice(p, false).toLocaleString('id-ID')}</p>
                 </div>
@@ -568,11 +569,19 @@ export default function ProductCatalog({
       {/* Catalog Grid Header & Sort/Filter Controls */}
       <div id="daftar-produk" ref={productGridRef} className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 border-b border-slate-200 pb-3">
         <div className="flex items-center justify-between gap-3 min-w-0">
-          <h3 className="text-lg font-bold tracking-tight text-ink flex items-center gap-2 min-w-0">
-            <Package className="w-4 h-4 text-brand shrink-0" />
-            <span className="truncate">{isWishlistView ? 'Wishlist' : carLabel || (selectedCategory === 'Semua' ? 'Semua suku cadang' : selectedCategory)}</span>
-            <span className="text-[10px] font-mono text-slate-400 font-normal shrink-0">({counts.total})</span>
-          </h3>
+          {isWishlistView ? (
+            <h1 className="text-lg font-bold tracking-tight text-ink flex items-center gap-2 min-w-0">
+              <Package className="w-4 h-4 text-brand shrink-0" />
+              <span className="truncate">Wishlist</span>
+              <span className="text-[10px] font-mono text-slate-400 font-normal shrink-0">({counts.total})</span>
+            </h1>
+          ) : (
+            <h2 className="text-lg font-bold tracking-tight text-ink flex items-center gap-2 min-w-0">
+              <Package className="w-4 h-4 text-brand shrink-0" />
+              <span className="truncate">{carLabel || (selectedCategory === 'Semua' ? 'Semua suku cadang' : selectedCategory)}</span>
+              <span className="text-[10px] font-mono text-slate-400 font-normal shrink-0">({counts.total})</span>
+            </h2>
+          )}
           {(selectedCategory !== 'Semua' || searchTerm || selectedBrand || selectedCondition || onlyInStock || catalogSort !== 'newest') && (
             <button onClick={resetAll} className="text-[10px] text-brand font-bold hover:underline cursor-pointer shrink-0 py-1 sm:hidden">
               Reset Filter
@@ -735,22 +744,24 @@ function ProductReviewsSection({ productId, isMember }: { productId: string; isM
 
       {isMember ? (
         <form onSubmit={handleSubmit} className="mb-5 rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3 text-xs">
-          <div className="flex items-center gap-2">
-            <span className="font-semibold text-slate-700">Rating:</span>
+          <div className="flex items-center gap-1">
+            <span className="font-semibold text-slate-700 mr-1">Rating:</span>
             {[1, 2, 3, 4, 5].map(n => (
               <button
                 key={n}
                 type="button"
                 aria-label={`${n} bintang`}
+                aria-pressed={n === rating}
                 onClick={() => setRating(n)}
-                className="p-1 cursor-pointer"
+                className="min-h-11 min-w-11 grid place-items-center cursor-pointer rounded-lg hover:bg-white"
               >
-                <Star className={`w-4 h-4 ${n <= rating ? 'fill-amber-400 text-amber-500' : 'text-slate-300'}`} />
+                <Star className={`w-5 h-5 ${n <= rating ? 'fill-amber-400 text-amber-500' : 'text-slate-300'}`} />
               </button>
             ))}
           </div>
           <input
             type="text"
+            aria-label="Judul ulasan"
             maxLength={255}
             value={title}
             onChange={e => setTitle(e.target.value)}
@@ -759,6 +770,7 @@ function ProductReviewsSection({ productId, isMember }: { productId: string; isM
           />
           <textarea
             rows={2}
+            aria-label="Isi ulasan produk"
             required
             minLength={5}
             maxLength={2000}
@@ -871,15 +883,15 @@ function PartRequestSection({ defaultBrand, defaultModel, defaultPartName }: { d
       </div>
       {open && (
         <form onSubmit={handleSubmit} className="mt-4 pt-4 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-          <input required maxLength={255} value={partName} onChange={e => setPartName(e.target.value)} placeholder="Nama part atau Part Number OEM *"
+          <input required aria-label="Nama part atau Part Number OEM" maxLength={255} value={partName} onChange={e => setPartName(e.target.value)} placeholder="Nama part atau Part Number OEM *"
             className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-800 focus:border-brand focus:outline-none sm:col-span-2" />
-          <input required maxLength={100} value={brand} onChange={e => setBrand(e.target.value)} placeholder="Merek mobil (mis. Toyota) *"
+          <input required aria-label="Merek mobil" maxLength={100} value={brand} onChange={e => setBrand(e.target.value)} placeholder="Merek mobil (mis. Toyota) *"
             className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-800 focus:border-brand focus:outline-none" />
-          <input required maxLength={100} value={model} onChange={e => setModel(e.target.value)} placeholder="Model / Tahun (mis. Corolla KE70 1982) *"
+          <input required aria-label="Model dan tahun mobil" maxLength={100} value={model} onChange={e => setModel(e.target.value)} placeholder="Model / Tahun (mis. Corolla KE70 1982) *"
             className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-800 focus:border-brand focus:outline-none" />
-          <input required maxLength={255} value={contactInfo} onChange={e => setContactInfo(e.target.value)} placeholder="No. WhatsApp atau Email *"
+          <input required aria-label="Nomor WhatsApp atau Email" maxLength={255} value={contactInfo} onChange={e => setContactInfo(e.target.value)} placeholder="No. WhatsApp atau Email *"
             className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-800 focus:border-brand focus:outline-none sm:col-span-2" />
-          <textarea rows={2} maxLength={1000} value={notes} onChange={e => setNotes(e.target.value)} placeholder="Catatan kondisi yang diinginkan (Baru/NOS/Bekas, kode mesin, dll.)"
+          <textarea rows={2} aria-label="Catatan kondisi suku cadang" maxLength={1000} value={notes} onChange={e => setNotes(e.target.value)} placeholder="Catatan kondisi yang diinginkan (Baru/NOS/Bekas, kode mesin, dll.)"
             className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-800 focus:border-brand focus:outline-none sm:col-span-2" />
           <p className="text-[11px] text-slate-500 sm:col-span-2">Kontak hanya digunakan untuk mengabari ketersediaan suku cadang yang Anda minta sesuai perlindungan data pribadi (UU PDP).</p>
           {status && (

@@ -101,7 +101,7 @@ describe('admin routes', () => {
   it('serves the production CSP without inline scripts or eval', async () => {
     const response = await request(app).get('/api/products').expect(200);
     const scriptPolicy = response.headers['content-security-policy'].split(';').find((directive: string) => directive.trim().startsWith('script-src '));
-    expect(scriptPolicy.trim()).toBe("script-src 'self'");
+    expect(scriptPolicy?.trim()).toBe("script-src 'self'");
     expect(response.headers['content-security-policy']).toContain("frame-ancestors 'none'");
   });
 
@@ -279,7 +279,7 @@ describe('GET /api/orders/customer', () => {
   it('uses the verified email and returns only guest orders', async () => {
     vi.stubEnv('RESEND_API_KEY', 'test');
     vi.stubEnv('BASE_URL', 'https://shop.example');
-    db.order.findMany.mockImplementation(async args => args.where?.paymentDueAt ? [] : [
+    db.order.findMany.mockImplementation(async (args: any) => args.where?.paymentDueAt ? [] : [
       order(), order({ id: 'TRX-2', customerEmail: 'á@b.co' }),
     ]);
     try {
@@ -370,7 +370,7 @@ describe('POST /api/orders', () => {
   it('disables sandbox checkout and hides old test links on the production host', async () => {
     vi.stubEnv('NODE_ENV', 'production');
     const old = { channel: 'other_qris', id: 'link-1', url: 'https://app.sandbox.midtrans.com/payment-links/link-1' };
-    db.order.findMany.mockImplementation(async args => args.where?.paymentDueAt ? [] :
+    db.order.findMany.mockImplementation(async (args: any) => args.where?.paymentDueAt ? [] :
       [order({ paymentDetails: JSON.stringify({ midtransSandbox: old }) })]);
     try {
       await postCheckout().send(checkout()).expect(503);
@@ -533,7 +533,7 @@ describe('Midtrans sandbox payment links', () => {
     let stored = order({ subtotal: 100_000, shippingFee: 9_000, paymentDueAt });
     db.order.findUnique.mockImplementation(async () => stored);
     db.order.findUniqueOrThrow.mockImplementation(async () => stored);
-    db.order.updateMany.mockImplementation(async ({ data }) => {
+    db.order.updateMany.mockImplementation(async ({ data }: any) => {
       stored = { ...stored, ...data };
       return { count: 1 };
     });
@@ -582,7 +582,7 @@ describe('Midtrans sandbox payment links', () => {
     let stored = order({ paymentMethod: 'WhatsApp', subtotal: 120_000, paymentDueAt: null });
     db.order.findUnique.mockImplementation(async () => stored);
     db.order.findUniqueOrThrow.mockImplementation(async () => stored);
-    db.order.updateMany.mockImplementation(async ({ data }) => {
+    db.order.updateMany.mockImplementation(async ({ data }: any) => {
       stored = { ...stored, ...data };
       return { count: 1 };
     });
@@ -628,7 +628,7 @@ describe('Midtrans sandbox payment links', () => {
     vi.stubEnv('MIDTRANS_SANDBOX_SERVER_KEY', 'SB-Mid-server-test');
     vi.stubEnv('CRON_SECRET', 'sandbox-cron-test');
     const link = { id: 'fixture-qris', channel: 'other_qris', expiresAt: new Date(0).toISOString() };
-    db.order.findMany.mockImplementation(async ({ where }) => where.AND.paymentDetails ? [order({ total: 100, paymentDueAt: new Date(0),
+    db.order.findMany.mockImplementation(async ({ where }: any) => where.AND.paymentDetails ? [order({ total: 100, paymentDueAt: new Date(0),
       paymentDetails: JSON.stringify({ midtransSandbox: link }), items: JSON.stringify([{ product: { id: 'p1' }, quantity: 1 }]),
     })] : []);
     const provider = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({
@@ -703,7 +703,7 @@ describe('Midtrans Sandbox webhook', () => {
     const link = { id: 'fixture-qris', channel: 'other_qris' };
     let stored = order({ id, total: 112_000, paymentDetails: JSON.stringify({ midtransSandbox: link }) });
     db.order.findUnique.mockImplementation(async () => stored);
-    db.order.updateMany.mockImplementation(async ({ data }) => {
+    db.order.updateMany.mockImplementation(async ({ data }: any) => {
       stored = { ...stored, ...data };
       return { count: 1 };
     });
@@ -961,14 +961,30 @@ describe('P2 catalog filter, reviews, part requests, and transactional emails', 
   it('creates verified review when member has a paid order containing the product', async () => {
     db.product.findUnique.mockResolvedValueOnce({ id: 'p1' });
     db.order.findMany.mockResolvedValueOnce([{ id: 'TRX-PAID', items: JSON.stringify([{ product: { id: 'p1' }, quantity: 1 }]) }]);
-    db.review.findFirst.mockResolvedValueOnce(null);
-    db.review.create.mockImplementationOnce(async ({ data }: any) => ({
-      id: 'rev-1', ...data, createdAt: new Date('2026-12-30T00:00:00Z'), user: { name: 'Budi' },
+    db.review.upsert.mockImplementationOnce(async ({ create }: any) => ({
+      id: 'rev-1', ...create, createdAt: new Date('2026-12-30T00:00:00Z'), user: { name: 'Budi' },
     }));
     const res = await request(app).post('/api/products/p1/reviews').set(customerCookie)
       .send({ rating: 5, title: 'Pas di AE86', content: 'Pemasangan presisi sesuai kode OEM.' }).expect(201);
     expect(res.body).toMatchObject({ id: 'rev-1', rating: 5, isVerified: true, authorName: 'Budi' });
     expect(res.body.email).toBeUndefined();
+  });
+
+  it('normalizes trailing slash and case on better-auth rate limit and sets no-store', async () => {
+    const res = await request(app).post('/api/better-auth/Send-Verification-Email/').send({ email: 'a@b.co' }).expect(503);
+    expect(res.headers['cache-control']).toBe('no-store');
+  });
+
+  it('validates /api/shipping/calculate input and renders branded 404 on unknown category', async () => {
+    process.env.RAJAONGKIR_API_KEY = 'live-test-key';
+    try {
+      await request(app).post('/api/shipping/calculate').send({ destination: 'bad', weight: -5, courier: 123 }).expect(400);
+    } finally {
+      delete process.env.RAJAONGKIR_API_KEY;
+    }
+    const notFound = await request(app).get('/kategori/tidak-ada').expect(404);
+    expect(notFound.text).toContain('<!doctype html>');
+    expect(notFound.text).toContain('noindex');
   });
 
   it('accepts customer part request and lets admin update status', async () => {

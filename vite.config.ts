@@ -17,6 +17,16 @@ export default defineConfig(({ mode }) => {
         '@': path.resolve(__dirname, '.'),
       },
     },
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks: {
+            'vendor-motion': ['motion', 'lenis'],
+            'vendor-charts': ['recharts'],
+          },
+        },
+      },
+    },
     server: {
       host: '127.0.0.1',
       // HMR is disabled in AI Studio via DISABLE_HMR env var.

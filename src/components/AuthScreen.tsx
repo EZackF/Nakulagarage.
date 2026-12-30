@@ -319,6 +319,7 @@ function RegisterFields(p: FieldsProps) {
         status={p.touched.address ? (p.address.trim() ? 'valid' : 'invalid') : undefined}
         hint={p.touched.address && !p.address.trim() ? 'Alamat wajib diisi' : undefined}
       />
+      <p className="text-[11px] text-slate-500">Data akun, nomor WhatsApp, dan alamat hanya dipakai untuk pemrosesan pesanan sesuai UU PDP.</p>
     </>
   );
 }
