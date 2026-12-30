@@ -512,7 +512,7 @@ export default function AdminDashboard({
           <h2 className="text-lg font-bold text-slate-900 font-sans flex items-center gap-2">
             <LayoutDashboard className="w-5 h-5 text-brand" /> NakulaGarage Backoffice
           </h2>
-          <p className="text-xs text-slate-500">Kelola katalog retro, pantau transaksi &amp; resi kurir, dan proses permintaan part.</p>
+          <p className="text-xs text-slate-500">Kelola katalog suku cadang, pantau transaksi &amp; resi kurir, dan proses permintaan part.</p>
         </div>
 
         <div className="flex flex-wrap bg-slate-100 p-1 rounded-lg border border-slate-200 self-stretch md:self-auto">
@@ -780,7 +780,7 @@ export default function AdminDashboard({
 
               <div className="flex flex-col gap-2">
                 {lowStockProducts.length === 0 ? (
-                  <p className="text-xs text-emerald-600 italic py-8 text-center">Seluruh persediaan suku cadang retro dalam kondisi aman.</p>
+                  <p className="text-xs text-emerald-600 italic py-8 text-center">Seluruh persediaan suku cadang dalam kondisi aman.</p>
                 ) : (
                   lowStockProducts.map(p => (
                     <div key={p.id} className="flex justify-between items-center bg-slate-50 p-3 rounded-lg border border-slate-100 font-mono text-xs">
@@ -1127,9 +1127,9 @@ export default function AdminDashboard({
                   <div>
                     <h3 className="text-base font-bold text-slate-900 uppercase tracking-wider flex items-center gap-2">
                       {isEditing ? <Edit className="w-5 h-5 text-brand" /> : <PlusCircle className="w-5 h-5 text-brand" />}
-                      {isEditing ? 'Ubah Informasi Suku Cadang JDM' : 'Tambahkan Suku Cadang Baru'}
+                      {isEditing ? 'Ubah Informasi Suku Cadang' : 'Tambahkan Suku Cadang Baru'}
                     </h3>
-                    <p className="text-xs text-slate-500 mt-1">Fokus input detail spesifikasi restorasi suku cadang retro dengan performa optimal.</p>
+                    <p className="text-xs text-slate-500 mt-1">Input detail spesifikasi, harga, stok, dan kecocokan suku cadang mobil.</p>
                   </div>
                   <button
                     type="button"
@@ -1437,7 +1437,7 @@ export default function AdminDashboard({
                           rows={5}
                           value={formDesc}
                           onChange={(e) => setFormDesc(e.target.value)}
-                          placeholder="Berikan spesifikasi teknis restorasi yang mendalam, petunjuk instalasi, dan kondisi fisik suku cadang secara detail..."
+                          placeholder="Berikan spesifikasi teknis, petunjuk instalasi, dan kondisi fisik suku cadang secara detail..."
                           className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand transition font-sans text-xs leading-relaxed"
                         />
                       </div>
@@ -1629,7 +1629,7 @@ export default function AdminDashboard({
                 </div>
               </div>
 
-              {/* Seksi 3: Daftar Suku Cadang JDM yang Dibeli */}
+              {/* Seksi 3: Daftar Suku Cadang yang Dibeli */}
               <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
                 <h4 className="font-bold text-slate-900 uppercase tracking-wider border-b border-slate-200 pb-1.5 flex items-center gap-1.5">
                   <Package className="w-4 h-4 text-brand" /> Rincian Keranjang Belanja

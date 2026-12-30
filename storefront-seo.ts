@@ -63,8 +63,8 @@ export function installStorefrontSeo(app: Express, prisma: PrismaClient, escape:
         .map(f => '<details><summary>' + escape(f.question) + '</summary><p>' + escape(f.answer) + '</p></details>')
         .join('');
       const content = '<main>'
-        + '<h1>Suku cadang Toyota klasik &amp; JDM — NakulaGarage</h1>'
-        + '<p>Toko online suku cadang Toyota klasik dan JDM (AE86, Corolla KE70, Starlet KP61, Celica, Land Cruiser FJ40, Crown, Kijang) kondisi Baru, Bekas, dan NOS.</p>'
+        + '<h1>Segala macam suku cadang mobil — NakulaGarage</h1>'
+        + '<p>Toko online suku cadang mobil lengkap untuk berbagai merek di Indonesia (Toyota, Honda, Daihatsu, Suzuki, Mitsubishi, Nissan, BMW, Mercedes-Benz, dan lainnya) kondisi Baru, OEM, NOS, dan Bekas.</p>'
         + '<section><h2>Kategori Suku Cadang</h2><ul>' + categoryLinks + '</ul></section>'
         + (productLinks ? '<section><h2>Suku Cadang Terbaru</h2><ul>' + productLinks + '</ul></section>' : '')
         + '<section><h2>Pertanyaan Umum</h2>' + faqHtml + '</section>'
@@ -91,7 +91,7 @@ export function installStorefrontSeo(app: Express, prisma: PrismaClient, escape:
     res.type('text/plain; charset=utf-8').send([
       '# NakulaGarage',
       '',
-      '> Toko online suku cadang Toyota klasik dan JDM di Indonesia (AE86, Corolla KE70, Starlet KP61, Celica, Land Cruiser FJ40, Crown, Kijang, dan model retro Jepang lainnya).',
+      '> Toko online yang menyediakan segala macam suku cadang mobil di Indonesia untuk berbagai merek (Toyota, Honda, Daihatsu, Suzuki, Mitsubishi, Nissan, Mazda, Isuzu, BMW, Mercedes-Benz, dan lainnya — mobil harian maupun klasik).',
       '',
       '## Informasi Utama',
       `- Website: ${origin}/`,
@@ -143,8 +143,8 @@ export function installStorefrontSeo(app: Express, prisma: PrismaClient, escape:
       const label = category === 'Semua' ? 'Katalog suku cadang' : category;
       const title = label + (page > 1 ? ' · Halaman ' + page : '') + ' | NakulaGarage';
       const description = official
-        ? `Temukan ${result.total} suku cadang kategori ${official.label} (${official.en}) untuk Toyota klasik & JDM di NakulaGarage.`
-        : `Jelajahi ${result.total} suku cadang Toyota klasik & JDM untuk AE86, Corolla, Starlet, Celica, dan restorasi mobil retro di NakulaGarage.`;
+        ? `Temukan ${result.total} suku cadang mobil kategori ${official.label} (${official.en}) untuk berbagai merek di NakulaGarage.`
+        : `Jelajahi ${result.total} suku cadang mobil lengkap (mesin, rem, kelistrikan, suspensi, eksterior, dan lainnya) untuk berbagai merek di NakulaGarage.`;
       const robots = (brand || model || search || !result.total ? 'noindex' : 'index') + ', follow, max-image-preview:large';
       const breadcrumbItems: Array<Record<string, unknown>> = [
         { '@type': 'ListItem', position: 1, name: 'Beranda', item: origin + '/' },

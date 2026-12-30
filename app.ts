@@ -1354,7 +1354,7 @@ app.post('/api/orders', requireStoreOrigin, strictLimiter, readCustomerSession, 
     const confirmationHtml = `<div style="font-family:'Segoe UI',Arial,sans-serif;max-width:520px;margin:auto;background:#fff;border:1px solid #eee;border-radius:12px;overflow:hidden">
   <div style="background:#EB1C24;padding:16px 20px">
     <span style="color:#fff;font-size:18px;font-weight:bold">NakulaGarage</span>
-    <span style="color:#fff;font-size:13px;margin-left:8px">• JDM Toyota Spare Parts</span>
+    <span style="color:#fff;font-size:13px;margin-left:8px">• Suku Cadang Mobil Lengkap</span>
   </div>
   <div style="padding:24px">
     <h3 style="margin:0 0 16px 0;color:#1e293b;font-size:17px">Konfirmasi Pesanan</h3>

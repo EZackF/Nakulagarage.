@@ -589,7 +589,7 @@ export default function App() {
             if (url !== location.pathname + location.search) window.history.replaceState(null, '', url);
             const canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
             if (canonical) canonical.href = new URL(url, canonical.href).href;
-            document.title = url === '/' ? 'NakulaGarage | Spare Part Toyota Klasik & JDM'
+            document.title = url === '/' ? 'NakulaGarage | Toko Spare Part Mobil Lengkap — Baru, OEM, NOS & Bekas'
               : (selectedCategoryGlobal === 'Semua' ? 'Katalog suku cadang' : selectedCategoryGlobal)
                 + (data.page > 1 ? ' · Halaman ' + data.page : '') + ' | NakulaGarage';
             document.querySelector('meta[name="robots"]')?.setAttribute('content',
@@ -1455,7 +1455,7 @@ export default function App() {
                 <div className="lg:col-span-2 flex flex-col gap-6">
                   <div className="bg-white border border-slate-200 rounded-xl p-3 sm:p-5 shadow-xs">
                     <h2 className="text-sm sm:text-base font-bold text-slate-900 font-sans mb-4 uppercase tracking-wider flex items-center gap-2">
-                      <ShoppingCart className="w-5 h-5 text-brand shrink-0" /> Keranjang Belanja Suku Cadang JDM
+                      <ShoppingCart className="w-5 h-5 text-brand shrink-0" /> Keranjang Belanja Suku Cadang
                     </h2>
 
                     {cart.length === 0 ? (
@@ -1463,7 +1463,7 @@ export default function App() {
                         <ShoppingCart className="w-12 h-12 text-slate-300" />
                         <div>
                           <p className="font-bold text-slate-800 text-sm">Keranjang Belanja Kosong</p>
-                          <p className="text-xs text-slate-500 mt-1">Silakan kunjungi Katalog Parts kami untuk memilih suku cadang Toyota klasik &amp; JDM.</p>
+                          <p className="text-xs text-slate-500 mt-1">Silakan kunjungi Katalog Parts kami untuk memilih berbagai suku cadang mobil.</p>
                         </div>
                         <button
                           onClick={() => setActiveTab('catalog')}
@@ -1975,7 +1975,7 @@ export default function App() {
             )}
           </div>
           <div className="flex flex-col items-center md:items-end gap-1">
-            <p className="text-[10px]">&copy; 2026 NakulaGarage. JDM Toyota Restorations.</p>
+            <p className="text-[10px]">&copy; 2026 NakulaGarage. Suku Cadang Mobil Lengkap.</p>
           </div>
         </div>
       </footer>

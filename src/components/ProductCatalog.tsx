@@ -1,10 +1,10 @@
 import { productPath } from '../lib/product-url';
 import { getUnitPrice } from '../lib/pricing';
 import React, { useRef, useState, useEffect } from 'react';
-import { motion } from 'motion/react';
+import { motion, useReducedMotion } from 'motion/react';
 import {
   Package, ArrowLeft, Plus, Minus, Heart, ChevronLeft, ChevronRight, CheckCircle,
-  Search, Star, AlertCircle, Grid3x3, MessageSquare, X, Send,
+  Search, Star, AlertCircle, Grid3x3, MessageSquare, X, Send, Wrench, Disc, Zap, Gauge, Shield, Droplets, Truck,
 } from 'lucide-react';
 import { Product, ProductReview } from '../types';
 import { MODEL_PHOTOS, modelPhotoSrc } from '../data/modelPhotos';
@@ -79,6 +79,17 @@ const FALLBACK_IMG = 'data:image/svg+xml;base64,' + btoa(
   '</svg>'
 );
 
+const HERO_QUICK_CATEGORIES = [
+  { label: 'Sistem Mesin', sub: 'Gasket, belt, komponen mesin', icon: Wrench },
+  { label: 'Kaki-Kaki & Rem', sub: 'Kampas, rotor, bearing roda', icon: Disc },
+  { label: 'Kelistrikan & Pengapian', sub: 'Koil, busi, relay, sensor', icon: Zap },
+  { label: 'Suspensi & Kemudi', sub: 'Shock, tie rod, bushing', icon: Gauge },
+  { label: 'Eksterior', sub: 'Lampu, grille, karet & trim', icon: Shield },
+  { label: 'Cairan & Pelumas', sub: 'Oli mesin, coolant, fluida', icon: Droplets },
+] as const;
+
+const HERO_QUICK_BRANDS = ['Toyota', 'Honda', 'Daihatsu', 'Suzuki', 'Mitsubishi', 'Nissan', 'BMW'] as const;
+
 export default function ProductCatalog({
   products, counts, specialDeals = [], pageUrl, onPage, onAddToCart, onBuyNow,
   searchTerm, setSearchTerm,
@@ -103,6 +114,7 @@ export default function ProductCatalog({
   setCatalogSort,
   activeProductId = null,
 }: ProductCatalogProps) {
+  const reduceMotion = useReducedMotion();
   const detailId = activeProductId || document.getElementById('root')?.dataset.product;
   const detailProduct = detailId ? products.find(p => p.id === detailId || p.slug === detailId) : undefined;
   const [activeImageIdx, setActiveImageIdx] = useState(0);
@@ -443,17 +455,166 @@ export default function ProductCatalog({
   return (
     <div className="animate-fade-in">
       {!isWishlistView && (
-        <section className="mb-5 grid overflow-hidden rounded-xl border border-[#e1ddd3] bg-[#eeebe2] sm:grid-cols-[minmax(0,1fr)_minmax(0,0.82fr)]">
-          <div className="self-center px-5 py-6 sm:px-8 lg:px-10 lg:py-9">
-            <h1 className="max-w-[18ch] text-3xl font-extrabold leading-tight tracking-tight text-ink sm:text-4xl lg:text-5xl">
-              Suku cadang Toyota klasik
-            </h1>
-            <p className="mt-3 max-w-sm text-sm leading-relaxed text-slate-700 sm:text-base">
-              Cari berdasarkan model mobil, kategori, atau kode OEM.
-            </p>
+        <section
+          aria-label="Pengenalan katalog suku cadang"
+          className="mb-5 grid overflow-hidden rounded-2xl border border-[#ded9cd] bg-[#f3f0e8] lg:grid-cols-[minmax(0,1.12fr)_minmax(0,1fr)]"
+        >
+          {/* Kolom Kiri: Pesan Utama & Aksi Cepat */}
+          <div className="flex flex-col justify-center px-5 py-6 sm:px-8 sm:py-8 lg:px-10 lg:py-9">
+            <motion.div
+              initial={reduceMotion ? false : { opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.22, ease: 'easeOut' }}
+              className="inline-flex w-fit items-center gap-2 rounded-full border border-brand-border bg-white/90 px-3 py-1 text-[11px] font-mono font-semibold text-ink"
+            >
+              <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" aria-hidden="true" />
+              13 Kategori · 18 Merek · Baru, NOS &amp; Bekas
+            </motion.div>
+
+            <motion.h1
+              initial={reduceMotion ? false : { opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.26, delay: 0.04, ease: 'easeOut' }}
+              className="mt-4 max-w-[18ch] text-3xl font-extrabold leading-[1.12] tracking-tight text-ink sm:text-4xl lg:text-[2.65rem]"
+            >
+              Segala macam suku cadang mobil
+            </motion.h1>
+
+            <motion.p
+              initial={reduceMotion ? false : { opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.26, delay: 0.08, ease: 'easeOut' }}
+              className="mt-3 max-w-lg text-sm leading-relaxed text-slate-700 sm:text-base"
+            >
+              Dari part mesin, rem, kelistrikan, suspensi, sampai bodi untuk mobil harian maupun klasik. Cari cepat lewat merek, kategori, atau kode OEM.
+            </motion.p>
+
+            <motion.div
+              initial={reduceMotion ? false : { opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.26, delay: 0.12, ease: 'easeOut' }}
+              className="mt-5 flex flex-wrap items-center gap-2.5"
+            >
+              <button
+                type="button"
+                onClick={() => productGridRef.current?.scrollIntoView({ behavior: 'smooth' })}
+                className="btn-primary inline-flex min-h-11 items-center gap-2 px-5 text-xs sm:text-sm"
+              >
+                Jelajahi Katalog <ChevronRight className="w-4 h-4" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenCategory?.()}
+                className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 text-xs sm:text-sm font-semibold text-ink hover:border-brand hover:text-brand transition-colors cursor-pointer"
+              >
+                <Grid3x3 className="w-4 h-4" aria-hidden="true" /> Semua Kategori
+              </button>
+            </motion.div>
+
+            <div className="mt-5 pt-4 border-t border-[#e1ddd3]">
+              <p className="text-[11px] font-mono text-slate-500 mb-2">Filter cepat merek mobil:</p>
+              <div className="flex flex-wrap gap-1.5">
+                {HERO_QUICK_BRANDS.map((brand) => {
+                  const active = selectedBrand === brand && !selectedModel;
+                  return (
+                    <button
+                      key={brand}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        setSearchTerm('');
+                        onSelectCar?.(brand, '');
+                        productGridRef.current?.scrollIntoView({ behavior: 'smooth' });
+                      }}
+                      className={`min-h-9 rounded-lg border px-2.5 text-xs font-semibold transition-colors cursor-pointer ${
+                        active
+                          ? 'border-brand bg-brand text-white'
+                          : 'border-[#dcd6c8] bg-white/85 text-slate-700 hover:border-brand hover:text-brand'
+                      }`}
+                    >
+                      {brand}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
-          <div className="relative aspect-[2.8] overflow-hidden sm:aspect-auto sm:min-h-52">
-            <img src={modelPhotoSrc('corolla-ke70')} alt="Toyota Corolla KE70" className="absolute inset-0 h-full w-full object-cover object-[center_57%]" />
+
+          {/* Kolom Kanan: Panel Sistem Suku Cadang Interaktif (tanpa foto mobil) */}
+          <div
+            className="relative flex flex-col justify-between bg-ink text-white p-5 sm:p-6 lg:p-7 border-t lg:border-t-0 lg:border-l border-white/10"
+            style={{
+              backgroundImage:
+                'radial-gradient(circle at 1px 1px, rgba(255,255,255,0.08) 1px, transparent 0)',
+              backgroundSize: '20px 20px',
+            }}
+          >
+            <div className="absolute inset-x-0 top-0 h-1 bg-brand" aria-hidden="true" />
+
+            <div>
+              <div className="flex items-center justify-between gap-2 mb-3.5">
+                <span className="text-[11px] font-mono uppercase tracking-wider text-white/70">
+                  Pilih cepat berdasarkan sistem
+                </span>
+                <span className="text-[11px] font-mono text-brand-border">
+                  {counts.total > 0 ? `${counts.total} part` : 'Stok terkurasi'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 sm:gap-2.5">
+                {HERO_QUICK_CATEGORIES.map(({ label, sub, icon: Icon }, idx) => {
+                  const active = selectedCategory === label;
+                  return (
+                    <motion.button
+                      key={label}
+                      type="button"
+                      aria-pressed={active}
+                      initial={reduceMotion ? false : { opacity: 0, y: 8 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      whileHover={reduceMotion ? undefined : { y: -2 }}
+                      transition={{ duration: 0.2, delay: 0.05 + idx * 0.035, ease: 'easeOut' }}
+                      onClick={() => {
+                        setSelectedCategory(label);
+                        productGridRef.current?.scrollIntoView({ behavior: 'smooth' });
+                      }}
+                      className={`group flex items-start gap-2.5 rounded-xl border p-3 text-left transition-colors cursor-pointer ${
+                        active
+                          ? 'border-brand bg-brand/25 text-white'
+                          : 'border-white/12 bg-white/[0.05] text-white hover:border-brand/80 hover:bg-white/[0.1]'
+                      }`}
+                    >
+                      <span className={`grid size-8 shrink-0 place-items-center rounded-lg border transition-colors ${
+                        active
+                          ? 'border-brand-border/40 bg-brand text-white'
+                          : 'border-white/10 bg-white/10 text-brand-border group-hover:bg-brand group-hover:text-white'
+                      }`}>
+                        <Icon className="w-4 h-4" aria-hidden="true" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-center justify-between gap-1 text-xs font-bold leading-tight">
+                          <span className="truncate">{label}</span>
+                          <ChevronRight className="w-3.5 h-3.5 shrink-0 text-white/40 group-hover:text-white group-hover:translate-x-0.5 transition-all" aria-hidden="true" />
+                        </span>
+                        <span className="mt-0.5 block text-[11px] leading-snug text-white/65 line-clamp-1">
+                          {sub}
+                        </span>
+                      </span>
+                    </motion.button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="mt-4 pt-3.5 border-t border-white/10 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-[11px] font-mono text-white/75">
+              <span className="inline-flex items-center gap-1.5">
+                <CheckCircle className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
+                Kode OEM &amp; kondisi jelas
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <Truck className="w-3.5 h-3.5 text-brand-border shrink-0" aria-hidden="true" />
+                Kirim ke seluruh Indonesia
+              </span>
+            </div>
           </div>
         </section>
       )}
@@ -875,7 +1036,7 @@ function PartRequestSection({ defaultBrand, defaultModel, defaultPartName }: { d
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h2 className="text-base font-bold text-ink">Tidak menemukan suku cadang yang dicari?</h2>
-          <p className="text-xs text-slate-600 mt-0.5">Kirim nomor part OEM atau nama komponen mobil retro Anda agar kami bantu carikan stoknya.</p>
+          <p className="text-xs text-slate-600 mt-0.5">Kirim nomor part OEM atau nama komponen mobil Anda agar kami bantu carikan stoknya.</p>
         </div>
         <button type="button" onClick={toggleOpen} className="btn-secondary min-h-11 px-4 text-xs shrink-0">
           {open ? 'Tutup Form' : 'Request / Titip Cari Part'}

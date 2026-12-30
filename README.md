@@ -1,6 +1,6 @@
 # NakulaGarage
 
-Toko online suku cadang Toyota klasik & JDM (AE86, Corolla KE70, Starlet KP61, Celica, Land Cruiser FJ40, Crown, Kijang, dan model retro Jepang lainnya).
+Toko online yang menyediakan segala macam suku cadang mobil untuk berbagai merek di Indonesia (Toyota, Honda, Daihatsu, Suzuki, Mitsubishi, Nissan, BMW, Mercedes-Benz, dan lainnya — mobil harian maupun klasik).
 
 ## Stack
 - **Frontend:** React 19, Vite 6, Tailwind CSS 4, TypeScript

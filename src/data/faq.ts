@@ -9,8 +9,8 @@ export const STORE_FAQS: FaqItem[] = [
     answer: 'Setiap produk mencantumkan label kondisi secara terbuka: Baru (OEM atau aftermarket berkualitas), NOS (New Old Stock asli stok lama), atau Bekas (copotan layak pakai). Detail part number dan foto fisik asli selalu ditampilkan sebelum Anda memesan.',
   },
   {
-    question: 'Bagaimana memastikan suku cadang cocok dengan mobil Toyota klasik saya?',
-    answer: 'Cocokkan kode OEM (part number), model chassis (seperti AE86, KE70, KP61, FJ40), tahun produksi, dan varian mesin di halaman detail produk. Jika masih ragu, kirim foto part lama atau kode chassis melalui tombol WhatsApp untuk verifikasi sebelum checkout.',
+    question: 'Bagaimana memastikan suku cadang cocok dengan mobil saya?',
+    answer: 'Cocokkan kode OEM (part number), merek dan model mobil, tahun produksi, serta varian mesin di halaman detail produk. Jika masih ragu, kirim foto part lama atau informasi kendaraan Anda melalui tombol WhatsApp untuk verifikasi sebelum checkout.',
   },
   {
     question: 'Bagaimana alur pembayaran dan konfirmasi ongkir di NakulaGarage?',
