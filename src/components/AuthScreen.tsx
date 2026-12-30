@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import SocialAuthButtons from './SocialAuthButtons';
 import { betterAuthClient } from '../lib/better-auth-client';
+import { isValidPhone } from '../lib/phone';
 
 export type AuthMode = 'login' | 'register' | 'forgot' | 'reset';
 
@@ -244,7 +245,7 @@ function canSubmit(p: AuthScreenProps): boolean {
   switch (p.mode) {
     case 'login': return isValidEmail(p.email) && p.password.length > 0;
     case 'register':
-      return !!p.name.trim() && isValidEmail(p.email) && p.phone.replace(/\D/g, '').length >= 9
+      return !!p.name.trim() && isValidEmail(p.email) && isValidPhone(p.phone)
         && !!p.address.trim() && PASSWORD_RULES.every((r) => r.test(p.password));
     case 'forgot': return isValidEmail(p.email);
     case 'reset': return !!p.token.trim() && PASSWORD_RULES.every((r) => r.test(p.password));
@@ -271,7 +272,7 @@ function LoginFields(p: FieldsProps) {
 }
 
 function RegisterFields(p: FieldsProps) {
-  const phoneDigits = p.phone.replace(/\D/g, '');
+  const phoneValid = isValidPhone(p.phone);
   return (
     <>
       <Field
@@ -300,8 +301,8 @@ function RegisterFields(p: FieldsProps) {
           placeholder="0812xxxxxxxx"
           autoComplete="tel"
           required
-          status={p.touched.phone ? (phoneDigits.length >= 9 ? 'valid' : 'invalid') : undefined}
-          hint={p.touched.phone && phoneDigits.length < 9 ? 'Minimal 9 digit' : undefined}
+          status={p.touched.phone ? (phoneValid ? 'valid' : 'invalid') : undefined}
+          hint={p.touched.phone && !phoneValid ? 'Gunakan 10–14 digit nomor HP Indonesia (mis. 0812xxxxxxxx)' : undefined}
         />
       </div>
       <PasswordField label="Password" value={p.password} onChange={p.setPassword} autoComplete="new-password" showRules />

@@ -1,14 +1,16 @@
 import { productPath } from '../lib/product-url';
+import { getUnitPrice } from '../lib/pricing';
 import React, { useRef, useState, useEffect } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { motion } from 'motion/react';
 import {
   Package, ArrowLeft, Plus, Minus, Heart, ChevronLeft, ChevronRight, CheckCircle,
-  Search, Star, AlertCircle, Grid3x3, MessageSquare, X,
+  Search, Star, AlertCircle, Grid3x3, MessageSquare, X, Send,
 } from 'lucide-react';
-import { Product } from '../types';
+import { Product, ProductReview } from '../types';
 import { MODEL_PHOTOS, modelPhotoSrc } from '../data/modelPhotos';
 import { resolveCategoryId } from '../lib/categoryFilter';
 import { whatsappLink } from '../lib/whatsapp';
+import { STORE_FAQS } from '../data/faq';
 
 interface ProductCatalogProps {
   products: Product[];
@@ -26,11 +28,13 @@ interface ProductCatalogProps {
   isMember?: boolean;
   /** Callback to open category panel from search bar */
   onOpenCategory?: () => void;
+  onOpenProduct?: (product: Product) => void;
   onCloseDetail: () => void;
   /** Wishlist IDs managed by App.tsx */
   wishlistIds?: string[];
   /** Toggle a product in the wishlist */
   onToggleLike?: (id: string) => void;
+  onGuestWishlistAttempt?: () => void;
   /** When true, only show liked products */
   isWishlistView?: boolean;
   /** Filter merek & model mobil (dikelola App.tsx) */
@@ -38,6 +42,13 @@ interface ProductCatalogProps {
   selectedModel?: string;
   onSelectCar?: (brand: string, model: string) => void;
   onResetFilters?: () => void;
+  selectedCondition?: '' | 'New' | 'Used' | 'NOS';
+  setSelectedCondition?: (val: '' | 'New' | 'Used' | 'NOS') => void;
+  onlyInStock?: boolean;
+  setOnlyInStock?: (val: boolean) => void;
+  catalogSort?: 'newest' | 'price_asc' | 'price_desc' | 'discount_desc';
+  setCatalogSort?: (val: 'newest' | 'price_asc' | 'price_desc' | 'discount_desc') => void;
+  activeProductId?: string | null;
 }
 
 /** Slider "Popular Models": setiap item memilih filter merek + model dari src/data/carBrands.ts */
@@ -72,30 +83,35 @@ export default function ProductCatalog({
   products, counts, specialDeals = [], pageUrl, onPage, onAddToCart, onBuyNow,
   searchTerm, setSearchTerm,
   selectedCategory, setSelectedCategory,
-  isAdmin = false,
   isMember = false,
   isWishlistView = false,
   wishlistIds = [],
   onToggleLike,
+  onGuestWishlistAttempt,
   onOpenCategory,
+  onOpenProduct,
   onCloseDetail,
   selectedBrand = '',
   selectedModel = '',
   onSelectCar,
   onResetFilters,
+  selectedCondition = '',
+  setSelectedCondition,
+  onlyInStock = false,
+  setOnlyInStock,
+  catalogSort = 'newest',
+  setCatalogSort,
+  activeProductId = null,
 }: ProductCatalogProps) {
-  const reduceMotion = useReducedMotion();
-  const detailProduct = products.find(p => p.id === document.getElementById('root')?.dataset.product);
+  const detailId = activeProductId || document.getElementById('root')?.dataset.product;
+  const detailProduct = detailId ? products.find(p => p.id === detailId) : undefined;
   const [activeImageIdx, setActiveImageIdx] = useState(0);
   const [purchaseQty, setPurchaseQty] = useState(1);
-  const [pendingCartItem, setPendingCartItem] = useState<{
-    product: Product;
-    quantity: number;
-    action: 'cart' | 'buyNow';
-  } | null>(null);
-  const cartDialogRef = useRef<HTMLDivElement>(null);
-  const cancelCartRef = useRef<HTMLButtonElement>(null);
-  const returnFocusRef = useRef<HTMLElement | null>(null);
+  // Reset galeri & jumlah saat pindah produk detail secara SPA
+  useEffect(() => {
+    setActiveImageIdx(0);
+    setPurchaseQty(1);
+  }, [detailProduct?.id]);
   // Sembunyikan tombol WhatsApp melayang saat halaman detail dibuka (di HP ia menutupi bar beli)
   useEffect(() => {
     document.body.classList.toggle('product-detail-open', !!detailProduct);
@@ -104,126 +120,6 @@ export default function ProductCatalog({
   const sliderRef = useRef<HTMLDivElement>(null);
   const productGridRef = useRef<HTMLDivElement>(null);
 
-  const requestCartConfirmation = (product: Product, quantity: number, action: 'cart' | 'buyNow' = 'cart') => {
-    returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    setPendingCartItem({ product, quantity, action });
-  };
-
-  const closeCartConfirmation = () => {
-    setPendingCartItem(null);
-    requestAnimationFrame(() => returnFocusRef.current?.focus());
-  };
-
-  const confirmCartAction = () => {
-    if (!pendingCartItem) return;
-    if (pendingCartItem.action === 'buyNow') onBuyNow(pendingCartItem.product, pendingCartItem.quantity);
-    else onAddToCart(pendingCartItem.product, pendingCartItem.quantity);
-    closeCartConfirmation();
-  };
-
-  useEffect(() => {
-    if (!pendingCartItem) return;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    cancelCartRef.current?.focus();
-
-    const handleDialogKeydown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        closeCartConfirmation();
-        return;
-      }
-      if (event.key !== 'Tab' || !cartDialogRef.current) return;
-      const focusable = [...cartDialogRef.current.querySelectorAll<HTMLElement>('button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])')];
-      if (!focusable.length) return;
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    };
-
-    document.addEventListener('keydown', handleDialogKeydown);
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      document.removeEventListener('keydown', handleDialogKeydown);
-    };
-  }, [pendingCartItem]);
-
-  const renderCartConfirmation = () => (
-    <AnimatePresence>
-      {pendingCartItem && (
-        <motion.div
-          key="cart-confirm-backdrop"
-          className="fixed inset-0 z-[10000] flex items-center justify-center bg-slate-950/45 p-3 backdrop-blur-[3px] sm:p-6"
-          initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-          transition={{ duration: reduceMotion ? 0.1 : 0.18, ease: 'easeOut' }}
-          onMouseDown={(event) => { if (event.target === event.currentTarget) closeCartConfirmation(); }}
-        >
-          <motion.div
-            ref={cartDialogRef}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="cart-confirm-title"
-            aria-describedby="cart-confirm-description"
-            data-lenis-prevent
-            className="max-h-[calc(100dvh-1.5rem)] w-full max-w-md overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch] rounded-2xl border border-white/70 bg-white shadow-[0_24px_80px_-24px_rgba(15,23,42,.5)]"
-            initial={{ opacity: 0, y: reduceMotion ? 0 : 18, scale: reduceMotion ? 1 : 0.97 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: reduceMotion ? 0 : 10, scale: reduceMotion ? 1 : 0.98 }}
-            transition={reduceMotion ? { duration: 0.1 } : { type: 'spring', stiffness: 360, damping: 30, mass: 0.8 }}
-          >
-            <div className="flex items-start gap-3.5 p-5 sm:p-6">
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-tint text-brand">
-                <CheckCircle className="h-5 w-5" aria-hidden="true" />
-              </div>
-              <div className="min-w-0 flex-1 pt-0.5">
-                <h2 id="cart-confirm-title" className="text-base font-bold tracking-tight text-slate-900">
-                  {pendingCartItem.action === 'buyNow' ? 'Lanjutkan ke keranjang?' : 'Masukkan ke keranjang?'}
-                </h2>
-                <p id="cart-confirm-description" className="mt-1 text-sm leading-relaxed text-slate-600">
-                  Periksa barang dan jumlahnya sebelum ditambahkan.
-                </p>
-              </div>
-              <button type="button" onClick={closeCartConfirmation} aria-label="Tutup konfirmasi" className="-mr-2 -mt-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-2 focus-visible:outline-brand">
-                <X className="h-4 w-4" aria-hidden="true" />
-              </button>
-            </div>
-
-            <div className="mx-5 flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 sm:mx-6">
-              <img
-                src={pendingCartItem.product.image || FALLBACK_IMG}
-                alt=""
-                className="h-14 w-14 shrink-0 rounded-lg border border-slate-200 bg-white object-cover"
-                onError={(event) => { event.currentTarget.src = FALLBACK_IMG; event.currentTarget.onerror = null; }}
-              />
-              <div className="min-w-0 flex-1">
-                <p className="line-clamp-2 text-sm font-semibold leading-snug text-slate-900">{pendingCartItem.product.name}</p>
-                <p className="mt-1 text-xs text-slate-500">{pendingCartItem.product.partNumber} · {pendingCartItem.product.category}</p>
-              </div>
-              <span className="shrink-0 rounded-lg bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 ring-1 ring-slate-200">
-                {pendingCartItem.quantity} unit
-              </span>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2.5 p-5 pt-4 sm:p-6 sm:pt-4">
-              <button ref={cancelCartRef} type="button" onClick={closeCartConfirmation} className="min-h-11 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-brand">
-                Kembali
-              </button>
-              <button type="button" onClick={confirmCartAction} className="min-h-11 rounded-xl bg-brand px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-hover hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand active:scale-[.98]">
-                {pendingCartItem.action === 'buyNow' ? 'Ya, lanjutkan' : 'Ya, masukkan'}
-              </button>
-            </div>
-          </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
-  );
-
   const carLabel = selectedModel ? `${selectedBrand} ${selectedModel}` : selectedBrand ? `Semua ${selectedBrand}` : '';
   const resetAll = () => {
     if (onResetFilters) onResetFilters();
@@ -231,7 +127,15 @@ export default function ProductCatalog({
   };
 
   const handleOpenDetail = (p: Product) => {
-    window.location.assign(productPath(p.id));
+    if (onOpenProduct) onOpenProduct(p);
+    else window.location.assign(productPath(p.id));
+  };
+
+  const onProductLinkClick = (p: Product, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button !== 0 || !onOpenProduct) return;
+    e.preventDefault();
+    onOpenProduct(p);
   };
 
   const scrollSlider = (direction: 'left' | 'right') => {
@@ -242,13 +146,16 @@ export default function ProductCatalog({
 
   const toggleFavorite = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!isMember || !onToggleLike) return; // Guest tidak bisa like
+    if (!isMember || !onToggleLike) {
+      onGuestWishlistAttempt?.();
+      return;
+    }
     onToggleLike(id);
   };
 
   const handleAddToCartFromDetail = () => {
     if (!detailProduct) return;
-    requestCartConfirmation(detailProduct, purchaseQty);
+    onAddToCart(detailProduct, purchaseQty);
   };
 
   const getRelatedProducts = () => {
@@ -285,7 +192,7 @@ export default function ProductCatalog({
       transition={{ duration: 0.2, ease: 'easeOut', delay: Math.min(index, 10) * 0.02 }}
     >
         <div className="product-image-zoom aspect-[4/3] bg-slate-50 relative">
-          <img src={p.image} alt={p.name} className="w-full h-full object-cover"
+          <img src={p.image} alt={p.name} loading="lazy" decoding="async" className="w-full h-full object-cover"
             onError={(e) => { e.currentTarget.src = FALLBACK_IMG; e.currentTarget.onerror = null; }} />
           <div className="absolute top-2 left-2 z-10"><ConditionBadge condition={p.condition} /></div>
           {p.discountPercent > 0 && <span className="absolute top-2 right-2 z-10 badge-discount">-{p.discountPercent}%</span>}
@@ -302,19 +209,19 @@ export default function ProductCatalog({
         </div>
         <div className="flex flex-col gap-1.5 p-3 flex-1">
           <span className="text-[11px] text-slate-600 font-mono truncate">{p.partNumber}</span>
-          <h4 className="font-bold text-slate-900 text-sm leading-snug line-clamp-2 group-hover:text-brand transition-colors"><a href={productPath(p.id)} onClick={e => e.stopPropagation()}>{p.name}</a></h4>
+          <h4 className="font-bold text-slate-900 text-sm leading-snug line-clamp-2 group-hover:text-brand transition-colors"><a href={productPath(p.id)} onClick={e => onProductLinkClick(p, e)}>{p.name}</a></h4>
           {p.compatibility && <p className="text-[10px] text-slate-500 truncate">{p.compatibility}</p>}
           <div className="mt-auto pt-2 border-t border-slate-100">
             {p.discountPercent > 0 ? (
               <div className="flex items-baseline gap-1.5 flex-wrap">
-                <span className="price-current text-sm">Rp {((p.price ?? 0) * (1 - (p.discountPercent ?? 0) / 100)).toLocaleString('id-ID')}</span>
+                <span className="price-current text-sm">Rp {getUnitPrice(p, false).toLocaleString('id-ID')}</span>
                 <span className="price-original">Rp {(p.price ?? 0).toLocaleString('id-ID')}</span>
               </div>
             ) : (
               <span className="price-current text-sm">Rp {(p.price ?? 0).toLocaleString('id-ID')}</span>
             )}
           </div>
-          <button onClick={(e) => { e.stopPropagation(); if (p.stock > 0) requestCartConfirmation(p, 1); }}
+          <button onClick={(e) => { e.stopPropagation(); if (p.stock > 0) onAddToCart(p, 1); }}
             disabled={p.stock <= 0}
             className="btn-primary w-full min-h-10 px-2 text-xs mt-1 disabled:bg-slate-100 disabled:text-slate-400 disabled:shadow-none disabled:cursor-not-allowed">
             {p.stock <= 0 ? 'Stok Habis' : '+ Keranjang'}
@@ -329,7 +236,7 @@ export default function ProductCatalog({
     const dp = detailProduct;
     const allImages = dp.images && dp.images.length > 0 ? dp.images : [dp.image];
     const relatedProducts = getRelatedProducts();
-    const discountedPrice = dp.discountPercent > 0 ? dp.price * (1 - dp.discountPercent / 100) : dp.price;
+    const discountedPrice = getUnitPrice(dp, false);
 
     return (
       <div className="pb-32 lg:pb-0">
@@ -391,7 +298,7 @@ export default function ProductCatalog({
               </div>
 
               <section className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-                <h3 className="mb-3 text-sm font-bold text-slate-900">Kecocokan kendaraan</h3>
+                <h2 className="mb-3 text-sm font-bold text-slate-900">Kecocokan kendaraan</h2>
                 <dl className="space-y-2 text-xs">
                   {[
                     ['Model', dp.compatibility],
@@ -432,23 +339,21 @@ export default function ProductCatalog({
                   className="btn-primary py-3 text-xs tracking-wider disabled:bg-slate-100 disabled:text-slate-400 disabled:shadow-none">
                   Masukkan Keranjang
                 </button>
-                <button onClick={() => { if (dp.stock > 0) requestCartConfirmation(dp, purchaseQty, 'buyNow'); }} disabled={dp.stock <= 0}
+                <button onClick={() => { if (dp.stock > 0) onBuyNow(dp, purchaseQty); }} disabled={dp.stock <= 0}
                   className="btn-secondary py-3 text-xs tracking-wider bg-slate-900 text-white hover:bg-slate-800 disabled:bg-slate-100 disabled:text-slate-400">
                   Beli Langsung
                 </button>
               </div>
 
               <div className="bg-slate-50 border border-slate-200 rounded-xl p-4">
-                <h4 className="font-bold text-slate-900 text-xs uppercase tracking-wider flex items-center gap-1.5 mb-3">
-                  <Star className="w-4 h-4 text-brand" /> Spesifikasi</h4>
+                <h2 className="font-bold text-slate-900 text-xs uppercase tracking-wider flex items-center gap-1.5 mb-3">
+                  <Star className="w-4 h-4 text-brand" /> Spesifikasi</h2>
                 <div className="space-y-2 text-xs">
                   {[
                     ['Part Number', dp.partNumber],
                     ['Kondisi', dp.condition === 'New' ? 'Baru' : dp.condition === 'Used' ? 'Bekas' : 'NOS'],
-                    ...(!isAdmin ? [] : [
-                      ['Berat', `${dp.weight} gram`],
-                      ['Dimensi', dp.length && dp.width && dp.height ? `${dp.length} × ${dp.width} × ${dp.height} cm` : '-'],
-                    ]),
+                    ['Berat', dp.weight ? `${dp.weight} gram` : '-'],
+                    ['Dimensi', dp.length && dp.width && dp.height ? `${dp.length} × ${dp.width} × ${dp.height} cm` : '-'],
                     ['Kategori', dp.category],
                   ].map(([label, value], i) => (
                     <div key={i} className="flex justify-between gap-3 border-b border-slate-100 pb-1.5 last:border-0">
@@ -462,21 +367,23 @@ export default function ProductCatalog({
           </div>
 
           <div className="mt-8 pt-6 border-t border-slate-100">
-            <h4 className="font-bold text-slate-900 text-xs uppercase tracking-wider flex items-center gap-1.5 mb-3"><Package className="w-4 h-4 text-brand" /> Deskripsi</h4>
+            <h2 className="font-bold text-slate-900 text-xs uppercase tracking-wider flex items-center gap-1.5 mb-3"><Package className="w-4 h-4 text-brand" /> Deskripsi</h2>
             <div className="bg-slate-50 border border-slate-200 rounded-xl p-5 text-slate-600 text-sm leading-relaxed whitespace-pre-line">
               {dp.description || 'Tidak ada deskripsi untuk produk ini.'}
             </div>
           </div>
 
+          <ProductReviewsSection productId={dp.id} isMember={isMember} />
+
           {relatedProducts.length > 0 && (
             <div className="mt-8 pt-6 border-t border-slate-100">
-              <h4 className="font-bold text-slate-900 text-xs uppercase tracking-wider mb-4">Produk Terkait Lainnya</h4>
+              <h2 className="font-bold text-slate-900 text-xs uppercase tracking-wider mb-4">Produk Terkait Lainnya</h2>
               <div className="flex gap-3 overflow-x-auto pb-4 snap-x scrollbar-hide">
                 {relatedProducts.map((rp) => (
                   <div key={rp.id} onClick={() => handleOpenDetail(rp)}
                     className="product-choice w-40 shrink-0 snap-start border border-slate-200 rounded-xl overflow-hidden hover:border-red-200 transition cursor-pointer group bg-white shadow-sm">
                     <div className="aspect-square bg-slate-50 relative overflow-hidden">
-                      <img src={rp.image} alt={rp.name} className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
+                      <img src={rp.image} alt={rp.name} loading="lazy" decoding="async" className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
                         onError={(e) => { e.currentTarget.src = FALLBACK_IMG; e.currentTarget.onerror = null; }} />
                       {rp.discountPercent > 0 && (
                         <span className="absolute top-2 left-2 rounded-md bg-brand px-1.5 py-0.5 text-[9px] font-extrabold text-white">
@@ -486,8 +393,15 @@ export default function ProductCatalog({
                     </div>
                     <div className="p-2.5">
                       <span className="text-[9px] font-mono text-slate-400 uppercase">{rp.category}</span>
-                      <h5 className="font-bold text-slate-800 text-xs line-clamp-1 group-hover:text-brand transition mt-0.5"><a href={productPath(rp.id)} onClick={e => e.stopPropagation()}>{rp.name}</a></h5>
-                      <p className="price-current text-xs font-extrabold mt-1">Rp {(rp.price ?? 0).toLocaleString('id-ID')}</p>
+                      <h3 className="font-bold text-slate-800 text-xs line-clamp-1 group-hover:text-brand transition mt-0.5"><a href={productPath(rp.id)} onClick={e => onProductLinkClick(rp, e)}>{rp.name}</a></h3>
+                      {rp.discountPercent > 0 ? (
+                        <div className="mt-1 flex flex-wrap items-baseline gap-1">
+                          <p className="price-current text-xs font-extrabold">Rp {getUnitPrice(rp, false).toLocaleString('id-ID')}</p>
+                          <p className="price-original text-[10px]">Rp {(rp.price ?? 0).toLocaleString('id-ID')}</p>
+                        </div>
+                      ) : (
+                        <p className="price-current text-xs font-extrabold mt-1">Rp {(rp.price ?? 0).toLocaleString('id-ID')}</p>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -513,14 +427,13 @@ export default function ProductCatalog({
                 className="btn-primary px-3.5 py-2.5 text-[11px] disabled:bg-slate-100 disabled:text-slate-400 disabled:shadow-none">
                 + Keranjang
               </button>
-              <button onClick={() => { if (dp.stock > 0) requestCartConfirmation(dp, purchaseQty, 'buyNow'); }} disabled={dp.stock <= 0}
+              <button onClick={() => { if (dp.stock > 0) onBuyNow(dp, purchaseQty); }} disabled={dp.stock <= 0}
                 className="btn-secondary px-3.5 py-2.5 text-[11px] bg-slate-900 text-white hover:bg-slate-800 disabled:bg-slate-100 disabled:text-slate-400">
                 Beli
               </button>
             </div>
           </div>
         </div>
-        {renderCartConfirmation()}
       </div>
     );
   }
@@ -637,14 +550,14 @@ export default function ProductCatalog({
               <div key={p.id} onClick={() => handleOpenDetail(p)}
                 className="product-choice min-w-[140px] max-w-[140px] sm:min-w-[150px] sm:max-w-[150px] bg-white border border-red-100 rounded-xl overflow-hidden cursor-pointer group shrink-0 snap-start">
                 <div className="aspect-square bg-slate-50 relative">
-                  <img src={p.image} alt={p.name} className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
+                  <img src={p.image} alt={p.name} loading="lazy" decoding="async" className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
                     onError={(e) => { e.currentTarget.src = FALLBACK_IMG; e.currentTarget.onerror = null; }} />
                   <span className="absolute top-1.5 left-1.5 badge-discount">-{p.discountPercent}%</span>
                 </div>
                 <div className="p-2.5">
-                  <h4 className="font-bold text-slate-800 text-[11px] line-clamp-2 leading-snug h-7"><a href={productPath(p.id)} onClick={e => e.stopPropagation()}>{p.name}</a></h4>
+                  <h4 className="font-bold text-slate-800 text-[11px] line-clamp-2 leading-snug h-7"><a href={productPath(p.id)} onClick={e => onProductLinkClick(p, e)}>{p.name}</a></h4>
                   <p className="price-original text-[10px]">Rp {(p.price ?? 0).toLocaleString('id-ID')}</p>
-                  <p className="price-current text-xs">Rp {((p.price ?? 0) * (1 - (p.discountPercent ?? 0) / 100)).toLocaleString('id-ID')}</p>
+                  <p className="price-current text-xs">Rp {getUnitPrice(p, false).toLocaleString('id-ID')}</p>
                 </div>
               </div>
             ))}
@@ -652,17 +565,65 @@ export default function ProductCatalog({
         </div>
       )}
 
-      {/* Catalog Grid Header */}
-      <div id="daftar-produk" ref={productGridRef} className="flex items-center justify-between gap-3 mb-4 border-b border-slate-200 pb-3">
-        <h3 className="text-lg font-bold tracking-tight text-ink flex items-center gap-2 min-w-0">
-          <Package className="w-4 h-4 text-brand shrink-0" />
-          <span className="truncate">{isWishlistView ? 'Wishlist' : carLabel || (selectedCategory === 'Semua' ? 'Semua suku cadang' : selectedCategory)}</span>
-          <span className="text-[10px] font-mono text-slate-400 font-normal shrink-0">({counts.total})</span>
-        </h3>
-        {(selectedCategory !== 'Semua' || searchTerm || selectedBrand) && (
-          <button onClick={resetAll} className="text-[10px] text-brand font-bold hover:underline cursor-pointer shrink-0 py-1">
-            Reset Filter
-          </button>
+      {/* Catalog Grid Header & Sort/Filter Controls */}
+      <div id="daftar-produk" ref={productGridRef} className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 border-b border-slate-200 pb-3">
+        <div className="flex items-center justify-between gap-3 min-w-0">
+          <h3 className="text-lg font-bold tracking-tight text-ink flex items-center gap-2 min-w-0">
+            <Package className="w-4 h-4 text-brand shrink-0" />
+            <span className="truncate">{isWishlistView ? 'Wishlist' : carLabel || (selectedCategory === 'Semua' ? 'Semua suku cadang' : selectedCategory)}</span>
+            <span className="text-[10px] font-mono text-slate-400 font-normal shrink-0">({counts.total})</span>
+          </h3>
+          {(selectedCategory !== 'Semua' || searchTerm || selectedBrand || selectedCondition || onlyInStock || catalogSort !== 'newest') && (
+            <button onClick={resetAll} className="text-[10px] text-brand font-bold hover:underline cursor-pointer shrink-0 py-1 sm:hidden">
+              Reset Filter
+            </button>
+          )}
+        </div>
+        {setSelectedCondition && setOnlyInStock && setCatalogSort && (
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <div className="flex items-center gap-1" role="group" aria-label="Filter kondisi barang">
+              {([['', 'Semua'], ['New', 'Baru'], ['NOS', 'NOS'], ['Used', 'Bekas']] as const).map(([val, label]) => (
+                <button
+                  key={val || 'all'}
+                  type="button"
+                  aria-pressed={selectedCondition === val}
+                  onClick={() => setSelectedCondition(val)}
+                  className={`min-h-9 rounded-lg border px-2.5 text-[11px] font-semibold cursor-pointer ${
+                    selectedCondition === val
+                      ? 'border-brand bg-brand text-white'
+                      : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <label className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-semibold text-slate-700 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={onlyInStock}
+                onChange={e => setOnlyInStock(e.target.checked)}
+                className="accent-brand"
+              />
+              Ready stock
+            </label>
+            <select
+              aria-label="Urutkan produk"
+              value={catalogSort}
+              onChange={e => setCatalogSort(e.target.value as 'newest' | 'price_asc' | 'price_desc' | 'discount_desc')}
+              className="min-h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-semibold text-slate-700 focus:border-brand focus:outline-none cursor-pointer"
+            >
+              <option value="newest">Terbaru</option>
+              <option value="price_asc">Harga Termurah</option>
+              <option value="price_desc">Harga Termahal</option>
+              <option value="discount_desc">Diskon Terbesar</option>
+            </select>
+            {(selectedCategory !== 'Semua' || searchTerm || selectedBrand || selectedCondition || onlyInStock || catalogSort !== 'newest') && (
+              <button onClick={resetAll} className="hidden sm:inline text-[11px] text-brand font-bold hover:underline cursor-pointer py-1">
+                Reset
+              </button>
+            )}
+          </div>
         )}
       </div>
 
@@ -691,13 +652,282 @@ export default function ProductCatalog({
         <nav aria-label="Halaman katalog" className="flex items-center justify-center gap-4 mt-6">
           {[counts.page - 1, counts.page, counts.page + 1].filter(n => n >= 1 && n <= counts.pages).map(n =>
             n === counts.page ? <span key={n} aria-current="page">{n} / {counts.pages}</span>
-            : pageUrl ? <a key={n} className="btn-secondary px-3 py-2" href={pageUrl(n) + '#daftar-produk'}>{n < counts.page ? 'Sebelumnya' : 'Berikutnya'}</a>
-            : <button key={n} className="btn-secondary px-3 py-2" onClick={() => onPage?.(n)}>{n < counts.page ? 'Sebelumnya' : 'Berikutnya'}</button>
+            : pageUrl && !onPage ? <a key={n} className="btn-secondary px-3 py-2" href={pageUrl(n) + '#daftar-produk'}>{n < counts.page ? 'Sebelumnya' : 'Berikutnya'}</a>
+            : <button key={n} className="btn-secondary px-3 py-2" onClick={() => { onPage?.(n); productGridRef.current?.scrollIntoView({ behavior: 'smooth' }); }}>{n < counts.page ? 'Sebelumnya' : 'Berikutnya'}</button>
           )}
         </nav>
       )}
-      {renderCartConfirmation()}
+      {!isWishlistView && (
+        <>
+          <PartRequestSection defaultBrand={selectedBrand} defaultModel={selectedModel} defaultPartName={searchTerm} />
+          <StoreFaqAndPolicies />
+        </>
+      )}
     </div>
+  );
+}
+
+function ProductReviewsSection({ productId, isMember }: { productId: string; isMember: boolean }) {
+  const [reviews, setReviews] = useState<ProductReview[]>([]);
+  const [avg, setAvg] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [rating, setRating] = useState(5);
+  const [title, setTitle] = useState('');
+  const [content, setContent] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  const load = (signal?: AbortSignal) => {
+    setLoading(true);
+    void fetch(`/api/products/${encodeURIComponent(productId)}/reviews`, { signal })
+      .then(r => (r.ok ? r.json() : null))
+      .then(data => {
+        if (signal?.aborted || !data) return;
+        setReviews(Array.isArray(data.items) ? data.items : []);
+        setAvg(Number(data.averageRating) || 0);
+      })
+      .catch(() => {})
+      .finally(() => { if (!signal?.aborted) setLoading(false); });
+  };
+
+  useEffect(() => {
+    const controller = new AbortController();
+    load(controller.signal);
+    return () => controller.abort();
+  }, [productId]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSubmitting(true);
+    setFeedback(null);
+    try {
+      const res = await fetch(`/api/products/${encodeURIComponent(productId)}/reviews`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rating, title, content }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedback({ type: 'err', text: data.error || 'Gagal menyimpan ulasan.' });
+        return;
+      }
+      setTitle('');
+      setContent('');
+      setFeedback({ type: 'ok', text: 'Ulasan Anda berhasil disimpan.' });
+      load();
+    } catch {
+      setFeedback({ type: 'err', text: 'Gagal terhubung ke server.' });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <section className="mt-8 pt-6 border-t border-slate-100">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+        <h2 className="font-bold text-slate-900 text-xs uppercase tracking-wider flex items-center gap-1.5">
+          <Star className="w-4 h-4 text-brand" /> Ulasan Pembeli ({reviews.length})
+        </h2>
+        {reviews.length > 0 && (
+          <span className="text-xs font-mono font-bold text-slate-700">Rata-rata {avg.toFixed(1)} / 5.0</span>
+        )}
+      </div>
+
+      {isMember ? (
+        <form onSubmit={handleSubmit} className="mb-5 rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3 text-xs">
+          <div className="flex items-center gap-2">
+            <span className="font-semibold text-slate-700">Rating:</span>
+            {[1, 2, 3, 4, 5].map(n => (
+              <button
+                key={n}
+                type="button"
+                aria-label={`${n} bintang`}
+                onClick={() => setRating(n)}
+                className="p-1 cursor-pointer"
+              >
+                <Star className={`w-4 h-4 ${n <= rating ? 'fill-amber-400 text-amber-500' : 'text-slate-300'}`} />
+              </button>
+            ))}
+          </div>
+          <input
+            type="text"
+            maxLength={255}
+            value={title}
+            onChange={e => setTitle(e.target.value)}
+            placeholder="Judul singkat (opsional)"
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-slate-800 focus:border-brand focus:outline-none"
+          />
+          <textarea
+            rows={2}
+            required
+            minLength={5}
+            maxLength={2000}
+            value={content}
+            onChange={e => setContent(e.target.value)}
+            placeholder="Bagikan pengalaman pemasangan atau kualitas part ini..."
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-slate-800 focus:border-brand focus:outline-none"
+          />
+          {feedback && (
+            <p role={feedback.type === 'err' ? 'alert' : 'status'} className={`font-semibold ${feedback.type === 'err' ? 'text-red-700' : 'text-emerald-700'}`}>
+              {feedback.text}
+            </p>
+          )}
+          <button type="submit" disabled={submitting} className="btn-primary px-4 py-2 text-xs disabled:opacity-60">
+            {submitting ? 'Menyimpan...' : 'Kirim Ulasan'}
+          </button>
+        </form>
+      ) : (
+        <p className="mb-4 text-xs text-slate-500">Masuk ke akun member untuk menulis ulasan produk.</p>
+      )}
+
+      {loading ? (
+        <p className="text-xs text-slate-400">Memuat ulasan...</p>
+      ) : reviews.length === 0 ? (
+        <p className="text-xs text-slate-500">Belum ada ulasan untuk suku cadang ini.</p>
+      ) : (
+        <div className="space-y-3">
+          {reviews.map(r => (
+            <article key={r.id} className="rounded-xl border border-slate-200 bg-white p-4 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="font-bold text-slate-900">{r.authorName}</span>
+                  {r.isVerified && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 border border-emerald-200">
+                      <CheckCircle className="w-3 h-3" /> Pembeli Terverifikasi
+                    </span>
+                  )}
+                </div>
+                <span className="font-mono text-[10px] text-slate-400">{new Date(r.createdAt).toLocaleDateString('id-ID')}</span>
+              </div>
+              <div className="mt-1 flex items-center gap-0.5" aria-label={`Rating ${r.rating} dari 5`}>
+                {[1, 2, 3, 4, 5].map(n => (
+                  <Star key={n} className={`w-3.5 h-3.5 ${n <= r.rating ? 'fill-amber-400 text-amber-500' : 'text-slate-200'}`} />
+                ))}
+              </div>
+              {r.title && <p className="mt-1.5 font-bold text-slate-800">{r.title}</p>}
+              <p className="mt-1 text-slate-600 leading-relaxed whitespace-pre-line">{r.content}</p>
+            </article>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function PartRequestSection({ defaultBrand, defaultModel, defaultPartName }: { defaultBrand: string; defaultModel: string; defaultPartName: string }) {
+  const [open, setOpen] = useState(false);
+  const [partName, setPartName] = useState('');
+  const [brand, setBrand] = useState('');
+  const [model, setModel] = useState('');
+  const [contactInfo, setContactInfo] = useState('');
+  const [notes, setNotes] = useState('');
+  const [sending, setSending] = useState(false);
+  const [status, setStatus] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  const toggleOpen = () => {
+    if (!open) {
+      if (!brand && defaultBrand) setBrand(defaultBrand);
+      if (!model && defaultModel) setModel(defaultModel);
+      if (!partName && defaultPartName) setPartName(defaultPartName);
+    }
+    setOpen(v => !v);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSending(true);
+    setStatus(null);
+    try {
+      const res = await fetch('/api/part-requests', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ partName, brand, model, contactInfo, notes }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setStatus({ type: 'err', text: data.error || 'Gagal mengirim permintaan part.' });
+        return;
+      }
+      setPartName('');
+      setNotes('');
+      setStatus({ type: 'ok', text: 'Permintaan part diterima. Tim NakulaGarage akan menghubungi Anda saat stok tersedia.' });
+    } catch {
+      setStatus({ type: 'err', text: 'Gagal terhubung ke server.' });
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <section className="mt-10 rounded-xl border border-slate-200 bg-white p-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 className="text-base font-bold text-ink">Tidak menemukan suku cadang yang dicari?</h2>
+          <p className="text-xs text-slate-600 mt-0.5">Kirim nomor part OEM atau nama komponen mobil retro Anda agar kami bantu carikan stoknya.</p>
+        </div>
+        <button type="button" onClick={toggleOpen} className="btn-secondary min-h-11 px-4 text-xs shrink-0">
+          {open ? 'Tutup Form' : 'Request / Titip Cari Part'}
+        </button>
+      </div>
+      {open && (
+        <form onSubmit={handleSubmit} className="mt-4 pt-4 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <input required maxLength={255} value={partName} onChange={e => setPartName(e.target.value)} placeholder="Nama part atau Part Number OEM *"
+            className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-800 focus:border-brand focus:outline-none sm:col-span-2" />
+          <input required maxLength={100} value={brand} onChange={e => setBrand(e.target.value)} placeholder="Merek mobil (mis. Toyota) *"
+            className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-800 focus:border-brand focus:outline-none" />
+          <input required maxLength={100} value={model} onChange={e => setModel(e.target.value)} placeholder="Model / Tahun (mis. Corolla KE70 1982) *"
+            className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-800 focus:border-brand focus:outline-none" />
+          <input required maxLength={255} value={contactInfo} onChange={e => setContactInfo(e.target.value)} placeholder="No. WhatsApp atau Email *"
+            className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-800 focus:border-brand focus:outline-none sm:col-span-2" />
+          <textarea rows={2} maxLength={1000} value={notes} onChange={e => setNotes(e.target.value)} placeholder="Catatan kondisi yang diinginkan (Baru/NOS/Bekas, kode mesin, dll.)"
+            className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-800 focus:border-brand focus:outline-none sm:col-span-2" />
+          <p className="text-[11px] text-slate-500 sm:col-span-2">Kontak hanya digunakan untuk mengabari ketersediaan suku cadang yang Anda minta sesuai perlindungan data pribadi (UU PDP).</p>
+          {status && (
+            <p role={status.type === 'err' ? 'alert' : 'status'} className={`font-semibold sm:col-span-2 ${status.type === 'err' ? 'text-red-700' : 'text-emerald-700'}`}>
+              {status.text}
+            </p>
+          )}
+          <div className="sm:col-span-2">
+            <button type="submit" disabled={sending} className="btn-primary min-h-11 px-5 text-xs inline-flex items-center gap-2 disabled:opacity-60">
+              <Send className="w-3.5 h-3.5" /> {sending ? 'Mengirim...' : 'Kirim Permintaan Part'}
+            </button>
+          </div>
+        </form>
+      )}
+    </section>
+  );
+}
+
+function StoreFaqAndPolicies() {
+  return (
+    <section className="mt-8 rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+      <h2 className="text-base font-bold text-ink mb-4">Pertanyaan Umum &amp; Kebijakan Toko</h2>
+      <div className="divide-y divide-slate-100">
+        {STORE_FAQS.map(item => (
+          <details key={item.question} className="group py-3 first:pt-0 last:pb-0">
+            <summary className="cursor-pointer list-none flex items-center justify-between gap-3 text-sm font-semibold text-slate-900">
+              <span>{item.question}</span>
+              <ChevronRight className="w-4 h-4 shrink-0 text-slate-400 transition-transform group-open:rotate-90" aria-hidden="true" />
+            </summary>
+            <p className="mt-2 text-xs leading-relaxed text-slate-600">{item.answer}</p>
+          </details>
+        ))}
+      </div>
+      <div className="mt-5 pt-4 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-3 gap-3 text-[11px] text-slate-600">
+        <div>
+          <h3 className="font-bold text-slate-800 mb-1">Garansi &amp; Retur</h3>
+          <p>Klaim salah kirim atau kerusakan pengiriman maksimal 2×24 jam dengan video unboxing tanpa jeda.</p>
+        </div>
+        <div>
+          <h3 className="font-bold text-slate-800 mb-1">Privasi Data (UU PDP)</h3>
+          <p>Data nama, alamat, nomor HP, dan email hanya dipakai untuk pemrosesan pesanan, pengiriman, dan notifikasi transaksi.</p>
+        </div>
+        <div>
+          <h3 className="font-bold text-slate-800 mb-1">Syarat Pemesanan</h3>
+          <p>Reservasi stok berlaku 24 jam sejak checkout; pesanan otomatis batal jika melewati batas bayar QRIS.</p>
+        </div>
+      </div>
+    </section>
   );
 }
 

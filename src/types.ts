@@ -83,3 +83,25 @@ export interface SalesMetrics {
   totalItemsSold: number;
   topProducts: { name: string; quantity: number; revenue: number }[];
 }
+
+export interface ProductReview {
+  id: string;
+  rating: number;
+  title?: string | null;
+  content: string;
+  isVerified: boolean;
+  authorName: string;
+  createdAt: string;
+}
+
+export interface PartRequest {
+  id: string;
+  partName: string;
+  brand: string;
+  model: string;
+  notes?: string | null;
+  contactInfo: string;
+  status: 'pending' | 'planned' | 'in stock' | 'discontinued';
+  createdAt: string;
+  updatedAt: string;
+}

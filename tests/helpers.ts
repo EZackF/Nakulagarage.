@@ -3,6 +3,7 @@ import jwt from 'jsonwebtoken';
 
 const model = () => ({
   findMany: vi.fn(), findUnique: vi.fn(), findUniqueOrThrow: vi.fn(), findFirst: vi.fn(),
+  groupBy: vi.fn(),
   create: vi.fn(), update: vi.fn(), updateMany: vi.fn(), delete: vi.fn(), deleteMany: vi.fn(),
 });
 
@@ -15,6 +16,8 @@ export const db: any = {
   betterAuthAccount: model(),
   betterAuthSession: model(),
   adminLoginLimit: model(),
+  review: { ...model(), aggregate: vi.fn() },
+  featureSuggestion: model(),
   $executeRaw: vi.fn(),
   $queryRaw: vi.fn(),
   $transaction: vi.fn((fn: any) => fn(db)),

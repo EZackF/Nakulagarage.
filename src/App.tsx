@@ -1,5 +1,6 @@
 import { catalogCategory, catalogUrl } from './lib/catalog-url';
 import { leaveProduct } from './lib/leave-product';
+import { productPath } from './lib/product-url';
 import React, { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { ShoppingCart, LayoutDashboard, MessageSquare, Heart, Trash2, Plus, Minus, MapPin, ChevronRight, CheckCircle, Phone, Mail, Lock, ShieldAlert, Search, User as UserIcon, LogOut, Grid3x3, Home, ClipboardList, X } from 'lucide-react';
@@ -10,7 +11,8 @@ import BrandMenu from './components/BrandMenu';
 import { calculateSubtotal, getUnitPrice, MEMBER_DISCOUNT_RATE } from './lib/pricing';
 import PaymentStatus from './components/PaymentStatus';
 import { betterAuthClient } from './lib/better-auth-client';
-import { whatsappLink } from './lib/whatsapp';
+import { WHATSAPP_DISPLAY, whatsappLink } from './lib/whatsapp';
+import { normalizePhone } from './lib/phone';
 
 const AdminDashboard = lazy(() => import('./components/AdminDashboard'));
 const OrderHistory = lazy(() => import('./components/OrderHistory'));
@@ -23,14 +25,19 @@ export default function App() {
   const reduceMotion = useReducedMotion();
   // DIPERBARUI: Menambahkan tab 'wishlist' ke daftar tipe tab yang valid
   const [activeTab, updateActiveTab] = useState<'catalog' | 'cart' | 'admin' | 'history' | 'profile' | 'wishlist' | 'auth'>('catalog');
+  const [activeProductId, setActiveProductId] = useState<string | null>(() => document.getElementById('root')?.dataset.product || null);
   const setActiveTab = (tab: typeof activeTab) => {
-    const onProductPage = !!document.getElementById('root')?.dataset.product;
+    const onProductPage = !!activeProductId || !!document.getElementById('root')?.dataset.product;
     const update = () => {
-      if (tab === activeTab && onProductPage) {
-        window.location.assign('/');
-        return;
+      if (onProductPage) {
+        setActiveProductId(null);
+        leaveProduct();
+        const root = document.getElementById('root');
+        if (root?.dataset.product) delete root.dataset.product;
+        if (location.pathname.startsWith('/produk/')) {
+          window.history.pushState(null, '', '/');
+        }
       }
-      leaveProduct();
       updateActiveTab(tab);
     };
     const surface = onProductPage
@@ -47,12 +54,18 @@ export default function App() {
       id: 'storefront-exit', duration: 130, easing: 'ease-in', fill: 'forwards',
     });
     void exit.finished.then(() => {
-      // Reset the finished fade if browser Back restores this document.
-      if (onProductPage && tab === activeTab) {
-        window.addEventListener('pageshow', () => exit.cancel(), { once: true });
-      }
       update();
     }, () => {});
+  };
+  const openProductDetail = (product: Product) => {
+    const root = document.getElementById('root');
+    if (root) root.dataset.product = product.id;
+    setActiveProductId(product.id);
+    updateActiveTab('catalog');
+    const nextUrl = productPath(product.id);
+    if (location.pathname !== nextUrl) window.history.pushState({ productId: product.id }, '', nextUrl);
+    document.title = `${product.name} | NakulaGarage`;
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
   const [role, setRole] = useState<'customer' | 'admin'>('customer');
   const [wantsAdmin] = useState(() =>
@@ -125,6 +138,9 @@ export default function App() {
   // sehingga bisa dikombinasikan, mis. "Toyota Kijang" + "Kaki-Kaki & Rem".
   const [selectedBrandGlobal, setSelectedBrandGlobal] = useState(initialQuery.get('merek') || '');
   const [selectedModelGlobal, setSelectedModelGlobal] = useState(initialQuery.get('model') || '');
+  const [selectedCondition, setSelectedCondition] = useState<'' | 'New' | 'Used' | 'NOS'>('');
+  const [onlyInStock, setOnlyInStock] = useState(false);
+  const [catalogSort, setCatalogSort] = useState<'newest' | 'price_asc' | 'price_desc' | 'discount_desc'>('newest');
 
   // API Synced States
   const [products, setProducts] = useState<Product[]>([]);
@@ -159,6 +175,7 @@ export default function App() {
   const [selectedShippingService, setSelectedShippingService] = useState<string | null>(null);
   const [shippingOptions, setShippingOptions] = useState<Array<{service: string; description: string; cost: Array<{value: number; etd: string; note: string}>; etd: string}>>([]);
   const [isLoadingShipping, setIsLoadingShipping] = useState(false);
+  const autoResolvedCityRef = useRef('');
 
   // Checkout Completion Modal / Invoice state
   const [activeInvoice, setActiveInvoice] = useState<Order | null>(null);
@@ -228,8 +245,12 @@ export default function App() {
     setSearchTermGlobal('');
     setSelectedBrandGlobal('');
     setSelectedModelGlobal('');
+    setSelectedCondition('');
+    setOnlyInStock(false);
+    setCatalogSort('newest');
   };
   const selectCar = (brand: string, model: string) => {
+    setActiveProductId(null);
     leaveProduct();
     setSelectedBrandGlobal(brand);
     setSelectedModelGlobal(brand ? model : '');
@@ -316,16 +337,21 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (role !== 'admin') return;
+    if (role !== 'admin' || activeTab !== 'admin') return;
     const controller = new AbortController();
-    const refresh = () => fetchOrdersOnly(controller.signal);
-    void refresh();
-    const pollInterval = setInterval(refresh, 5000);
+    const refresh = () => {
+      if (!document.hidden) void fetchOrdersOnly(controller.signal);
+    };
+    void fetchOrdersOnly(controller.signal);
+    const pollInterval = setInterval(refresh, 30_000);
+    const onVisibility = () => { if (!document.hidden) void fetchOrdersOnly(controller.signal); };
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
       controller.abort();
       clearInterval(pollInterval);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [role]);
+  }, [role, activeTab]);
 
   const refreshCustomerSession = useCallback(() => {
     sessionRestore.current?.abort();
@@ -345,29 +371,143 @@ export default function App() {
 
   // Efek untuk otomatis autofill data checkout jika customer sudah login
   useEffect(() => {
+    autoResolvedCityRef.current = '';
     if (currentUser) {
       setCustomerName(currentUser.name || '');
       setCustomerEmail(currentUser.email || '');
-      setCustomerPhone(currentUser.phone || '');
+      setCustomerPhone(normalizePhone(currentUser.phone || '') || currentUser.phone || '');
       setCustomerAddress(currentUser.address || '');
-      setCitySearchQuery(currentUser.city || '');
     } else {
       setCustomerName('');
       setCustomerEmail('');
       setCustomerPhone('');
       setCustomerAddress('');
       setCitySearchQuery('');
+      setCitySearchResults([]);
+      setDestinationCity('');
+      setDestinationCityName('');
+      setDestinationProvince('');
+      setSelectedShippingService(null);
+      setRealShippingCost(null);
+      setShippingOptions([]);
     }
   }, [currentUser]);
 
-  const filterKey = JSON.stringify([activeTab, selectedCategoryGlobal, selectedBrandGlobal, selectedModelGlobal, searchTermGlobal]);
+  // Saat member membuka keranjang dengan kota tersimpan, cocokkan otomatis ke destinationCity agar ongkir & tombol checkout langsung aktif
+  useEffect(() => {
+    const savedCity = currentUser?.city?.trim() || '';
+    if (activeTab !== 'cart' || cart.length === 0 || destinationCity || savedCity.length < 2) return;
+    if (autoResolvedCityRef.current === savedCity) return;
+    autoResolvedCityRef.current = savedCity;
+    const controller = new AbortController();
+    let settled = false;
+    void fetch(`/api/shipping/cities?search=${encodeURIComponent(savedCity)}`, { signal: controller.signal })
+      .then(res => (res.ok ? res.json() : []))
+      .then((data) => {
+        if (controller.signal.aborted || !Array.isArray(data)) return;
+        settled = true;
+        const normalized = savedCity.toLowerCase();
+        const match = data.find((c: any) => String(c.city_name || '').trim().toLowerCase() === normalized)
+          ?? (data.length === 1 ? data[0] : null);
+        if (match?.id) {
+          setDestinationCity(String(match.id));
+          setDestinationCityName(String(match.city_name));
+          setDestinationProvince(String(match.province || ''));
+          setCitySearchQuery('');
+          setCitySearchResults([]);
+        } else {
+          setCitySearchQuery(savedCity);
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          settled = true;
+          setCitySearchQuery(savedCity);
+        }
+      });
+    return () => {
+      controller.abort();
+      if (!settled) autoResolvedCityRef.current = '';
+    };
+  }, [activeTab, cart.length, currentUser?.city, destinationCity]);
+
+  // Sinkronkan tombol Back/Forward browser untuk detail produk & filter katalog
+  useEffect(() => {
+    const onPopState = () => {
+      const match = location.pathname.match(/^\/produk\/([^/]+)\/?$/);
+      const root = document.getElementById('root');
+      if (match) {
+        const id = decodeURIComponent(match[1]);
+        if (root) root.dataset.product = id;
+        setActiveProductId(id);
+        updateActiveTab('catalog');
+      } else {
+        setActiveProductId(null);
+        leaveProduct();
+        if (root?.dataset.product) delete root.dataset.product;
+        const q = new URLSearchParams(location.search);
+        setSelectedCategoryGlobal(catalogCategory(location.pathname)?.label || q.get('kategori') || 'Semua');
+        setSelectedBrandGlobal(q.get('merek') || '');
+        setSelectedModelGlobal(q.get('model') || '');
+        setSearchTermGlobal(q.get('q') || '');
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  // Segarkan harga, diskon, dan stok keranjang dari server saat membuka halaman keranjang
+  useEffect(() => {
+    if (activeTab !== 'cart' || cart.length === 0) return;
+    const ids = Array.from(new Set(cart.map(item => item?.product?.id).filter((id): id is string => !!id)));
+    if (!ids.length) return;
+    const controller = new AbortController();
+    void fetch('/api/catalog/wishlist', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids }),
+      signal: controller.signal,
+    })
+      .then(res => (res.ok ? res.json() : null))
+      .then(data => {
+        if (controller.signal.aborted || !Array.isArray(data?.items)) return;
+        const freshById = new Map<string, Product>(data.items.map((p: Product) => [p.id, p]));
+        let changed = false;
+        let removedCount = 0;
+        setCart(prev => {
+          const next: CartItem[] = [];
+          for (const item of prev) {
+            const fresh = freshById.get(item.product.id);
+            if (!fresh || fresh.stock <= 0) {
+              changed = true;
+              removedCount++;
+              continue;
+            }
+            const qty = Math.min(item.quantity, fresh.stock);
+            if (qty !== item.quantity || fresh.price !== item.product.price
+              || fresh.discountPercent !== item.product.discountPercent || fresh.stock !== item.product.stock) {
+              changed = true;
+            }
+            next.push({ product: fresh, quantity: qty });
+          }
+          return changed ? next : prev;
+        });
+        if (removedCount > 0) {
+          triggerToast(`${removedCount} item di keranjang dihapus karena stok habis atau tidak lagi tersedia.`, 'info');
+        }
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [activeTab]);
+
+  const filterKey = JSON.stringify([activeTab, selectedCategoryGlobal, selectedBrandGlobal, selectedModelGlobal, searchTermGlobal, selectedCondition, onlyInStock, catalogSort]);
   const [pagination, setPagination] = useState(() => ({ key: filterKey, page: Number(initialQuery.get('halaman')) || 1 }));
   const requestedPage = pagination.key === filterKey && Number.isSafeInteger(pagination.page) && pagination.page > 0 && pagination.page < 1e8 ? pagination.page : 1;
   const [counts, setCounts] = useState({ total: 0, pages: 1, page: 1 });
   const [deals, setDeals] = useState<Product[]>([]);
   const [revision, setRevision] = useState(0);
   const fetchCatalog = () => setRevision(r => r + 1);
-  const detailId = document.getElementById('root')?.dataset.product;
+  const detailId = activeProductId || document.getElementById('root')?.dataset.product;
   const wishlistBody = activeTab === 'wishlist' ? JSON.stringify({ ids: wishlistIds }) : undefined;
   const pageUrl = (page: number) => catalogUrl(selectedCategoryGlobal, page, selectedBrandGlobal, selectedModelGlobal, searchTermGlobal);
   const [loadedTab, setLoadedTab] = useState('');
@@ -384,8 +524,16 @@ export default function App() {
     if (!['catalog', 'wishlist', 'admin'].includes(activeTab)) return;
     const controller = new AbortController();
     const { signal } = controller;
-    const params = new URLSearchParams({ page: String(requestedPage), category: selectedCategoryGlobal,
-      brand: selectedBrandGlobal, model: selectedModelGlobal, search: searchTermGlobal });
+    const params = new URLSearchParams({
+      page: String(requestedPage),
+      category: selectedCategoryGlobal,
+      brand: selectedBrandGlobal,
+      model: selectedModelGlobal,
+      search: searchTermGlobal,
+      ...(selectedCondition && { condition: selectedCondition }),
+      ...(onlyInStock && { inStock: '1' }),
+      ...(catalogSort !== 'newest' && { sort: catalogSort }),
+    });
     const isAdmin = activeTab === 'admin';
     const single = activeTab === 'catalog' && detailId;
     const url = isAdmin ? '/api/products' : single ? '/api/catalog/product/' + encodeURIComponent(detailId)
@@ -538,7 +686,7 @@ export default function App() {
         memberCheckout: isMember,
         customerName,
         customerEmail,
-        customerPhone,
+        customerPhone: normalizePhone(customerPhone),
         customerAddress,
         // Server menghitung harga, stok, dan ongkir sendiri; client hanya mengirim id + jumlah
         items: pricedCart.map(item => ({
@@ -618,8 +766,10 @@ export default function App() {
         setProducts((prev: Product[]) => [...prev, data]);
         return data;
       }
+      triggerToast(data.error || 'Gagal menambahkan produk.', 'error');
     } catch (e) {
       console.error(e);
+      triggerToast('Gagal terhubung saat menambahkan produk.', 'error');
     }
     return null;
   };
@@ -641,6 +791,7 @@ export default function App() {
       triggerToast(data.error || 'Gagal memperbarui produk.', 'error');
     } catch (e) {
       console.error(e);
+      triggerToast('Gagal terhubung saat memperbarui produk.', 'error');
     }
     return null;
   };
@@ -659,6 +810,7 @@ export default function App() {
       triggerToast(data.error || 'Gagal menghapus produk.', 'error');
     } catch (e) {
       console.error(e);
+      triggerToast('Gagal terhubung saat menghapus produk.', 'error');
     }
     return false;
   };
@@ -834,7 +986,7 @@ export default function App() {
           email: authEmail,
           password: authPassword,
           name: authName,
-          fetchOptions: { body: { phone: authPhone, address: authAddress } },
+          fetchOptions: { body: { phone: normalizePhone(authPhone), address: authAddress } },
         });
         if (error) {
           setAuthError(error.message || 'Pendaftaran ditolak oleh server.');
@@ -946,7 +1098,7 @@ export default function App() {
   const memberDiscount = subtotalBeforeMember - cartSubtotal;
   const cartWeightGrams = pricedCart.reduce((sum: number, item: CartItem) => sum + (item.product.weight ?? 0) * item.quantity, 0);
   const baseCourierRate = 9000;
-  const calculatedShippingFee = cart.length > 0 ? baseCourierRate * Math.ceil(cartWeightGrams / 1000) : 0;
+  const calculatedShippingFee = cart.length > 0 ? baseCourierRate * Math.max(1, Math.ceil(cartWeightGrams / 1000)) : 0;
   const cartTotal = cartSubtotal + (realShippingCost ?? calculatedShippingFee);
   const cartItemCount = cart.reduce((sum, item) => sum + item.quantity, 0);
 
@@ -1004,7 +1156,7 @@ export default function App() {
               <input
                 type="search"
                 value={searchTermGlobal}
-                onChange={(e) => { leaveProduct(); setSearchTermGlobal(e.target.value); }}
+                onChange={(e) => { setActiveProductId(null); leaveProduct(); setSearchTermGlobal(e.target.value); }}
                 placeholder="Cari suku cadang atau kode OEM"
                 aria-label="Cari dari header"
                 className="search-input"
@@ -1153,6 +1305,7 @@ export default function App() {
             {activeTab === 'catalog' && (
               <ProductCatalog 
                 products={products} specialDeals={deals} counts={counts} pageUrl={pageUrl}
+                onPage={page => setPagination({ key: filterKey, page })}
                 onAddToCart={handleAddToCart}
                 onBuyNow={handleBuyNow}
                 searchTerm={searchTermGlobal}
@@ -1163,12 +1316,21 @@ export default function App() {
                 isMember={isMember}
                 wishlistIds={wishlistIds}
                 onToggleLike={toggleWishlist}
+                onGuestWishlistAttempt={() => triggerToast('Masuk ke akun untuk menyimpan produk ke wishlist.', 'info')}
                 onOpenCategory={() => setShowCatPanel(true)}
+                onOpenProduct={openProductDetail}
                 onCloseDetail={() => setActiveTab('catalog')}
                 selectedBrand={selectedBrandGlobal}
                 selectedModel={selectedModelGlobal}
                 onSelectCar={selectCar}
                 onResetFilters={resetCatalogFilters}
+                selectedCondition={selectedCondition}
+                setSelectedCondition={setSelectedCondition}
+                onlyInStock={onlyInStock}
+                setOnlyInStock={setOnlyInStock}
+                catalogSort={catalogSort}
+                setCatalogSort={setCatalogSort}
+                activeProductId={detailId || null}
               />
             )}
 
@@ -1187,11 +1349,19 @@ export default function App() {
                 wishlistIds={wishlistIds}
                 onToggleLike={toggleWishlist}
                 onOpenCategory={() => setShowCatPanel(true)}
+                onOpenProduct={openProductDetail}
                 onCloseDetail={() => setActiveTab('catalog')}
                 selectedBrand={selectedBrandGlobal}
                 selectedModel={selectedModelGlobal}
                 onSelectCar={selectCar}
                 onResetFilters={resetCatalogFilters}
+                selectedCondition={selectedCondition}
+                setSelectedCondition={setSelectedCondition}
+                onlyInStock={onlyInStock}
+                setOnlyInStock={setOnlyInStock}
+                catalogSort={catalogSort}
+                setCatalogSort={setCatalogSort}
+                activeProductId={detailId || null}
                 isWishlistView={true}
               />
             )}
@@ -1260,7 +1430,7 @@ export default function App() {
                         <ShoppingCart className="w-12 h-12 text-slate-300" />
                         <div>
                           <p className="font-bold text-slate-800 text-sm">Keranjang Belanja Kosong</p>
-                          <p className="text-xs text-slate-500 mt-1">Silakan kunjungi Katalog Parts kami untuk memilih suku cadang restorasi Toyota AE86.</p>
+                          <p className="text-xs text-slate-500 mt-1">Silakan kunjungi Katalog Parts kami untuk memilih suku cadang Toyota klasik &amp; JDM.</p>
                         </div>
                         <button
                           onClick={() => setActiveTab('catalog')}
@@ -1647,6 +1817,7 @@ export default function App() {
         selectedCategory={selectedCategoryGlobal}
         onClose={() => setShowCatPanel(false)}
         onSelect={(label) => {
+          setActiveProductId(null);
           leaveProduct();
           setSelectedCategoryGlobal(label);
           setActiveTab('catalog');
@@ -1746,9 +1917,18 @@ export default function App() {
           <div>
             <p className="font-bold text-slate-900 uppercase font-sans">NakulaGarage</p>
           </div>
-          <div className="flex flex-wrap justify-center gap-x-4 gap-y-2">
-            <span className="flex items-center gap-1"><Phone className="w-3.5 h-3.5 text-brand" /> 0812-8686-4AGE</span>
-            <span className="flex items-center gap-1"><Mail className="w-3.5 h-3.5 text-brand" /> parts@nakulagarage.com</span>
+          <div className="flex flex-wrap justify-center items-center gap-x-4 gap-y-2">
+            <a
+              href={whatsappLink('Halo NakulaGarage, saya butuh bantuan.')}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center gap-1 hover:text-brand transition-colors"
+            >
+              <Phone className="w-3.5 h-3.5 text-brand" /> {WHATSAPP_DISPLAY}
+            </a>
+            <a href="mailto:parts@nakulagarage.com" className="flex items-center gap-1 hover:text-brand transition-colors">
+              <Mail className="w-3.5 h-3.5 text-brand" /> parts@nakulagarage.com
+            </a>
             {!isMember && (
               <button type="button" onClick={() => setActiveTab('history')} className="min-h-11 px-2 font-bold text-slate-700 underline">
                 Lacak pesanan tamu
@@ -1757,20 +1937,6 @@ export default function App() {
           </div>
           <div className="flex flex-col items-center md:items-end gap-1">
             <p className="text-[10px]">&copy; 2026 NakulaGarage. JDM Toyota Restorations.</p>
-            {role === 'admin' && (
-              <div className="flex items-center gap-2 mt-1">
-                <a
-                  href={whatsappLink('Halo Admin NakulaGarage, saya butuh bantuan dengan pesanan saya.')}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center gap-1.5 bg-[#31634c] hover:bg-[#264e3c] text-white text-[10px] font-bold uppercase px-3 py-1.5 rounded-lg transition-all duration-300 cursor-pointer"
-                  title="Hubungi Admin via WhatsApp"
-                >
-                  <MessageSquare className="w-3.5 h-3.5" />
-                  Hubungi Admin
-                </a>
-              </div>
-            )}
           </div>
         </div>
       </footer>

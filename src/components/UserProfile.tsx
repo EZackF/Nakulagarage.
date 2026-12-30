@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { User, ShieldAlert, CheckCircle2, LogOut } from 'lucide-react';
 import SocialAuthButtons from './SocialAuthButtons';
+import { isValidPhone, normalizePhone } from '../lib/phone';
 
 interface UserProfileProps {
   currentUser: any;
@@ -74,10 +75,10 @@ export default function UserProfile({ currentUser, onProfileUpdate, onLogout, on
     setSuccessMsg('');
     setLoading(true);
 
-    // Validasi No HP sederhana (angka saja)
-    const phoneRegex = /^[0-9]{10,14}$/;
-    if (phone && !phoneRegex.test(phone.trim())) {
-      setErrorMsg('Format nomor HP tidak valid. Gunakan 10-14 digit angka saja.');
+    // Validasi & normalisasi nomor HP (konsisten dengan registrasi dan checkout)
+    const cleanPhone = normalizePhone(phone);
+    if (phone.trim() && !isValidPhone(cleanPhone)) {
+      setErrorMsg('Format nomor HP tidak valid. Gunakan 10-14 digit nomor HP Indonesia (contoh: 0812xxxxxxxx).');
       setLoading(false);
       return;
     }
@@ -88,7 +89,7 @@ export default function UserProfile({ currentUser, onProfileUpdate, onLogout, on
         headers: {
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify({ name, phone, address, city, district, subDistrict, postalCode })
+        body: JSON.stringify({ name, phone: cleanPhone, address, city, district, subDistrict, postalCode })
       });
       const data = await res.json();
 

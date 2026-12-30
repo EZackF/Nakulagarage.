@@ -12,7 +12,7 @@ generator client {
 model Product {
   id              String   @id @default(uuid())
   name            String   @db.VarChar(255)
-  price           Float
+  price           Int
   description     String   @db.Text
   image           String   @db.VarChar(500)
   images          String   @db.Text
@@ -159,9 +159,9 @@ model Order {
   selectedService      String?  @db.VarChar(50)
   selectedServiceEtd   String?  @db.VarChar(50)
   items                String   @db.Text
-  subtotal             Float
-  shippingFee          Float?
-  total                Float
+  subtotal             Int
+  shippingFee          Int?
+  total                Int
   status               String   @default("Pending")
   checkoutKey          String?  @unique @db.VarChar(36)
   checkoutFingerprint  String?  @db.Char(64)

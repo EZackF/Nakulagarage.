@@ -276,7 +276,20 @@ button, a {
 input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
 
 @media print {
-  @page { margin: 0; }
+  @page { margin: 12mm; }
   .no-print { display: none !important; }
   body { background: #fff !important; }
+  body.printing-invoice * { visibility: hidden; }
+  body.printing-invoice .printable-invoice,
+  body.printing-invoice .printable-invoice * { visibility: visible; }
+  body.printing-invoice .printable-invoice {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    max-width: none !important;
+    max-height: none !important;
+    overflow: visible !important;
+    border: none !important;
+    box-shadow: none !important;
+  }
 }

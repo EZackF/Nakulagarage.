@@ -10,6 +10,7 @@ import { isIP } from 'node:net';
 import { lockCredentialPassword } from './customer-session.js';
 import { sendEmail } from './send-email.js';
 import { previewAuthOrigin } from './auth-origin.js';
+import { isValidPhone, normalizePhone } from './src/lib/phone.js';
 
 export const prisma = new PrismaClient();
 const authRequest = new AsyncLocalStorage<{ verifiedHash?: string; verificationReference?: string }>();
@@ -85,7 +86,8 @@ export const betterAuthPilot = betterAuth({
   hooks: {
     before: createAuthMiddleware(async ctx => {
       if (ctx.path !== '/sign-up/email') return { context: ctx };
-      const password = (ctx.body as { password?: unknown } | undefined)?.password;
+      const body = ctx.body as { password?: unknown; phone?: unknown } | undefined;
+      const password = body?.password;
       const message = typeof password !== 'string' || password.length < 8
         ? 'Password minimal 8 karakter.'
         : Buffer.byteLength(password, 'utf8') > 72
@@ -94,6 +96,13 @@ export const betterAuthPilot = betterAuth({
             ? 'Password harus mengandung huruf besar, huruf kecil, dan angka.'
             : null;
       if (message) throw new APIError('BAD_REQUEST', { message });
+      if (body && typeof body.phone === 'string' && body.phone.trim()) {
+        const cleanPhone = normalizePhone(body.phone);
+        if (!isValidPhone(cleanPhone)) {
+          throw new APIError('BAD_REQUEST', { message: 'Format nomor HP tidak valid. Gunakan 10-14 digit nomor HP Indonesia.' });
+        }
+        body.phone = cleanPhone;
+      }
       return { context: ctx };
     }),
   },

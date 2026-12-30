@@ -17,7 +17,7 @@ function initResend(): Promise<void> {
   return resendInitPromise;
 }
 
-export async function sendEmail(to: string, subject: string, html: string, verificationReference?: string): Promise<void> {
+export async function sendEmail(to: string, subject: string, html: string, verificationReference?: string): Promise<boolean> {
   let reason = 'missing_api_key';
   let providerStatus: number | undefined;
   if (process.env.RESEND_API_KEY) {
@@ -33,7 +33,7 @@ export async function sendEmail(to: string, subject: string, html: string, verif
         });
         if (!error) {
           if (verificationReference) console.info('Verification email accepted by Resend.', { reference: verificationReference });
-          return;
+          return true;
         }
         reason = /^[a-z_]{1,48}$/.test(error.name) ? error.name : 'provider_rejected';
         providerStatus = Number.isInteger(error.statusCode) ? error.statusCode ?? undefined : undefined;
@@ -47,4 +47,5 @@ export async function sendEmail(to: string, subject: string, html: string, verif
   } else {
     console.error('Email was not accepted by the configured provider.');
   }
+  return false;
 }

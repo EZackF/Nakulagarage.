@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { LayoutDashboard, ShoppingBag, PlusCircle, Trash2, Edit, DollarSign, Package, CheckSquare, Layers, RefreshCcw, AlertTriangle, Truck, Save, X, Camera, MapPin, Phone, Mail, FileText, Bell, ShieldCheck, Search, TrendingUp, BarChart3, Activity } from 'lucide-react';
-import { Product, Order, SalesMetrics, OrderStatus } from '../types';
+import { LayoutDashboard, ShoppingBag, PlusCircle, Trash2, Edit, DollarSign, Package, CheckSquare, Layers, RefreshCcw, AlertTriangle, Save, X, Camera, MapPin, Phone, Mail, FileText, Bell, ShieldCheck, Search, TrendingUp, BarChart3, Activity, Download, Printer, ClipboardList } from 'lucide-react';
+import { Product, Order, SalesMetrics, OrderStatus, PartRequest } from '../types';
 import { SPAREPART_CATEGORIES } from '../data/categories';
 import { toOfficialCategoryLabel } from '../lib/categoryFilter';
 import { formatPaymentDeadline } from '../lib/orders';
@@ -17,6 +17,60 @@ interface AdminDashboardProps {
   onUpdateOrderStatus: (id: string, status: OrderStatus, loc?: string, desc?: string, trackingNumber?: string) => Promise<Order | null>;
 }
 
+// Bunyi notifikasi ringan berbasis Web Audio API (tanpa URL eksternal sehingga lolos CSP)
+function playOrderNotificationChime() {
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+    const tones = [
+      { freq: 880, start: now, duration: 0.12 },
+      { freq: 1174.66, start: now + 0.13, duration: 0.18 },
+    ];
+    for (const tone of tones) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(tone.freq, tone.start);
+      gain.gain.setValueAtTime(0.08, tone.start);
+      gain.gain.exponentialRampToValueAtTime(0.001, tone.start + tone.duration);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(tone.start);
+      osc.stop(tone.start + tone.duration);
+    }
+    window.setTimeout(() => { void ctx.close().catch(() => {}); }, 500);
+  } catch {
+    // Browser autoplay policy atau Web Audio tidak tersedia
+  }
+}
+
+function csvCell(value: unknown): string {
+  let str = String(value ?? '').replace(/\r?\n/g, ' ');
+  if (/^[=+\-@\t\r]/.test(str)) str = "'" + str;
+  return `"${str.replace(/"/g, '""')}"`;
+}
+
+function downloadOrdersCsv(rows: Order[]) {
+  const header = ['Invoice ID', 'Tanggal', 'Pelanggan', 'Email', 'HP', 'Kota', 'Status', 'Metode', 'Kurir', 'Resi', 'Subtotal', 'Ongkir', 'Total'];
+  const lines = [
+    header.map(csvCell).join(','),
+    ...rows.map(o => [
+      o.id, new Date(o.createdAt).toISOString(), o.customerName, o.customerEmail, o.customerPhone,
+      [o.destinationCityName, o.destinationProvince].filter(Boolean).join(', '),
+      o.status, o.paymentMethod, o.shippingCourier, o.trackingNumber, o.subtotal, o.shippingFee ?? 0, o.total,
+    ].map(csvCell).join(',')),
+  ];
+  const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `nakulagarage-orders-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 export default function AdminDashboard({
   products,
   orders,
@@ -26,7 +80,7 @@ export default function AdminDashboard({
   onUpdateOrderStatus
 }: AdminDashboardProps) {
   const previousStock = React.useRef(0);
-  const [activeTab, setActiveTab] = useState<'overview' | 'orders' | 'inventory'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'orders' | 'inventory' | 'requests'>('overview');
   const [metrics, setMetrics] = useState<SalesMetrics>({
     totalRevenue: 0,
     totalOrders: 0,
@@ -67,6 +121,18 @@ export default function AdminDashboard({
 
   
   const [successMsg, setSuccessMsg] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
+  const [pendingDeleteProduct, setPendingDeleteProduct] = useState<Product | null>(null);
+  const [orderSearch, setOrderSearch] = useState('');
+  const [orderStatusFilter, setOrderStatusFilter] = useState('');
+  const [orderPage, setOrderPage] = useState(1);
+  const [partRequests, setPartRequests] = useState<PartRequest[]>([]);
+  const [loadingRequests, setLoadingRequests] = useState(false);
+
+  const showErrorNotice = (msg: string) => {
+    setErrorMsg(msg);
+    setTimeout(() => setErrorMsg(''), 5000);
+  };
 
   // Search & Filter states for product inventory
   const [productSearch, setProductSearch] = useState('');
@@ -93,10 +159,12 @@ export default function AdminDashboard({
   // Full kategori sparepart dari CategoryPanel (13 kategori utama)
   const categories = SPAREPART_CATEGORIES.map(cat => cat.label);
 
+  // Hanya muat ulang metrik & chart ketika status/total order benar-benar berubah (bukan tiap polling kosong)
+  const orderSignature = orders.map(o => `${o.id}:${o.status}:${o.total}`).join('|');
   useEffect(() => {
-    fetchMetrics();
-    fetchChartData();
-  }, [orders, products]);
+    void fetchMetrics();
+    void fetchChartData();
+  }, [orderSignature]);
 
   useEffect(() => {
     setViewingOrder(current => {
@@ -116,12 +184,7 @@ export default function AdminDashboard({
       // dan ID transaksi teratas berbeda dengan ID terakhir yang dicatat (ada order baru nyata)
       if (lastOrderId && latestOrder.id !== lastOrderId) {
         setNewOrderAlert(latestOrder);
-
-        // Memutar suara lonceng / ding otomatis untuk notifikasi admin
-        const notificationSound = new Audio('https://assets.mixkit.co/active_storage/sfx/2869/2869-84.wav');
-        notificationSound.play().catch(() => {
-          console.log('Suara diblokir browser. Diperlukan interaksi klik pertama kali oleh admin.');
-        });
+        playOrderNotificationChime();
       }
 
       // Catat ID transaksi teratas saat ini ke dalam memori state
@@ -129,6 +192,56 @@ export default function AdminDashboard({
     }
   }, [orders, lastOrderId]);
   // =========================================================================
+
+  useEffect(() => {
+    if (activeTab !== 'requests') return;
+    const controller = new AbortController();
+    setLoadingRequests(true);
+    void fetch('/api/admin/part-requests', { signal: controller.signal })
+      .then(r => (r.ok ? r.json() : []))
+      .then(data => { if (!controller.signal.aborted && Array.isArray(data)) setPartRequests(data); })
+      .catch(() => {})
+      .finally(() => { if (!controller.signal.aborted) setLoadingRequests(false); });
+    return () => controller.abort();
+  }, [activeTab]);
+
+  const updatePartRequestStatus = async (id: string, status: PartRequest['status']) => {
+    try {
+      const res = await fetch(`/api/admin/part-requests/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showErrorNotice(data.error || 'Gagal memperbarui status permintaan part.');
+        return;
+      }
+      setPartRequests(prev => prev.map(r => (r.id === id ? data : r)));
+    } catch {
+      showErrorNotice('Gagal terhubung saat memperbarui permintaan part.');
+    }
+  };
+
+  const handlePrintInvoice = () => {
+    document.body.classList.add('printing-invoice');
+    const cleanup = () => document.body.classList.remove('printing-invoice');
+    window.addEventListener('afterprint', cleanup, { once: true });
+    window.print();
+    window.setTimeout(cleanup, 1500);
+  };
+
+  const filteredOrders = orders.filter(o => {
+    const q = orderSearch.trim().toLowerCase();
+    const matchQ = !q || o.id.toLowerCase().includes(q) || o.customerName.toLowerCase().includes(q)
+      || o.customerEmail.toLowerCase().includes(q) || o.trackingNumber.toLowerCase().includes(q);
+    const matchStatus = !orderStatusFilter || o.status === orderStatusFilter;
+    return matchQ && matchStatus;
+  });
+  const ORDERS_PER_PAGE = 20;
+  const orderPages = Math.max(1, Math.ceil(filteredOrders.length / ORDERS_PER_PAGE));
+  const safeOrderPage = Math.min(orderPage, orderPages);
+  const pagedOrders = filteredOrders.slice((safeOrderPage - 1) * ORDERS_PER_PAGE, safeOrderPage * ORDERS_PER_PAGE);
 
   // Logic filtering produk
   const filteredProducts = products.filter(p => {
@@ -204,12 +317,12 @@ export default function AdminDashboard({
       });
       const data = await res.json();
       if (!res.ok) {
-        alert(`Gagal upload "${file.name}": ${data.error || 'Terjadi kesalahan.'}`);
+        showErrorNotice(`Gagal upload "${file.name}": ${data.error || 'Terjadi kesalahan.'}`);
         return null;
       }
       return data.url as string;
     } catch (err) {
-      alert(`Gagal upload "${file.name}". Cek koneksi internet Anda.`);
+      showErrorNotice(`Gagal upload "${file.name}". Cek koneksi internet Anda.`);
       return null;
     }
   };
@@ -221,7 +334,7 @@ export default function AdminDashboard({
     // Batasi ukuran foto maksimal 5MB per file (harus sama/lebih kecil dari limit multer di backend)
     const oversizedFiles = files.filter(file => file.size > 5 * 1024 * 1024);
     if (oversizedFiles.length > 0) {
-      alert(`Batas ukuran maksimal per foto adalah 5MB!\nAda ${oversizedFiles.length} foto yang melebihi batas dan otomatis dilewati.`);
+      showErrorNotice(`Batas ukuran maksimal per foto adalah 5MB (${oversizedFiles.length} foto dilewati).`);
     }
 
     const validFiles = files.filter(file => file.size <= 5 * 1024 * 1024);
@@ -234,7 +347,7 @@ export default function AdminDashboard({
     const allowedNewCount = 9 - currentCount;
 
     if (allowedNewCount <= 0) {
-      alert('Maksimal 9 foto untuk satu produk!');
+      showErrorNotice('Maksimal 9 foto untuk satu produk.');
       e.target.value = '';
       return;
     }
@@ -328,9 +441,18 @@ export default function AdminDashboard({
     setFormDiscountPercent(p.discountPercent ? p.discountPercent.toString() : '');
   };
 
-  const handleDeleteClick = async (id: string) => {
-    if (confirm('Apakah Anda yakin ingin menghapus suku cadang ini dari katalog NakulaGarage?')) {
-      await onDeleteProduct(id);
+  const handleDeleteClick = (p: Product) => {
+    setPendingDeleteProduct(p);
+  };
+
+  const confirmDeleteProduct = async () => {
+    if (!pendingDeleteProduct) return;
+    const target = pendingDeleteProduct;
+    setPendingDeleteProduct(null);
+    const ok = await onDeleteProduct(target.id);
+    if (ok) {
+      setSuccessMsg(`Suku cadang "${target.name}" berhasil dihapus.`);
+      setTimeout(() => setSuccessMsg(''), 4000);
     }
   };
 
@@ -390,10 +512,10 @@ export default function AdminDashboard({
           <h2 className="text-lg font-bold text-slate-900 font-sans flex items-center gap-2">
             <LayoutDashboard className="w-5 h-5 text-brand" /> NakulaGarage Backoffice
           </h2>
-          <p className="text-xs text-slate-500">Kelola katalog retro, pantau invoice otomatis, dan jalankan simulasi kurir 3PL.</p>
+          <p className="text-xs text-slate-500">Kelola katalog retro, pantau transaksi &amp; resi kurir, dan proses permintaan part.</p>
         </div>
 
-        <div className="flex bg-slate-100 p-1 rounded-lg border border-slate-200 self-stretch md:self-auto">
+        <div className="flex flex-wrap bg-slate-100 p-1 rounded-lg border border-slate-200 self-stretch md:self-auto">
           <button
             onClick={() => setActiveTab('overview')}
             className={`flex-1 md:flex-initial px-4 py-2 rounded-md text-xs font-mono font-bold transition flex items-center gap-1.5 cursor-pointer ${
@@ -418,12 +540,26 @@ export default function AdminDashboard({
           >
             <Package className="w-3.5 h-3.5" /> Stok & Katalog
           </button>
+          <button
+            onClick={() => setActiveTab('requests')}
+            className={`flex-1 md:flex-initial px-4 py-2 rounded-md text-xs font-mono font-bold transition flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'requests' ? 'bg-brand text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <ClipboardList className="w-3.5 h-3.5" /> Request Part
+          </button>
         </div>
       </div>
 
       {successMsg && (
-        <div className="bg-emerald-50 border border-emerald-200 text-emerald-700 px-5 py-3 rounded-lg text-sm font-mono flex items-center gap-2">
+        <div role="status" className="bg-emerald-50 border border-emerald-200 text-emerald-700 px-5 py-3 rounded-lg text-sm font-mono flex items-center gap-2">
           <CheckSquare className="w-4 h-4" /> {successMsg}
+        </div>
+      )}
+      {errorMsg && (
+        <div role="alert" className="bg-red-50 border border-red-200 text-red-700 px-5 py-3 rounded-lg text-sm font-mono flex items-center justify-between gap-2">
+          <span className="flex items-center gap-2"><AlertTriangle className="w-4 h-4 shrink-0" /> {errorMsg}</span>
+          <button type="button" onClick={() => setErrorMsg('')} aria-label="Tutup pesan error" className="p-1"><X className="w-4 h-4" /></button>
         </div>
       )}
 
@@ -489,19 +625,25 @@ export default function AdminDashboard({
                 <p className="text-xs text-slate-400 italic py-8 text-center">Belum ada data penjualan mingguan.</p>
               ) : (
                 <ResponsiveContainer width="100%" height={280}>
-                  <LineChart data={salesWeekly} margin={{ top: 5, right: 30, left: 20, bottom: 5 }}>
+                  <LineChart data={salesWeekly} margin={{ top: 5, right: 20, left: 20, bottom: 5 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
                     <XAxis dataKey="name" tick={{ fontSize: 10, fill: '#64748b' }} axisLine={{ stroke: '#e2e8f0' }} tickLine={false} />
-                    <YAxis tick={{ fontSize: 10, fill: '#64748b' }} axisLine={false} tickLine={false} tickFormatter={(val) => `Rp ${(val/1000).toFixed(0)}k`} />
+                    <YAxis yAxisId="left" tick={{ fontSize: 10, fill: '#64748b' }} axisLine={false} tickLine={false} tickFormatter={(val) => `Rp ${(val/1000).toFixed(0)}k`} />
+                    <YAxis yAxisId="right" orientation="right" allowDecimals={false} tick={{ fontSize: 10, fill: '#3b82f6' }} axisLine={false} tickLine={false} />
                     <Tooltip 
                       contentStyle={{ backgroundColor: '#1e293b', border: 'none', borderRadius: '8px', color: 'white' }}
-                      formatter={(value: number) => [`Rp ${value.toLocaleString('id-ID')}`, 'Omset']}
+                      formatter={(value: number | string, name: string) =>
+                        name === 'Jumlah Order'
+                          ? [`${Number(value).toLocaleString('id-ID')} order`, 'Jumlah Order']
+                          : [`Rp ${Number(value).toLocaleString('id-ID')}`, 'Omset']
+                      }
                       labelFormatter={(label) => `Hari: ${label}`}
                     />
                     <Legend />
                     <Line 
                       type="monotone" 
                       dataKey="revenue" 
+                      yAxisId="left"
                       stroke="var(--color-brand)"
                       strokeWidth={2} 
                       dot={{ r: 4, fill: 'var(--color-brand)', strokeWidth: 2 }}
@@ -511,13 +653,13 @@ export default function AdminDashboard({
                     <Line 
                       type="monotone" 
                       dataKey="orders" 
+                      yAxisId="right"
                       stroke="#3b82f6" 
                       strokeWidth={2} 
                       strokeDasharray="5 5"
                       dot={{ r: 3, fill: '#3b82f6', strokeWidth: 2 }}
                       activeDot={{ r: 5, fill: '#3b82f6' }}
                       name="Jumlah Order"
-                      yAxisId="right"
                     />
                   </LineChart>
                 </ResponsiveContainer>
@@ -535,18 +677,23 @@ export default function AdminDashboard({
                 <p className="text-xs text-slate-400 italic py-8 text-center">Belum ada data penjualan bulanan.</p>
               ) : (
                 <ResponsiveContainer width="100%" height={280}>
-                  <BarChart data={salesMonthly} margin={{ top: 5, right: 30, left: 20, bottom: 5 }}>
+                  <BarChart data={salesMonthly} margin={{ top: 5, right: 20, left: 20, bottom: 5 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
                     <XAxis dataKey="name" tick={{ fontSize: 10, fill: '#64748b' }} axisLine={{ stroke: '#e2e8f0' }} tickLine={false} />
-                    <YAxis tick={{ fontSize: 10, fill: '#64748b' }} axisLine={false} tickLine={false} tickFormatter={(val) => `Rp ${(val/1000000).toFixed(1)}M`} />
+                    <YAxis yAxisId="left" tick={{ fontSize: 10, fill: '#64748b' }} axisLine={false} tickLine={false} tickFormatter={(val) => `Rp ${(val/1000000).toFixed(1)}M`} />
+                    <YAxis yAxisId="right" orientation="right" allowDecimals={false} tick={{ fontSize: 10, fill: '#3b82f6' }} axisLine={false} tickLine={false} />
                     <Tooltip 
                       contentStyle={{ backgroundColor: '#1e293b', border: 'none', borderRadius: '8px', color: 'white' }}
-                      formatter={(value: number) => [`Rp ${value.toLocaleString('id-ID')}`, 'Omset']}
+                      formatter={(value: number | string, name: string) =>
+                        name === 'Jumlah Order'
+                          ? [`${Number(value).toLocaleString('id-ID')} order`, 'Jumlah Order']
+                          : [`Rp ${Number(value).toLocaleString('id-ID')}`, 'Omset']
+                      }
                       labelFormatter={(label) => `Bulan: ${label}`}
                     />
                     <Legend />
-                    <Bar dataKey="revenue" fill="var(--color-brand)" radius={[4, 4, 0, 0]} name="Omset (Rp)" />
-                    <Bar dataKey="orders" fill="#3b82f6" radius={[4, 4, 0, 0]} name="Jumlah Order" />
+                    <Bar yAxisId="left" dataKey="revenue" fill="var(--color-brand)" radius={[4, 4, 0, 0]} name="Omset (Rp)" />
+                    <Bar yAxisId="right" dataKey="orders" fill="#3b82f6" radius={[4, 4, 0, 0]} name="Jumlah Order" />
                   </BarChart>
                 </ResponsiveContainer>
               )}
@@ -575,7 +722,7 @@ export default function AdminDashboard({
                     <YAxis tick={{ fontSize: 10, fill: '#64748b' }} axisLine={false} tickLine={false} tickFormatter={(val) => `Rp ${(val/1000000).toFixed(1)}M`} />
                     <Tooltip 
                       contentStyle={{ backgroundColor: '#1e293b', border: 'none', borderRadius: '8px', color: 'white' }}
-                      formatter={(value: number) => [`Rp ${value.toLocaleString('id-ID')}`, 'Omset']}
+                      formatter={(value: number | string) => [`Rp ${Number(value).toLocaleString('id-ID')}`, 'Omset']}
                       labelFormatter={(label) => `Tahun: ${label}`}
                     />
                     <Legend />
@@ -655,12 +802,45 @@ export default function AdminDashboard({
         </div>
       )}
 
-      {/* Tab 2: Orders List & Tracking Simulator */}
+      {/* Tab 2: Orders List */}
       {activeTab === 'orders' && (
         <div className="feature-enter bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
-          <div className="flex justify-between items-center mb-4">
-            <h3 className="text-sm font-bold text-slate-900 font-sans uppercase tracking-wider">Daftar Transaksi Suku Cadang</h3>
-            <p className="text-xs font-mono text-slate-500">Total Invoice: {orders.length}</p>
+          <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-3 mb-4">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 font-sans uppercase tracking-wider">Daftar Transaksi Suku Cadang</h3>
+              <p className="text-xs font-mono text-slate-500">Menampilkan {filteredOrders.length} dari {orders.length} transaksi</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
+                <input
+                  type="search"
+                  value={orderSearch}
+                  onChange={e => { setOrderSearch(e.target.value); setOrderPage(1); }}
+                  placeholder="Cari ID, nama, email, resi..."
+                  className="pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono text-slate-800 focus:border-brand focus:outline-none"
+                />
+              </div>
+              <select
+                aria-label="Filter status transaksi"
+                value={orderStatusFilter}
+                onChange={e => { setOrderStatusFilter(e.target.value); setOrderPage(1); }}
+                className="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono text-slate-800 focus:border-brand focus:outline-none"
+              >
+                <option value="">Semua Status</option>
+                {(['Pending', 'Paid', 'Processing', 'Shipped', 'Delivered', 'Cancelled', 'Expired'] as const).map(s => (
+                  <option key={s} value={s}>{s}</option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={filteredOrders.length === 0}
+                onClick={() => downloadOrdersCsv(filteredOrders)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 disabled:opacity-50 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" /> Ekspor CSV
+              </button>
+            </div>
           </div>
 
           <div className="overflow-x-auto">
@@ -678,12 +858,12 @@ export default function AdminDashboard({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-slate-700">
-                {orders.length === 0 ? (
+                {pagedOrders.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="py-8 text-center text-slate-400 italic">Belum ada transaksi pembelian.</td>
+                    <td colSpan={8} className="py-8 text-center text-slate-400 italic">Tidak ada transaksi yang cocok.</td>
                   </tr>
                 ) : (
-                  orders.map((o) => (
+                  pagedOrders.map((o) => (
                     <tr key={o.id} className="hover:bg-slate-50/80 transition">
                       <td className="py-3 px-4 font-bold text-slate-800">{o.id}</td>
                       <td className="py-3 px-4 font-sans">
@@ -756,6 +936,60 @@ export default function AdminDashboard({
               </tbody>
             </table>
           </div>
+          {orderPages > 1 && (
+            <div className="mt-4 flex items-center justify-center gap-3 text-xs font-mono">
+              <button type="button" disabled={safeOrderPage <= 1} onClick={() => setOrderPage(p => Math.max(1, p - 1))}
+                className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white disabled:opacity-50 cursor-pointer">Sebelumnya</button>
+              <span>Halaman {safeOrderPage} / {orderPages}</span>
+              <button type="button" disabled={safeOrderPage >= orderPages} onClick={() => setOrderPage(p => Math.min(orderPages, p + 1))}
+                className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white disabled:opacity-50 cursor-pointer">Berikutnya</button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Tab 4: Part Requests (FeatureSuggestion) */}
+      {activeTab === 'requests' && (
+        <div className="feature-enter bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+          <div className="flex justify-between items-center mb-4">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 font-sans uppercase tracking-wider">Permintaan Cari Part Pelanggan</h3>
+              <p className="text-xs text-slate-500 mt-0.5">Daftar part OEM/klasik yang diminta pelanggan dari katalog.</p>
+            </div>
+            <span className="text-xs font-mono text-slate-500">{partRequests.length} permintaan</span>
+          </div>
+          {loadingRequests ? (
+            <p className="py-10 text-center text-xs font-mono text-slate-400">Memuat permintaan part...</p>
+          ) : partRequests.length === 0 ? (
+            <p className="py-10 text-center text-xs font-mono text-slate-400 italic">Belum ada permintaan part dari pelanggan.</p>
+          ) : (
+            <div className="space-y-3">
+              {partRequests.map(req => (
+                <div key={req.id} className="rounded-xl border border-slate-200 bg-slate-50 p-4 flex flex-col sm:flex-row justify-between gap-3 text-xs">
+                  <div className="space-y-1">
+                    <p className="font-bold text-slate-900 text-sm">{req.partName}</p>
+                    <p className="font-mono text-slate-600">{req.brand} · {req.model}</p>
+                    <p className="text-slate-700">Kontak: <span className="font-semibold">{req.contactInfo}</span></p>
+                    {req.notes && <p className="text-slate-600">{req.notes}</p>}
+                    <p className="text-[10px] font-mono text-slate-400">{new Date(req.createdAt).toLocaleString('id-ID')}</p>
+                  </div>
+                  <div className="shrink-0 self-start">
+                    <select
+                      aria-label={`Status permintaan ${req.partName}`}
+                      value={req.status}
+                      onChange={e => void updatePartRequestStatus(req.id, e.target.value as PartRequest['status'])}
+                      className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-mono font-bold text-slate-800 focus:border-brand focus:outline-none"
+                    >
+                      <option value="pending">pending</option>
+                      <option value="planned">planned</option>
+                      <option value="in stock">in stock</option>
+                      <option value="discontinued">discontinued</option>
+                    </select>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -869,7 +1103,7 @@ export default function AdminDashboard({
                             <Edit className="w-4 h-4" />
                           </button>
                           <button
-                            onClick={() => handleDeleteClick(p.id)}
+                            onClick={() => handleDeleteClick(p)}
                             className="p-2.5 bg-white border border-slate-200 text-red-600 hover:border-red-400 hover:bg-red-50 rounded-lg transition cursor-pointer shadow-xs"
                             title="Hapus Suku Cadang"
                           >
@@ -1189,7 +1423,7 @@ export default function AdminDashboard({
                               placeholder="cm"
                               className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-brand transition font-mono"
                             />
-                            <span className="absolute right-2 top-2 text-slate-400 font-mono text-[9px]">m</span>
+                            <span className="absolute right-2 top-2 text-slate-400 font-mono text-[9px]">cm</span>
                           </div>
                         </div>
                       </div>
@@ -1326,7 +1560,7 @@ export default function AdminDashboard({
       {/* DETAIL FORMULIR: Jendela modal pop-up lengkap untuk melihat data sensitif pelanggan */}
       {viewingOrder && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 z-50 overflow-hidden">
-          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-2xl max-h-[calc(100dvh-1.5rem)] shadow-2xl flex flex-col min-h-0 font-sans">
+          <div className="printable-invoice bg-white border border-slate-200 rounded-2xl w-full max-w-2xl max-h-[calc(100dvh-1.5rem)] shadow-2xl flex flex-col min-h-0 font-sans">
             
             {/* Modal Header */}
             <div className="p-6 border-b border-slate-200 flex justify-between items-center bg-slate-50 rounded-t-2xl">
@@ -1468,7 +1702,14 @@ export default function AdminDashboard({
             )}
 
             {/* Modal Footer */}
-            <div className="p-6 border-t border-slate-200 bg-slate-50 rounded-b-2xl flex justify-end">
+            <div className="no-print p-6 border-t border-slate-200 bg-slate-50 rounded-b-2xl flex justify-between gap-2">
+              <button
+                type="button"
+                onClick={handlePrintInvoice}
+                className="px-4 py-2.5 bg-white border border-slate-200 hover:border-slate-300 text-slate-800 font-bold rounded-xl transition cursor-pointer text-xs inline-flex items-center gap-1.5"
+              >
+                <Printer className="w-4 h-4" /> Cetak Invoice
+              </button>
               <button
                 onClick={() => setViewingOrder(null)}
                 className="px-5 py-2.5 bg-slate-950 hover:bg-slate-900 text-white font-bold rounded-xl transition cursor-pointer text-xs uppercase tracking-wider"
@@ -1477,6 +1718,26 @@ export default function AdminDashboard({
               </button>
             </div>
 
+          </div>
+        </div>
+      )}
+
+      {/* Konfirmasi Hapus Produk In-App (pengganti confirm() bawaan browser) */}
+      {pendingDeleteProduct && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+          <div role="dialog" aria-modal="true" aria-labelledby="delete-product-title" className="bg-white border border-slate-200 rounded-2xl p-6 w-full max-w-sm shadow-2xl space-y-4">
+            <h3 id="delete-product-title" className="text-base font-bold text-slate-900">Hapus suku cadang?</h3>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Produk <strong>{pendingDeleteProduct.name}</strong> ({pendingDeleteProduct.partNumber}) akan dihapus permanen dari katalog.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setPendingDeleteProduct(null)} className="px-4 py-2 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-700 cursor-pointer">
+                Batal
+              </button>
+              <button type="button" onClick={() => void confirmDeleteProduct()} className="px-4 py-2 rounded-lg bg-red-700 hover:bg-red-800 text-xs font-bold text-white cursor-pointer">
+                Hapus
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import request from 'supertest';
 import bcrypt from 'bcryptjs';
 import { createHash } from 'node:crypto';
+import { Prisma } from '@prisma/client';
 import { db, adminToken, customerToken, resetToken, bearer, product } from './helpers';
 
 const { sendMail } = vi.hoisted(() => ({ sendMail: vi.fn() }));
@@ -64,6 +65,9 @@ beforeEach(() => {
   db.adminSession.findUnique.mockResolvedValue({ tokenHash: 'active' });
   db.$executeRaw.mockResolvedValue(1);
   db.adminLoginLimit.findUniqueOrThrow.mockResolvedValue({ attempts: 1, expiresAt: new Date(Date.now() + 900_000) });
+  db.review.aggregate.mockResolvedValue({ _avg: { rating: null }, _count: { _all: 0 } });
+  db.review.findMany.mockResolvedValue([]);
+  db.featureSuggestion.findMany.mockResolvedValue([]);
 });
 
 describe('shared customer and checkout limits', () => {
@@ -247,6 +251,23 @@ describe('product fitment', () => {
     await request(app).put('/api/products/p1').set(adminCookie).send({ fitmentYears: 'y'.repeat(65) }).expect(400);
     expect(db.product.update).not.toHaveBeenCalled();
   });
+
+  it('rejects non-integer or non-positive product prices and returns 409 on duplicate partNumber', async () => {
+    for (const badPrice of [-5000, 0, 1250.5]) {
+      await request(app).post('/api/products').set(adminCookie).send({
+        name: 'Kampas Rem', price: badPrice, category: 'Rem', image: '/logo.png',
+      }).expect(400);
+    }
+    expect(db.product.create).not.toHaveBeenCalled();
+
+    db.product.create.mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+      code: 'P2002', clientVersion: '6.19.3',
+    }));
+    const dup = await request(app).post('/api/products').set(adminCookie).send({
+      name: 'Kampas Rem', price: 150000, category: 'Rem', image: '/logo.png', partNumber: '04465',
+    }).expect(409);
+    expect(dup.body.error).toMatch(/part number/i);
+  });
 });
 
 describe('GET /api/orders/customer', () => {
@@ -262,10 +283,10 @@ describe('GET /api/orders/customer', () => {
       order(), order({ id: 'TRX-2', customerEmail: 'á@b.co' }),
     ]);
     try {
-      await request(app).post('/api/orders/guest/request-link').send({ email: ' A@B.co ' }).expect(202);
+      await request(app).post('/api/orders/guest/request-link').set(adminOrigin).send({ email: ' A@B.co ' }).expect(202);
       const html = sendMail.mock.calls[0][0].html;
       const token = new URLSearchParams(new URL(html.match(/href="([^"]+)"/)![1]).hash.slice(1)).get('guestOrderToken');
-      const response = await request(app).post('/api/orders/guest/view').send({ token }).expect(200);
+      const response = await request(app).post('/api/orders/guest/view').set(adminOrigin).send({ token }).expect(200);
       expect(response.headers['cache-control']).toBe('no-store');
       expect(response.body).toHaveLength(1);
       expect(response.body[0]).toMatchObject({ id: 'TRX-1' });
@@ -325,7 +346,7 @@ describe('POST /api/orders', () => {
     expect(created.body.paymentMethod).toBe('QRIS');
     expect(JSON.stringify(created.body.trackingHistory)).not.toMatch(/whatsapp/i);
     const token = created.body.paymentToken;
-    const refresh = (token: string) => request(app).post('/api/orders/payment-status').send({ token });
+    const refresh = (token: string) => request(app).post('/api/orders/payment-status').set(adminOrigin).send({ token });
     await refresh(resetToken()).expect(403);
     await refresh(customerToken()).expect(403);
     await request(app).get('/api/auth/me').set(bearer(token)).expect(403);
@@ -389,6 +410,11 @@ describe('POST /api/orders', () => {
       where: { id: 'u1' },
       data: { name: 'Budi', phone: '081234567890', address: 'Jl. Merdeka 1', city: 'Kota Bandung' },
     });
+  });
+
+  it('normalizes +62 and hyphenated phone numbers at checkout', async () => {
+    const res = await postCheckout().send(checkout({ customerPhone: '+62 812-3456-7890' })).expect(201);
+    expect(res.body.customerPhone).toBe('081234567890');
   });
 
   it('escapes customer input in the confirmation email', async () => {
@@ -822,5 +848,159 @@ describe('order cleanup regressions', () => {
       .set(adminCookie).send({ status: 'Shipped', trackingNumber: 'JNE123456789' }).expect(200);
     expect(res.body).toMatchObject({ status: 'Shipped', trackingNumber: 'JNE123456789', items: [] });
     expect(res.body.trackingHistory[0].description).toContain('JNE123456789');
+  });
+});
+
+describe('P1 security hardening', () => {
+  it('rejects non-image payloads with spoofed image MIME on /api/upload', async () => {
+    const res = await request(app)
+      .post('/api/upload')
+      .set(adminCookie)
+      .attach('file', Buffer.from('<svg onload=alert(1)>'), { filename: 'evil.svg', contentType: 'image/jpeg' })
+      .expect(400);
+    expect(res.body.error).toMatch(/bukan gambar/i);
+  });
+
+  it('rejects javascript: image URLs and negative stock/weight on product mutations', async () => {
+    await request(app).post('/api/products').set(adminCookie).send({
+      name: 'Kampas Rem', price: 100000, category: 'Rem', image: 'javascript:alert(1)',
+    }).expect(400);
+    await request(app).post('/api/products').set(adminCookie).send({
+      name: 'Kampas Rem', price: 100000, category: 'Rem', image: '/logo.png', stock: -1,
+    }).expect(400);
+    expect(db.product.create).not.toHaveBeenCalled();
+  });
+
+  it('blocks cross-origin POSTs on guest order and payment-status routes', async () => {
+    await request(app).post('/api/orders/guest/request-link').send({ email: 'a@b.co' }).expect(403);
+    await request(app).post('/api/orders/guest/view').send({ token: 'x' }).expect(403);
+    await request(app).post('/api/orders/payment-status').send({ token: 'x' }).expect(403);
+  });
+});
+
+describe('storefront SEO and AIO routes', () => {
+  it('serves /llms.txt and /robots.txt with public caching', async () => {
+    const robots = await request(app).get('/robots.txt').expect(200);
+    expect(robots.headers['cache-control']).toContain('s-maxage=3600');
+    expect(robots.text).toContain('Sitemap:');
+
+    const llms = await request(app).get('/llms.txt').expect(200);
+    expect(llms.headers['cache-control']).toContain('s-maxage=3600');
+    expect(llms.text).toContain('# NakulaGarage');
+    expect(llms.text).toContain('/kategori/engine');
+    expect(llms.text).toContain('0821-1277-0776');
+  });
+
+  it('includes home, /katalog, all 13 categories, and products in /sitemap.xml', async () => {
+    db.product.findMany.mockResolvedValueOnce([{ id: 'p-ae86', updatedAt: new Date('2026-12-30T00:00:00.000Z') }]);
+    const res = await request(app).get('/sitemap.xml').expect(200);
+    expect(res.headers['cache-control']).toContain('s-maxage=300');
+    expect(res.text).toContain('/katalog</loc>');
+    expect(res.text).toContain('/kategori/engine</loc>');
+    expect(res.text).toContain('/kategori/fluids</loc>');
+    expect(res.text).toContain('/produk/p-ae86</loc>');
+  });
+
+  it('renders complete SEO meta, OG/Twitter, JSON-LD, and structured specs on /produk/:id', async () => {
+    db.product.findUnique.mockResolvedValueOnce(product({
+      id: 'p-ae86', name: 'Seal Kit Toyota AE86 4A-GE', description: 'Seal kit OEM Jepang.',
+      image: 'https://cdn.example/seal.jpg', category: 'Sistem Mesin', partNumber: '04111-16040',
+      compatibility: 'Toyota Corolla Levin AE86', fitmentYears: '1983-1987', fitmentVariant: 'GT-Apex',
+      condition: 'NOS', stock: 3, weight: 450,
+    }));
+    const res = await request(app).get('/produk/p-ae86').expect(200);
+    expect(res.headers['cache-control']).toContain('s-maxage=300');
+    expect(res.text).toContain('meta name="robots" content="index, follow, max-image-preview:large"');
+    expect(res.text).toContain('meta name="twitter:card" content="summary_large_image"');
+    expect(res.text).toContain('"mpn":"04111-16040"');
+    expect(res.text).toContain('"BreadcrumbList"');
+    expect(res.text).toContain('"@type":"Brand","name":"Toyota"');
+    expect(res.text).toContain('<dl>');
+    expect(res.text).toContain('NOS (New Old Stock)');
+  });
+
+  it('renders category-specific OG, description, and CollectionPage JSON-LD on /kategori/:id', async () => {
+    db.product.groupBy.mockResolvedValueOnce([{ category: 'Sistem Mesin' }]);
+    db.$queryRaw
+      .mockResolvedValueOnce([{ n: 1n }])
+      .mockResolvedValueOnce([{ id: 'p-ae86' }]);
+    db.product.findMany.mockResolvedValueOnce([product({ id: 'p-ae86', name: 'Seal Kit AE86', category: 'Sistem Mesin' })]);
+    const res = await request(app).get('/kategori/engine').expect(200);
+    expect(res.headers['cache-control']).toContain('s-maxage=300');
+    expect(res.text).toContain('property="og:url" content="http://localhost:3000/kategori/engine"');
+    expect(res.text).toContain('"CollectionPage"');
+    expect(res.text).toContain('"BreadcrumbList"');
+    expect(res.text).toContain('Seal Kit AE86');
+  });
+
+  it('serves SSR homepage / with FAQPage JSON-LD, categories, and latest products', async () => {
+    db.product.findMany.mockResolvedValueOnce([product({ id: 'p-ke70', name: 'Lampu Depan KE70', price: 350000 })]);
+    const res = await request(app).get('/').expect(200);
+    expect(res.headers['cache-control']).toContain('s-maxage=300');
+    expect(res.text).toContain('"@type":"FAQPage"');
+    expect(res.text).toContain('/kategori/engine');
+    expect(res.text).toContain('Lampu Depan KE70');
+  });
+
+  it('attaches AggregateRating to /produk/:id JSON-LD when reviews exist', async () => {
+    db.product.findUnique.mockResolvedValueOnce(product({ id: 'p-rated', name: 'Kopling AE86', description: 'Ori', category: 'Transmisi & Kopling', partNumber: '31210' }));
+    db.review.aggregate.mockResolvedValueOnce({ _avg: { rating: 4.5 }, _count: { _all: 2 } });
+    const res = await request(app).get('/produk/p-rated').expect(200);
+    expect(res.text).toContain('"AggregateRating"');
+    expect(res.text).toContain('"ratingValue":4.5');
+    expect(res.text).toContain('"reviewCount":2');
+  });
+});
+
+describe('P2 catalog filter, reviews, part requests, and transactional emails', () => {
+  it('rejects invalid sort or condition filter on /api/catalog', async () => {
+    await request(app).get('/api/catalog?sort=drop_table').expect(400);
+    await request(app).get('/api/catalog?condition=Fake').expect(400);
+  });
+
+  it('creates verified review when member has a paid order containing the product', async () => {
+    db.product.findUnique.mockResolvedValueOnce({ id: 'p1' });
+    db.order.findMany.mockResolvedValueOnce([{ id: 'TRX-PAID', items: JSON.stringify([{ product: { id: 'p1' }, quantity: 1 }]) }]);
+    db.review.findFirst.mockResolvedValueOnce(null);
+    db.review.create.mockImplementationOnce(async ({ data }: any) => ({
+      id: 'rev-1', ...data, createdAt: new Date('2026-12-30T00:00:00Z'), user: { name: 'Budi' },
+    }));
+    const res = await request(app).post('/api/products/p1/reviews').set(customerCookie)
+      .send({ rating: 5, title: 'Pas di AE86', content: 'Pemasangan presisi sesuai kode OEM.' }).expect(201);
+    expect(res.body).toMatchObject({ id: 'rev-1', rating: 5, isVerified: true, authorName: 'Budi' });
+    expect(res.body.email).toBeUndefined();
+  });
+
+  it('accepts customer part request and lets admin update status', async () => {
+    db.featureSuggestion.create.mockResolvedValueOnce({ id: 'req-1', status: 'pending' });
+    const created = await request(app).post('/api/part-requests').set(adminOrigin)
+      .send({ partName: 'Karet kaca depan', brand: 'Toyota', model: 'Corolla KE70', contactInfo: '081234567890' }).expect(201);
+    expect(created.body).toEqual({ id: 'req-1', status: 'pending' });
+
+    db.featureSuggestion.update.mockResolvedValueOnce({
+      id: 'req-1', partName: 'Karet kaca depan', brand: 'Toyota', model: 'Corolla KE70',
+      contactInfo: '081234567890', notes: null, status: 'in stock',
+      createdAt: new Date('2026-12-30T00:00:00Z'), updatedAt: new Date('2026-12-30T01:00:00Z'),
+    });
+    const updated = await request(app).patch('/api/admin/part-requests/req-1').set(adminCookie)
+      .send({ status: 'in stock' }).expect(200);
+    expect(updated.body.status).toBe('in stock');
+  });
+
+  it('emails tracking number when admin marks order as Shipped', async () => {
+    process.env.RESEND_API_KEY = 'test';
+    try {
+      db.order.findUnique.mockResolvedValueOnce(order({ status: 'Paid' }));
+      db.order.findUniqueOrThrow.mockResolvedValueOnce(order({ status: 'Shipped', trackingNumber: 'JNE999888' }));
+      await request(app).post('/api/orders/TRX-1/update-status').set(adminCookie)
+        .send({ status: 'Shipped', trackingNumber: 'JNE999888' }).expect(200);
+      expect(sendMail).toHaveBeenCalledWith(expect.objectContaining({
+        to: 'a@b.co',
+        subject: expect.stringContaining('TRX-1'),
+        html: expect.stringContaining('JNE999888'),
+      }));
+    } finally {
+      delete process.env.RESEND_API_KEY;
+    }
   });
 });
