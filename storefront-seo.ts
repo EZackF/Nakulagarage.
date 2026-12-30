@@ -101,7 +101,7 @@ export function installStorefrontSeo(app: Express, prisma: PrismaClient, escape:
       '- Mata uang: Rupiah (IDR).',
       '- Pengiriman: Seluruh Indonesia via JNE (estimasi ongkir RajaOngkir, konfirmasi ongkir final sebelum pembayaran QRIS Midtrans).',
       `- WhatsApp resmi: ${WHATSAPP_DISPLAY} (https://wa.me/${WHATSAPP_NUMBER})`,
-      '- Email: parts@nakulagarage.com',
+      '- Email: nakulagarage8@gmail.com',
       '',
       '## Kategori Suku Cadang',
       categories,

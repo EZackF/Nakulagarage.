@@ -1965,8 +1965,8 @@ export default function App() {
             >
               <Phone className="w-3.5 h-3.5 text-brand" /> {WHATSAPP_DISPLAY}
             </a>
-            <a href="mailto:parts@nakulagarage.com" className="flex items-center gap-1 hover:text-brand transition-colors">
-              <Mail className="w-3.5 h-3.5 text-brand" /> parts@nakulagarage.com
+            <a href="mailto:nakulagarage8@gmail.com" className="flex items-center gap-1 hover:text-brand transition-colors">
+              <Mail className="w-3.5 h-3.5 text-brand" /> nakulagarage8@gmail.com
             </a>
             {!isMember && (
               <button type="button" onClick={() => setActiveTab('history')} className="min-h-11 px-2 font-bold text-slate-700 underline">
