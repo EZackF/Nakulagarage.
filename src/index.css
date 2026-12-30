@@ -27,6 +27,11 @@ header button:focus-visible {
   outline-color: white;
 }
 
+header .dropdown-glass button:focus-visible,
+header .dropdown-glass a:focus-visible {
+  outline-color: var(--color-brand);
+}
+
 /* ============ SCROLLBARS ============ */
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { background: transparent; }
@@ -122,12 +127,6 @@ header button:focus-visible {
 .animate-scale-in { animation: scaleIn 0.25s ease-out forwards; }
 @keyframes scaleIn { from { opacity: 0; transform: scale(0.95); } to { opacity: 1; transform: scale(1); } }
 
-.category-overlay[data-open="false"] {
-  display: none;
-  opacity: 0;
-  pointer-events: none;
-}
-
 :is(button, a[href], [role="button"], summary):not(:disabled, [aria-disabled="true"], [aria-busy="true"]):active {
   filter: brightness(0.92);
 }
@@ -145,23 +144,7 @@ header button:focus-visible {
 .mobile-nav-item[aria-current="page"]::before { transform: scaleX(1); }
 
 @media (prefers-reduced-motion: no-preference) {
-  .category-overlay {
-    transition: opacity 170ms ease-out, display 170ms allow-discrete;
-  }
-
-  .category-drawer { transition: transform 170ms ease-out; }
-
-  .category-overlay[data-open="false"],
-  .category-overlay[data-open="false"] .category-drawer { transition-duration: 130ms; }
-
-  .category-overlay[data-open="false"] .category-drawer { transform: translateX(12px); }
-
-  @starting-style {
-    .category-overlay[data-open="true"] { opacity: 0; }
-    .category-overlay[data-open="true"] .category-drawer { transform: translateX(12px); }
-  }
-
-  :is(.product-detail-motion, .cart-view-motion, .feature-enter) { animation: storefrontEnter 170ms ease-out; }
+  .product-detail-motion, .cart-view-motion, .feature-enter { animation: storefrontEnter 170ms ease-out; }
   .photo-change { animation: fadeIn 170ms ease-out; }
   .mobile-nav-item::before { transition: transform 160ms ease-out; }
 

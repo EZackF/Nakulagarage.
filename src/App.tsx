@@ -1217,7 +1217,8 @@ export default function App() {
       )}
 
       <header className="bg-ink text-white sticky top-0 z-50 border-b border-black/10 pt-safe">
-        <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 py-2.5 sm:py-3 flex items-center justify-between gap-2.5 sm:gap-3 lg:gap-4">
+        <div className="relative">
+          <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 py-2.5 sm:py-3 flex items-center justify-between gap-2.5 sm:gap-3 lg:gap-4">
           
           <div className="flex items-center gap-2 lg:gap-3 shrink-0 min-w-0">
             <button type="button" className="flex min-w-0 items-center gap-2.5 text-left cursor-pointer" onClick={() => { setActiveTab('catalog'); resetCatalogFilters(); }}>
@@ -1227,12 +1228,13 @@ export default function App() {
 
             <button
               type="button"
-              onClick={() => setShowCatPanel(true)}
-              aria-pressed={showCatPanel || selectedCategoryGlobal !== 'Semua'}
+              data-category-trigger="true"
+              onClick={() => setShowCatPanel(open => !open)}
+              aria-expanded={showCatPanel}
               aria-label="Kategori suku cadang"
               title="Kategori suku cadang"
               className={`button-feedback hidden md:inline-flex h-10 items-center gap-1.5 px-2.5 lg:px-3 rounded-lg text-[13px] font-medium cursor-pointer ${
-                selectedCategoryGlobal !== 'Semua'
+                showCatPanel || selectedCategoryGlobal !== 'Semua'
                   ? 'bg-brand text-white font-semibold'
                   : 'text-white/85 hover:text-white hover:bg-white/10'
               }`}
@@ -1401,6 +1403,21 @@ export default function App() {
               </button>
             )}
           </div>
+          </div>
+
+          <CategoryPanel
+            isOpen={showCatPanel}
+            selectedCategory={selectedCategoryGlobal}
+            onClose={() => setShowCatPanel(false)}
+            onSelect={(label) => {
+              setActiveProductId(null);
+              leaveProduct();
+              setSelectedCategoryGlobal(label);
+              setActiveTab('catalog');
+              setShowCatPanel(false);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+          />
         </div>
 
         {/* ROW 2: Menu merek & model mobil (di HP sembunyi saat scroll turun & saat buka detail produk) */}
@@ -1943,7 +1960,7 @@ export default function App() {
         >
           {([
             { key: 'catalog', label: 'Beranda', icon: Home, onClick: () => { setActiveTab('catalog'); window.scrollTo({ top: 0, behavior: 'smooth' }); }, show: true },
-            { key: 'category', label: 'Kategori', icon: Grid3x3, onClick: () => { setActiveTab('catalog'); setShowCatPanel(true); }, show: true },
+            { key: 'category', label: 'Kategori', icon: Grid3x3, onClick: () => setShowCatPanel(open => !open), show: true },
             { key: 'cart', label: 'Keranjang', icon: ShoppingCart, onClick: () => setActiveTab('cart'), show: true, badge: cartItemCount },
             { key: 'wishlist', label: 'Wishlist', icon: Heart, onClick: () => { if (currentUser) setActiveTab('wishlist'); else { switchAuthMode('login', { clearForm: true }); setActiveTab('auth'); } }, show: true },
             { key: 'history', label: 'Pesanan', icon: ClipboardList, onClick: openOrderHistory, show: true },
@@ -1956,6 +1973,7 @@ export default function App() {
               return (
                 <button
                   key={key}
+                  data-category-trigger={key === 'category' ? 'true' : undefined}
                   onClick={onClick}
                   aria-current={active ? 'page' : undefined}
                   className={`mobile-nav-item relative flex-1 flex flex-col items-center justify-center gap-0.5 py-2 px-0.5 min-h-[56px] cursor-pointer ${
@@ -1977,22 +1995,7 @@ export default function App() {
         </nav>
       )}
 
-      {/* CategorySidebar removed */}
-
-      {/* CategoryPanel slide-in dari kanan */}
-      <CategoryPanel
-        isOpen={showCatPanel}
-        selectedCategory={selectedCategoryGlobal}
-        onClose={() => setShowCatPanel(false)}
-        onSelect={(label) => {
-          setActiveProductId(null);
-          leaveProduct();
-          setSelectedCategoryGlobal(label);
-          setActiveTab('catalog');
-          setShowCatPanel(false);
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-        }}
-      />
+      {/* CategoryPanel mounted inside header Row 1 (mega-dropdown on desktop, bottom sheet on mobile) */}
 
       <AnimatePresence onExitComplete={() => {
         if (!returnFocusAfterLogoutRef.current) return;
