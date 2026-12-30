@@ -15,6 +15,7 @@ import PaymentStatus from './components/PaymentStatus';
 import { betterAuthClient } from './lib/better-auth-client';
 import { WHATSAPP_DISPLAY, whatsappLink } from './lib/whatsapp';
 import { normalizePhone } from './lib/phone';
+import type { CourierLabel, ShippingOption } from './lib/shipping';
 
 const AdminDashboard = lazy(() => import('./components/AdminDashboard'));
 const OrderHistory = lazy(() => import('./components/OrderHistory'));
@@ -192,8 +193,9 @@ export default function App() {
   const [citySearchQuery, setCitySearchQuery] = useState('');
   const [isSearchingCity, setIsSearchingCity] = useState(false);
   const [realShippingCost, setRealShippingCost] = useState<number | null>(null);
+  const [selectedShippingCourier, setSelectedShippingCourier] = useState<CourierLabel | null>(null);
   const [selectedShippingService, setSelectedShippingService] = useState<string | null>(null);
-  const [shippingOptions, setShippingOptions] = useState<Array<{service: string; description: string; cost: Array<{value: number; etd: string; note: string}>; etd: string}>>([]);
+  const [shippingOptions, setShippingOptions] = useState<ShippingOption[]>([]);
   const [isLoadingShipping, setIsLoadingShipping] = useState(false);
   const autoResolvedCityRef = useRef('');
 
@@ -445,6 +447,7 @@ export default function App() {
       setDestinationCity('');
       setDestinationCityName('');
       setDestinationProvince('');
+      setSelectedShippingCourier(null);
       setSelectedShippingService(null);
       setRealShippingCost(null);
       setShippingOptions([]);
@@ -710,7 +713,7 @@ export default function App() {
     finally { if (!signal.aborted) setIsSearchingCity(false); }
   };
 
-  // RajaOngkir shipping cost calculator
+  // RajaOngkir shipping cost calculator (multi-courier: JNE/JTR, POS/Kargo, Lion/Bigpack, J&T, SiCepat)
   const calculateShipping = async (signal: AbortSignal) => {
     setIsLoadingShipping(true);
     try {
@@ -721,23 +724,18 @@ export default function App() {
         body: JSON.stringify({
           destination: destinationCity,
           weight: cartWeightGrams,
-          courier: 'jne'
+          courier: 'all'
         })
       });
       const data = await res.json();
       if (signal.aborted) return;
-      // Backend returns array of {service, description, cost, etd}
       if (Array.isArray(data) && data.length > 0) {
-        setShippingOptions(data.map((d: any) => ({
-          service: d.service,
-          description: d.description,
-          cost: [{ value: d.cost, etd: d.etd, note: '' }],
-          etd: d.etd
-        })));
-        // Keep the customer's chosen service if it is still offered, otherwise the cheapest
-        const pick = data.find((d: any) => d.service === selectedShippingService)
-          ?? data.reduce((a: any, b: any) => a.cost < b.cost ? a : b);
+        const list = data as ShippingOption[];
+        setShippingOptions(list);
+        const pick = list.find(d => d.courier === selectedShippingCourier && d.service === selectedShippingService)
+          ?? list[0];
         setRealShippingCost(pick.cost);
+        setSelectedShippingCourier(pick.courier);
         setSelectedShippingService(pick.service);
       }
     } catch (e) { if (!signal.aborted) console.error('Ongkir error:', e); }
@@ -767,6 +765,7 @@ export default function App() {
           product: { id: item.product.id },
           quantity: item.quantity
         })),
+        shippingCourier: selectedShippingCourier || undefined,
         shippingService: selectedShippingService || undefined,
         destination_city_id: destinationCity,
         destination_city_name: destinationCityName,
@@ -1181,6 +1180,8 @@ export default function App() {
     setShippingOptions([]);
     setRealShippingCost(null);
     if (!destinationCity || destinationCity.startsWith('id:') || cartWeightGrams === 0) {
+      setSelectedShippingCourier(null);
+      setSelectedShippingService(null);
       setIsLoadingShipping(false);
       return;
     }
@@ -1708,6 +1709,7 @@ export default function App() {
                                   setDestinationCity('');
                                   setDestinationCityName('');
                                   setDestinationProvince('');
+                                  setSelectedShippingCourier(null);
                                   setSelectedShippingService(null);
                                   setRealShippingCost(null);
                                   setShippingOptions([]);
@@ -1737,6 +1739,7 @@ export default function App() {
                                   setDestinationCity('');
                                   setDestinationCityName('');
                                   setDestinationProvince('');
+                                  setSelectedShippingCourier(null);
                                   setSelectedShippingService(null);
                                   setCitySearchQuery('');
                                   setRealShippingCost(null);
@@ -1776,37 +1779,49 @@ export default function App() {
                           )}
                         </div>
 
-                        {/* Shipping Service Options from RajaOngkir */}
+                        {/* Shipping Service Options from RajaOngkir (Reguler & Kargo) */}
                         {destinationCity && shippingOptions.length > 0 && (
                           <div className="flex flex-col gap-1.5 mt-1">
-                            <label className="text-slate-500 font-bold text-[11px]">PILIH LAYANAN PENGIRIMAN JNE:</label>
-                            <div className="flex flex-col gap-1.5">
-                              {shippingOptions.map((option, idx) => {
-                                const isSelected = selectedShippingService === option.service;
+                            <div className="flex items-center justify-between gap-2">
+                              <label className="text-slate-500 font-bold text-[11px]">PILIH KURIR &amp; LAYANAN:</label>
+                              {shippingOptions.some(o => o.isCargo) && cartWeightGrams >= 5000 && (
+                                <span className="text-[10px] font-sans font-semibold text-brand">Kargo tersedia untuk part berat</span>
+                              )}
+                            </div>
+                            <div data-lenis-prevent className="flex flex-col gap-1.5 max-h-64 overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch] pr-0.5">
+                              {shippingOptions.map((option) => {
+                                const isSelected = selectedShippingCourier === option.courier && selectedShippingService === option.service;
                                 return (
                                   <button
-                                    key={idx}
+                                    key={`${option.courierCode}-${option.service}`}
                                     type="button"
+                                    aria-pressed={isSelected}
                                     onClick={() => {
+                                      setSelectedShippingCourier(option.courier);
                                       setSelectedShippingService(option.service);
-                                      setRealShippingCost(option.cost[0]?.value ?? null);
+                                      setRealShippingCost(option.cost);
                                     }}
-                                    className={`w-full text-left px-3 py-2 rounded-lg border transition-all duration-200 cursor-pointer flex items-center justify-between ${
+                                    className={`w-full text-left px-3 py-2.5 rounded-lg border transition-all duration-200 cursor-pointer flex items-center justify-between gap-2 ${
                                       isSelected
                                         ? 'bg-red-50 border-brand shadow-sm'
                                         : 'bg-slate-50 border-slate-200 hover:border-slate-300 hover:bg-white'
                                     }`}
                                   >
-                                    <div className="flex flex-col">
-                                      <span className={`text-[11px] font-bold font-mono ${isSelected ? 'text-brand' : 'text-slate-700'}`}>
-                                        {option.service} — {option.description}
+                                    <div className="flex flex-col min-w-0">
+                                      <span className={`text-[11px] font-bold font-mono flex items-center gap-1.5 flex-wrap ${isSelected ? 'text-brand' : 'text-slate-800'}`}>
+                                        <span>{option.courier} · {option.service}</span>
+                                        {option.isCargo && (
+                                          <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-sans font-bold uppercase tracking-wide text-amber-800">
+                                            Kargo
+                                          </span>
+                                        )}
                                       </span>
-                                      <span className="text-[10px] text-slate-500 font-mono">
-                                        Estimasi: {option.cost[0]?.etd || '-'} hari
+                                      <span className="text-[10px] text-slate-500 font-sans mt-0.5 truncate">
+                                        {option.description} · Estimasi {option.etd}
                                       </span>
                                     </div>
-                                    <span className={`text-[11px] font-bold font-mono ${isSelected ? 'text-brand' : 'text-slate-700'}`}>
-                                      Rp {(option.cost[0]?.value ?? 0).toLocaleString('id-ID')}
+                                    <span className={`text-[11px] font-bold font-mono shrink-0 ${isSelected ? 'text-brand' : 'text-slate-800'}`}>
+                                      Rp {option.cost.toLocaleString('id-ID')}
                                     </span>
                                   </button>
                                 );
@@ -1835,7 +1850,9 @@ export default function App() {
                             </div>
                           )}
                           <div className="flex justify-between text-slate-500">
-                            <span>Estimasi ongkir ({Math.ceil(cartWeightGrams / 1000)} kg):</span>
+                            <span>
+                              Estimasi ongkir ({selectedShippingCourier ? `${selectedShippingCourier}, ` : ''}{Math.max(1, Math.ceil(cartWeightGrams / 1000))} kg):
+                            </span>
                             {isLoadingShipping ? (
                               <span className="text-slate-400 font-bold flex items-center gap-1">
                                 <span className="w-3 h-3 border-2 border-green-600 border-t-transparent rounded-full animate-spin" /> Menghitung...

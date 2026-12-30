@@ -100,7 +100,7 @@ export function installStorefrontSeo(app: Express, prisma: PrismaClient, escape:
       `- Sitemap XML: ${origin}/sitemap.xml`,
       '- Kondisi suku cadang: Baru (New), Bekas (Used), dan NOS (New Old Stock).',
       '- Mata uang: Rupiah (IDR).',
-      '- Pengiriman: Seluruh Indonesia via JNE (estimasi ongkir RajaOngkir, konfirmasi ongkir final sebelum pembayaran QRIS Midtrans).',
+      '- Pengiriman: Seluruh Indonesia via kurir reguler & kargo (JNE/JTR, POS Indonesia/POS Kargo, Lion Parcel, J&T, SiCepat via RajaOngkir; konfirmasi ongkir final sebelum pembayaran QRIS Midtrans).',
       `- WhatsApp resmi: ${WHATSAPP_DISPLAY} (https://wa.me/${WHATSAPP_NUMBER})`,
       '- Email: nakulagarage8@gmail.com',
       '',

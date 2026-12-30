@@ -19,6 +19,7 @@ import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { OrderStatus, Order, SalesMetrics } from './src/types.js';
 import { calculateSubtotal, getUnitPrice } from './src/lib/pricing.js';
 import { isValidPhone, normalizePhone } from './src/lib/phone.js';
+import { COURIER_LABELS, DEFAULT_MULTI_COURIER, normalizeShippingCosts, resolveCourierCode, resolveCourierQuery, type CourierLabel, type ShippingOption } from './src/lib/shipping.js';
 import { slugifyProduct } from './src/lib/product-url.js';
 import { formatPaymentDeadline, qrisLinkCutoff, QRIS_MAX_IDR } from './src/lib/orders.js';
 import { createPaymentLink, getPaymentLink, midtransConfig, readPaymentDetails, signedNotification, visiblePaymentDetails } from './src/lib/midtrans.js';
@@ -1195,7 +1196,7 @@ app.get('/api/orders/customer', authenticateUser, async (req, res) => {
 });
 
 app.post('/api/orders', requireStoreOrigin, strictLimiter, readCustomerSession, async (req, res) => {
-  const { customerName, customerEmail, customerPhone, customerAddress, destination, items, shippingService } = req.body ?? {};
+  const { customerName, customerEmail, customerPhone, customerAddress, destination, items, shippingService, shippingCourier } = req.body ?? {};
   const checkoutKey = req.get('Idempotency-Key')?.toLowerCase();
   if (!checkoutKey || !/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/.test(checkoutKey)) {
     return res.status(400).json({ error: 'Sesi checkout tidak valid. Muat ulang halaman.' });
@@ -1244,11 +1245,18 @@ app.post('/api/orders', requireStoreOrigin, strictLimiter, readCustomerSession, 
     return res.status(400).json({ error: 'Format nomor HP tidak valid. Harus berupa 10-14 digit nomor HP Indonesia.' });
   }
 
+  const requestedCourierCode = shippingCourier !== undefined && shippingCourier !== null && shippingCourier !== ''
+    ? resolveCourierCode(shippingCourier)
+    : null;
+  if (shippingCourier !== undefined && shippingCourier !== null && shippingCourier !== '' && !requestedCourierCode) {
+    return res.status(400).json({ error: 'Kurir pengiriman tidak valid.' });
+  }
+
   const userId = req.user?.userId ?? null;
   if (req.body.memberCheckout === true && !userId) return res.status(401).json({ error: 'Sesi sudah habis. Masuk kembali sebelum checkout.' });
   const checkoutFingerprint = crypto.createHash('sha256').update(JSON.stringify([
     userId, customerName.trim(), cleanEmail, cleanPhone, customerAddress.trim(),
-    destinationCityId, cityName.trim(), province.trim(), shippingService || null, [...quantities].sort()
+    destinationCityId, cityName.trim(), province.trim(), requestedCourierCode || null, shippingService || null, [...quantities].sort()
   ])).digest('hex');
   const replayOrder = async () => {
     let existing = await prisma.order.findUnique({ where: { checkoutKey } });
@@ -1289,17 +1297,23 @@ app.post('/api/orders', requireStoreOrigin, strictLimiter, readCustomerSession, 
     }
     const totalWeight = lines.reduce((sum, l) => sum + l.product.weight * l.quantity, 0);
 
-    // Ongkir dihitung di server: RajaOngkir (JNE) jika tersedia, selain itu flat-rate minimal 1 kg.
+    // Ongkir dihitung di server: RajaOngkir (multi-kurir/kargo) jika tersedia, selain itu flat-rate minimal 1 kg.
     let shippingFee = 9000 * Math.max(1, Math.ceil(totalWeight / 1000));
+    let shippingCourierLabel: CourierLabel = requestedCourierCode ? COURIER_LABELS[requestedCourierCode] : 'JNE';
     let selectedService: string | null = null;
     let selectedServiceEtd: string | null = null;
-    if (hasLiveDestination) {
+    if (hasLiveDestination && totalWeight > 0) {
       try {
-        const costs = await fetchShippingCosts(apiKey, destinationCityId, totalWeight, 'jne');
-        const pick = costs.find(c => c.service === shippingService)
-          ?? costs.reduce<ShippingCost | undefined>((a, b) => (!a || b.cost < a.cost ? b : a), undefined);
+        const query = requestedCourierCode ?? DEFAULT_MULTI_COURIER;
+        const costs = await fetchShippingCosts(apiKey, destinationCityId, totalWeight, query);
+        const pick = (requestedCourierCode && shippingService
+          ? costs.find(c => c.courierCode === requestedCourierCode && c.service === shippingService)
+          : undefined)
+          ?? (shippingService ? costs.find(c => c.service === shippingService) : undefined)
+          ?? costs[0];
         if (pick) {
           shippingFee = pick.cost;
+          shippingCourierLabel = pick.courier;
           selectedService = pick.service;
           selectedServiceEtd = pick.etd;
         }
@@ -1365,7 +1379,7 @@ app.post('/api/orders', requireStoreOrigin, strictLimiter, readCustomerSession, 
           createdAt,
           paymentMethod: 'QRIS',
           paymentDetails: JSON.stringify(paymentDetails),
-          shippingCourier: 'JNE',
+          shippingCourier: shippingCourierLabel,
           trackingNumber: '',
           trackingHistory: JSON.stringify(initialTracking),
           userId
@@ -1421,7 +1435,7 @@ app.post('/api/orders', requireStoreOrigin, strictLimiter, readCustomerSession, 
         <span>Rp ${subtotal.toLocaleString('id-ID')}</span>
       </div>
       <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:10px">
-        <span style="color:#64748b">Estimasi ongkir (JNE)</span>
+        <span style="color:#64748b">Estimasi ongkir (${escapeHtml(shippingCourierLabel)})</span>
         <span>Rp ${shippingFee.toLocaleString('id-ID')}</span>
       </div>
       <div style="display:flex;justify-content:space-between;font-size:15px;font-weight:bold;border-top:1px solid #e2e8f0;padding-top:10px;margin-top:10px">
@@ -1858,9 +1872,7 @@ app.get('/api/shipping/cities', shippingLimiter, async (req, res) => {
   }
 });
 
-type ShippingCost = { service: string; description: string; cost: number; etd: string };
-
-async function fetchShippingCosts(apiKey: string, destination: string, weight: number, courier: string): Promise<ShippingCost[]> {
+async function fetchShippingCosts(apiKey: string, destination: string, weight: number, courier: string): Promise<ShippingOption[]> {
   const response = await fetch('https://rajaongkir.komerce.id/api/v1/calculate/domestic-cost', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'key': apiKey },
@@ -1875,19 +1887,14 @@ async function fetchShippingCosts(apiKey: string, destination: string, weight: n
     signal: AbortSignal.timeout(10000)
   });
   const data = await response.json() as any;
-  if (data.meta?.code && data.meta.code !== 200) {
-    throw new Error(`RajaOngkir error ${data.meta.code}`);
+  if (!response.ok || (data.meta?.code && data.meta.code !== 200)) {
+    throw new Error(`RajaOngkir error ${data.meta?.code || response.status}`);
   }
-  // V2 format: data is array of {service, description, cost, etd}
-  return (data.data || []).map((c: any) => ({
-    service: c.service,
-    description: c.description,
-    cost: c.cost || 0,
-    etd: c.etd || '-'
-  }));
+  const singleFallback = !courier.includes(':') ? (resolveCourierCode(courier) ?? undefined) : undefined;
+  return normalizeShippingCosts(data.data || [], singleFallback);
 }
 
-// POST /api/shipping/calculate — Calculate shipping cost via RajaOngkir
+// POST /api/shipping/calculate — Calculate shipping cost via RajaOngkir (multi-courier & cargo)
 app.post('/api/shipping/calculate', shippingLimiter, async (req, res) => {
   const { destination, weight, courier } = req.body ?? {};
   const apiKey = process.env.RAJAONGKIR_API_KEY;
@@ -1898,20 +1905,14 @@ app.post('/api/shipping/calculate', shippingLimiter, async (req, res) => {
 
   const cleanDest = typeof destination === 'string' || Number.isSafeInteger(destination) ? String(destination).trim() : '';
   const cleanWeight = Number(weight);
-  const courierMap: Record<string, string> = {
-    jne: 'jne',
-    'j&t': 'jne', // RajaOngkir Starter fallback
-    pos: 'pos',
-    tiki: 'tiki',
-  };
-  const courierKey = typeof courier === 'string' ? courierMap[courier.trim().toLowerCase()] : undefined;
+  const courierQuery = resolveCourierQuery(courier === undefined ? 'all' : courier);
 
-  if (!/^\d{1,10}$/.test(cleanDest) || !Number.isSafeInteger(cleanWeight) || cleanWeight < 1 || cleanWeight > 500_000 || !courierKey) {
-    return res.status(400).json({ error: 'Tujuan, berat (1–500.000 g), dan kurir (JNE/POS/TIKI) tidak valid.' });
+  if (!/^\d{1,10}$/.test(cleanDest) || !Number.isSafeInteger(cleanWeight) || cleanWeight < 1 || cleanWeight > 500_000 || !courierQuery) {
+    return res.status(400).json({ error: 'Tujuan, berat (1–500.000 g), dan kurir (JNE/J&T/SiCepat/Lion/POS/TIKI) tidak valid.' });
   }
 
   try {
-    res.json(await fetchShippingCosts(apiKey, cleanDest, cleanWeight, courierKey));
+    res.json(await fetchShippingCosts(apiKey, cleanDest, cleanWeight, courierQuery));
   } catch (error: any) {
     console.error('Error calculating shipping cost:', error.message);
     res.status(502).json({ error: 'Gagal menghitung ongkos kirim dari RajaOngkir.' });

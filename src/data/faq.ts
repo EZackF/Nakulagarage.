@@ -14,11 +14,11 @@ export const STORE_FAQS: FaqItem[] = [
   },
   {
     question: 'Bagaimana alur pembayaran dan konfirmasi ongkir di NakulaGarage?',
-    answer: 'Begitu Anda checkout, stok kami tahan selama 24 jam sambil admin mengecek berat volumetrik dan ongkir final JNE. Setelah ongkir ditetapkan, tautan QRIS Midtrans langsung muncul di halaman Pesanan dan dikirim ke email Anda.',
+    answer: 'Begitu Anda checkout, stok kami tahan selama 24 jam sambil admin mengecek berat volumetrik dan ongkir final (reguler maupun kargo). Setelah ongkir ditetapkan, tautan QRIS Midtrans langsung muncul di halaman Pesanan dan dikirim ke email Anda.',
   },
   {
     question: 'Bagaimana pengiriman dan pengemasan untuk suku cadang berat atau mudah pecah?',
-    answer: 'Kami kirim ke seluruh Indonesia lewat JNE. Barang dikemas dengan bubble wrap tebal dan kardus ganda, serta packing kayu tambahan untuk lampu kaca atau panel bodi. Begitu paket masuk kurir, nomor resinya langsung masuk ke email dan halaman Riwayat Pesanan.',
+    answer: 'Kami kirim ke seluruh Indonesia lewat JNE (termasuk kargo JTR), POS Indonesia (termasuk POS Kargo), Lion Parcel, serta kurir tersedia lainnya. Barang dikemas dengan bubble wrap tebal dan kardus ganda, ditambah packing kayu untuk lampu kaca atau panel bodi. Begitu paket masuk kurir, nomor resinya langsung masuk ke email dan halaman Riwayat Pesanan.',
   },
   {
     question: 'Apakah ada garansi atau kebijakan retur jika barang rusak atau tidak sesuai?',

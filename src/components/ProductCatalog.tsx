@@ -537,8 +537,8 @@ export default function ProductCatalog({
                   <p className="mt-0.5 text-[11px] text-white/60">Kategori part</p>
                 </div>
                 <div>
-                  <p className="font-mono text-base font-bold text-brand-border sm:text-lg">JNE</p>
-                  <p className="mt-0.5 text-[11px] text-white/60">Kirim se-Indonesia</p>
+                  <p className="font-mono text-base font-bold text-brand-border sm:text-lg">Kurir</p>
+                  <p className="mt-0.5 text-[11px] text-white/60">Reguler &amp; kargo</p>
                 </div>
               </div>
               <p className="mt-4 text-[11px] font-mono text-white/55">

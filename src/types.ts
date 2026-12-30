@@ -72,7 +72,7 @@ export interface Order {
     midtrans?: PaymentLink;
     purchaseId?: string;
   };
-  shippingCourier: 'JNE' | 'POS Indonesia' | 'J&T';
+  shippingCourier: 'JNE' | 'POS Indonesia' | 'J&T' | 'SiCepat' | 'Lion Parcel' | 'TIKI';
   trackingNumber: string;
   trackingHistory: TrackingMilestone[];
   createdAt: string;

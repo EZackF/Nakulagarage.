@@ -1065,4 +1065,96 @@ describe('P2 catalog filter, reviews, part requests, and transactional emails', 
     const api404 = await request(app).get('/api/tidak-ada').expect(404);
     expect(api404.body).toEqual({ error: 'Endpoint tidak ditemukan.' });
   });
+
+  it('returns sorted multi-courier & cargo options from /api/shipping/calculate and filters motorcycle JTR tiers', async () => {
+    vi.stubEnv('RAJAONGKIR_API_KEY', 'live-test-key');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(JSON.stringify({
+      meta: { code: 200, status: 'success' },
+      data: [
+        { code: 'jne', service: 'JTR<130', description: 'JNE Trucking Motor', cost: 1900000, etd: '3 day' },
+        { code: 'jne', service: 'REG', description: 'Layanan Reguler', cost: 310000, etd: '3 day' },
+        { code: 'jne', service: 'JTR', description: 'JNE Trucking', cost: 100000, etd: '3 day' },
+        { code: 'pos', service: 'POS KARGO', description: 'Pjb', cost: 87500, etd: '7-14 day' },
+      ],
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+
+    try {
+      const res = await request(app)
+        .post('/api/shipping/calculate')
+        .send({ destination: '4816', weight: 10000, courier: 'all' })
+        .expect(200);
+      expect(res.body).toEqual([
+        {
+          courierCode: 'pos',
+          courier: 'POS Indonesia',
+          service: 'POS KARGO',
+          description: 'Layanan Kargo',
+          cost: 87500,
+          etd: '7–14 hari',
+          isCargo: true,
+        },
+        {
+          courierCode: 'jne',
+          courier: 'JNE',
+          service: 'JTR',
+          description: 'JNE Trucking',
+          cost: 100000,
+          etd: '3 hari',
+          isCargo: true,
+        },
+        {
+          courierCode: 'jne',
+          courier: 'JNE',
+          service: 'REG',
+          description: 'Layanan Reguler',
+          cost: 310000,
+          etd: '3 hari',
+          isCargo: false,
+        },
+      ]);
+      const sentBody = String(fetchSpy.mock.calls[0]?.[1]?.body ?? '');
+      expect(sentBody).toContain('courier=jne%3Ajnt%3Asicepat%3Alion%3Apos');
+    } finally {
+      fetchSpy.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('persists chosen multi-courier cargo service on POST /api/orders and rejects invalid shippingCourier', async () => {
+    vi.stubEnv('RAJAONGKIR_API_KEY', 'live-test-key');
+    vi.stubEnv('JWT_SECRET', 'test-jwt-secret-key-32-chars-min!!');
+    vi.stubEnv('RESEND_API_KEY', 'test-resend-key');
+    vi.stubEnv('BASE_URL', 'https://shop.example');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(JSON.stringify({
+      meta: { code: 200, status: 'success' },
+      data: [
+        { code: 'pos', service: 'Pos Reguler', description: '240', cost: 270000, etd: '4 day' },
+        { code: 'pos', service: 'POS KARGO', description: 'Pjb', cost: 87500, etd: '7-14 day' },
+      ],
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+
+    try {
+      await postCheckout().send(checkout({ shippingCourier: 'kurir-palsu' })).expect(400);
+
+      db.product.findMany.mockResolvedValueOnce([product({ id: 'p1', price: 250000, weight: 5000, stock: 5 })]);
+      const created = await postCheckout().send(checkout({
+        destination_city_id: '4816',
+        destination_city_name: 'Bandung',
+        destination_province: 'Jawa Barat',
+        shippingCourier: 'POS Indonesia',
+        shippingService: 'POS KARGO',
+      })).expect(201);
+
+      expect(created.body).toMatchObject({
+        shippingCourier: 'POS Indonesia',
+        selectedService: 'POS KARGO',
+        shippingFee: 87500,
+        subtotal: 500000,
+        total: 587500,
+      });
+    } finally {
+      fetchSpy.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
 });
