@@ -2036,7 +2036,7 @@ export default function App() {
 
       {/* FOOTER */}
       <footer className={`bg-white border-t border-slate-200 py-8 mt-auto font-mono text-xs ${activeTab === 'auth' ? 'hidden' : ''}`}>
-        <div className="w-full mx-auto px-4 sm:px-6 lg:px-8 xl:px-16 2xl:px-24 flex flex-col md:flex-row justify-between items-center gap-4 text-slate-500 text-center md:text-left">
+        <div className="w-full mx-auto px-4 sm:px-6 md:pr-44 lg:pl-8 xl:pl-16 2xl:pl-24 flex flex-col md:flex-row justify-between items-center gap-4 text-slate-500 text-center md:text-left">
           <div>
             <p className="font-bold text-slate-900 uppercase font-sans">NakulaGarage</p>
           </div>

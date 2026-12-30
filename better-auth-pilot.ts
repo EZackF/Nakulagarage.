@@ -145,7 +145,7 @@ export const betterAuthPilot = betterAuth({
     sendOnSignIn: true,
     async sendVerificationEmail({ user, url }) {
       const href = url.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
-      await sendEmail(user.email, 'Verifikasi email Nakula Garage',
+      await sendEmail(user.email, 'Verifikasi email NakulaGarage',
         `<p><a href="${href}">Verifikasi email</a>, lalu masuk kembali. Abaikan jika kamu tidak meminta ini.</p>`,
         authRequest.getStore()?.verificationReference);
     },

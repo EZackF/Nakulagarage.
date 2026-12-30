@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { LayoutDashboard, ShoppingBag, PlusCircle, Trash2, Edit, DollarSign, Package, CheckSquare, Layers, RefreshCcw, AlertTriangle, Save, X, Camera, MapPin, Phone, Mail, FileText, Bell, ShieldCheck, Search, TrendingUp, BarChart3, Activity, Download, Printer, ClipboardList } from 'lucide-react';
+import { LayoutDashboard, ShoppingBag, PlusCircle, Trash2, Edit, DollarSign, Package, CheckSquare, Layers, RefreshCcw, AlertTriangle, Save, X, Camera, MapPin, Phone, Mail, FileText, Bell, ShieldCheck, Search, TrendingUp, BarChart3, Activity, Download, Printer, ClipboardList, ChevronDown } from 'lucide-react';
 import { Product, Order, SalesMetrics, OrderStatus, PartRequest } from '../types';
 import { SPAREPART_CATEGORIES } from '../data/categories';
 import { toOfficialCategoryLabel } from '../lib/categoryFilter';
@@ -480,7 +480,7 @@ export default function AdminDashboard({
       
       {/* NOTIFIKASI REAL-TIME: Banner Toast Melayang saat ada order baru masuk */}
       {newOrderAlert && (
-        <div className="fixed top-6 right-6 bg-slate-900 border border-amber-500/30 text-white rounded-2xl p-5 shadow-2xl z-50 flex items-start gap-4 max-w-sm">
+        <div className="fixed top-4 left-3 right-3 sm:left-auto sm:top-6 sm:right-6 bg-slate-900 border border-amber-500/30 text-white rounded-2xl p-4 sm:p-5 shadow-2xl z-50 flex items-start gap-3 sm:gap-4 sm:max-w-sm">
           <div className="w-10 h-10 rounded-full bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-500 shrink-0">
             <Bell className="w-5 h-5 text-amber-500 animate-pulse" />
           </div>
@@ -507,46 +507,46 @@ export default function AdminDashboard({
       )}
 
       {/* Admin Subheader & Navigation tabs */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
-        <div>
-          <h2 className="text-lg font-bold text-slate-900 font-sans flex items-center gap-2">
-            <LayoutDashboard className="w-5 h-5 text-brand" /> NakulaGarage Backoffice
+      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white border border-slate-200 rounded-xl p-4 sm:p-5 shadow-sm">
+        <div className="min-w-0">
+          <h2 className="text-base sm:text-lg font-bold text-slate-900 font-sans flex items-center gap-2">
+            <LayoutDashboard className="w-5 h-5 text-brand shrink-0" /> NakulaGarage Backoffice
           </h2>
-          <p className="text-xs text-slate-500">Kelola katalog suku cadang, pantau transaksi &amp; resi kurir, dan proses permintaan part.</p>
+          <p className="text-xs text-slate-500 mt-0.5">Kelola katalog suku cadang, pantau transaksi &amp; resi kurir, dan proses permintaan part.</p>
         </div>
 
-        <div className="flex flex-wrap bg-slate-100 p-1 rounded-lg border border-slate-200 self-stretch md:self-auto">
+        <div className="grid grid-cols-2 sm:inline-flex gap-1 bg-slate-100 p-1 rounded-lg border border-slate-200 w-full md:w-auto">
           <button
             onClick={() => setActiveTab('overview')}
-            className={`flex-1 md:flex-initial px-4 py-2 rounded-md text-xs font-mono font-bold transition flex items-center gap-1.5 cursor-pointer ${
+            className={`min-h-10 sm:min-h-9 px-3 sm:px-4 rounded-md text-xs font-mono font-bold transition flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap ${
               activeTab === 'overview' ? 'bg-brand text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            <Layers className="w-3.5 h-3.5" /> Overview
+            <Layers className="w-3.5 h-3.5 shrink-0" /> Overview
           </button>
           <button
             onClick={() => setActiveTab('orders')}
-            className={`flex-1 md:flex-initial px-4 py-2 rounded-md text-xs font-mono font-bold transition flex items-center gap-1.5 cursor-pointer ${
+            className={`min-h-10 sm:min-h-9 px-3 sm:px-4 rounded-md text-xs font-mono font-bold transition flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap ${
               activeTab === 'orders' ? 'bg-brand text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            <ShoppingBag className="w-3.5 h-3.5" /> Transaksi ({orders.length})
+            <ShoppingBag className="w-3.5 h-3.5 shrink-0" /> Transaksi ({orders.length})
           </button>
           <button
             onClick={() => setActiveTab('inventory')}
-            className={`flex-1 md:flex-initial px-4 py-2 rounded-md text-xs font-mono font-bold transition flex items-center gap-1.5 cursor-pointer ${
+            className={`min-h-10 sm:min-h-9 px-3 sm:px-4 rounded-md text-xs font-mono font-bold transition flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap ${
               activeTab === 'inventory' ? 'bg-brand text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            <Package className="w-3.5 h-3.5" /> Stok & Katalog
+            <Package className="w-3.5 h-3.5 shrink-0" /> Stok &amp; Katalog
           </button>
           <button
             onClick={() => setActiveTab('requests')}
-            className={`flex-1 md:flex-initial px-4 py-2 rounded-md text-xs font-mono font-bold transition flex items-center gap-1.5 cursor-pointer ${
+            className={`min-h-10 sm:min-h-9 px-3 sm:px-4 rounded-md text-xs font-mono font-bold transition flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap ${
               activeTab === 'requests' ? 'bg-brand text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            <ClipboardList className="w-3.5 h-3.5" /> Request Part
+            <ClipboardList className="w-3.5 h-3.5 shrink-0" /> Request Part
           </button>
         </div>
       </div>
@@ -624,12 +624,12 @@ export default function AdminDashboard({
               {salesWeekly.length === 0 ? (
                 <p className="text-xs text-slate-400 italic py-8 text-center">Belum ada data penjualan mingguan.</p>
               ) : (
-                <ResponsiveContainer width="100%" height={280}>
-                  <LineChart data={salesWeekly} margin={{ top: 5, right: 20, left: 20, bottom: 5 }}>
+                <ResponsiveContainer width="100%" height={260}>
+                  <LineChart data={salesWeekly} margin={{ top: 5, right: 4, left: 0, bottom: 5 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
                     <XAxis dataKey="name" tick={{ fontSize: 10, fill: '#64748b' }} axisLine={{ stroke: '#e2e8f0' }} tickLine={false} />
-                    <YAxis yAxisId="left" tick={{ fontSize: 10, fill: '#64748b' }} axisLine={false} tickLine={false} tickFormatter={(val) => `Rp ${(val/1000).toFixed(0)}k`} />
-                    <YAxis yAxisId="right" orientation="right" allowDecimals={false} tick={{ fontSize: 10, fill: '#3b82f6' }} axisLine={false} tickLine={false} />
+                    <YAxis yAxisId="left" width={54} tick={{ fontSize: 10, fill: '#64748b' }} axisLine={false} tickLine={false} tickFormatter={(val) => `Rp ${(val/1000).toFixed(0)}k`} />
+                    <YAxis yAxisId="right" width={26} orientation="right" allowDecimals={false} tick={{ fontSize: 10, fill: '#3b82f6' }} axisLine={false} tickLine={false} />
                     <Tooltip 
                       contentStyle={{ backgroundColor: '#1e293b', border: 'none', borderRadius: '8px', color: 'white' }}
                       formatter={(value, name) =>
@@ -676,12 +676,12 @@ export default function AdminDashboard({
               {salesMonthly.length === 0 ? (
                 <p className="text-xs text-slate-400 italic py-8 text-center">Belum ada data penjualan bulanan.</p>
               ) : (
-                <ResponsiveContainer width="100%" height={280}>
-                  <BarChart data={salesMonthly} margin={{ top: 5, right: 20, left: 20, bottom: 5 }}>
+                <ResponsiveContainer width="100%" height={260}>
+                  <BarChart data={salesMonthly} margin={{ top: 5, right: 4, left: 0, bottom: 5 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
                     <XAxis dataKey="name" tick={{ fontSize: 10, fill: '#64748b' }} axisLine={{ stroke: '#e2e8f0' }} tickLine={false} />
-                    <YAxis yAxisId="left" tick={{ fontSize: 10, fill: '#64748b' }} axisLine={false} tickLine={false} tickFormatter={(val) => `Rp ${(val/1000000).toFixed(1)}M`} />
-                    <YAxis yAxisId="right" orientation="right" allowDecimals={false} tick={{ fontSize: 10, fill: '#3b82f6' }} axisLine={false} tickLine={false} />
+                    <YAxis yAxisId="left" width={54} tick={{ fontSize: 10, fill: '#64748b' }} axisLine={false} tickLine={false} tickFormatter={(val) => `Rp ${(val/1000000).toFixed(1)}M`} />
+                    <YAxis yAxisId="right" width={26} orientation="right" allowDecimals={false} tick={{ fontSize: 10, fill: '#3b82f6' }} axisLine={false} tickLine={false} />
                     <Tooltip 
                       contentStyle={{ backgroundColor: '#1e293b', border: 'none', borderRadius: '8px', color: 'white' }}
                       formatter={(value, name) =>
@@ -709,8 +709,8 @@ export default function AdminDashboard({
               {salesYearly.length === 0 ? (
                 <p className="text-xs text-slate-400 italic py-8 text-center">Belum ada data penjualan tahunan.</p>
               ) : (
-                <ResponsiveContainer width="100%" height={280}>
-                  <AreaChart data={salesYearly} margin={{ top: 5, right: 30, left: 20, bottom: 5 }}>
+                <ResponsiveContainer width="100%" height={260}>
+                  <AreaChart data={salesYearly} margin={{ top: 5, right: 8, left: 0, bottom: 5 }}>
                     <defs>
                       <linearGradient id="colorRevenue" x1="0" y1="0" x2="0" y2="1">
                         <stop offset="5%" stopColor="var(--color-brand)" stopOpacity={0.3}/>
@@ -719,7 +719,7 @@ export default function AdminDashboard({
                     </defs>
                     <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
                     <XAxis dataKey="name" tick={{ fontSize: 10, fill: '#64748b' }} axisLine={{ stroke: '#e2e8f0' }} tickLine={false} />
-                    <YAxis tick={{ fontSize: 10, fill: '#64748b' }} axisLine={false} tickLine={false} tickFormatter={(val) => `Rp ${(val/1000000).toFixed(1)}M`} />
+                    <YAxis width={54} tick={{ fontSize: 10, fill: '#64748b' }} axisLine={false} tickLine={false} tickFormatter={(val) => `Rp ${(val/1000000).toFixed(1)}M`} />
                     <Tooltip 
                       contentStyle={{ backgroundColor: '#1e293b', border: 'none', borderRadius: '8px', color: 'white' }}
                       formatter={(value) => [`Rp ${Number(value ?? 0).toLocaleString('id-ID')}`, 'Omset']}
@@ -755,9 +755,9 @@ export default function AdminDashboard({
                     const pct = (item.revenue / maxRevenue) * 100;
                     return (
                       <div key={idx} className="flex flex-col gap-1">
-                        <div className="flex justify-between items-center text-xs">
-                          <span className="text-slate-800 font-medium truncate max-w-[240px]">{item.name}</span>
-                          <span className="text-brand font-mono font-bold">Rp {(item?.revenue ?? 0).toLocaleString('id-ID')}</span>
+                        <div className="flex justify-between items-center gap-3 text-xs">
+                          <span className="text-slate-800 font-medium truncate min-w-0 flex-1">{item.name}</span>
+                          <span className="text-brand font-mono font-bold shrink-0">Rp {(item?.revenue ?? 0).toLocaleString('id-ID')}</span>
                         </div>
                         <div className="flex items-center gap-3">
                           <div className="flex-1 h-2 bg-slate-100 rounded-full overflow-hidden">
@@ -783,13 +783,13 @@ export default function AdminDashboard({
                   <p className="text-xs text-emerald-600 italic py-8 text-center">Seluruh persediaan suku cadang dalam kondisi aman.</p>
                 ) : (
                   lowStockProducts.map(p => (
-                    <div key={p.id} className="flex justify-between items-center bg-slate-50 p-3 rounded-lg border border-slate-100 font-mono text-xs">
-                      <div>
-                        <p className="text-slate-800 font-medium">{p.name}</p>
-                        <p className="text-[10px] text-slate-400 mt-1">Part No: {p.partNumber}</p>
+                    <div key={p.id} className="flex justify-between items-center gap-3 bg-slate-50 p-3 rounded-lg border border-slate-100 font-mono text-xs">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-slate-800 font-medium break-words">{p.name}</p>
+                        <p className="text-[10px] text-slate-400 mt-1 break-all">Part No: {p.partNumber}</p>
                       </div>
-                      <div className="text-right">
-                        <span className="px-2 py-0.5 bg-red-50 border border-red-200 text-brand font-bold rounded">
+                      <div className="text-right shrink-0">
+                        <span className="px-2 py-0.5 bg-red-50 border border-red-200 text-brand font-bold rounded whitespace-nowrap">
                           Sisa: {p.stock} pcs
                         </span>
                       </div>
@@ -804,46 +804,118 @@ export default function AdminDashboard({
 
       {/* Tab 2: Orders List */}
       {activeTab === 'orders' && (
-        <div className="feature-enter bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
-          <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-3 mb-4">
+        <div className="feature-enter bg-white border border-slate-200 rounded-xl p-4 sm:p-5 shadow-sm">
+          <div className="flex flex-col lg:flex-row justify-between lg:items-center gap-3 mb-4">
             <div>
               <h3 className="text-sm font-bold text-slate-900 font-sans uppercase tracking-wider">Daftar Transaksi Suku Cadang</h3>
               <p className="text-xs font-mono text-slate-500">Menampilkan {filteredOrders.length} dari {orders.length} transaksi</p>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="relative">
-                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
+            <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2">
+              <div className="relative flex-1 sm:flex-initial sm:w-56">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
                 <input
                   type="search"
                   value={orderSearch}
                   onChange={e => { setOrderSearch(e.target.value); setOrderPage(1); }}
                   placeholder="Cari ID, nama, email, resi..."
-                  className="pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono text-slate-800 focus:border-brand focus:outline-none"
+                  className="w-full min-h-10 sm:h-9 pl-8 pr-3 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono text-slate-800 focus:border-brand focus:outline-none"
                 />
               </div>
-              <select
-                aria-label="Filter status transaksi"
-                value={orderStatusFilter}
-                onChange={e => { setOrderStatusFilter(e.target.value); setOrderPage(1); }}
-                className="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono text-slate-800 focus:border-brand focus:outline-none"
-              >
-                <option value="">Semua Status</option>
-                {(['Pending', 'Paid', 'Processing', 'Shipped', 'Delivered', 'Cancelled', 'Expired'] as const).map(s => (
-                  <option key={s} value={s}>{s}</option>
-                ))}
-              </select>
-              <button
-                type="button"
-                disabled={filteredOrders.length === 0}
-                onClick={() => downloadOrdersCsv(filteredOrders)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 disabled:opacity-50 cursor-pointer"
-              >
-                <Download className="w-3.5 h-3.5" /> Ekspor CSV
-              </button>
+              <div className="flex items-center gap-2">
+                <div className="relative flex-1 sm:flex-initial">
+                  <select
+                    aria-label="Filter status transaksi"
+                    value={orderStatusFilter}
+                    onChange={e => { setOrderStatusFilter(e.target.value); setOrderPage(1); }}
+                    className="w-full appearance-none min-h-10 sm:h-9 pl-3 pr-8 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono text-slate-800 focus:border-brand focus:outline-none cursor-pointer"
+                  >
+                    <option value="">Semua Status</option>
+                    {(['Pending', 'Paid', 'Processing', 'Shipped', 'Delivered', 'Cancelled', 'Expired'] as const).map(s => (
+                      <option key={s} value={s}>{s}</option>
+                    ))}
+                  </select>
+                  <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+                </div>
+                <button
+                  type="button"
+                  disabled={filteredOrders.length === 0}
+                  onClick={() => downloadOrdersCsv(filteredOrders)}
+                  className="inline-flex min-h-10 sm:h-9 items-center justify-center gap-1.5 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 disabled:opacity-50 cursor-pointer shrink-0"
+                >
+                  <Download className="w-3.5 h-3.5" /> Ekspor CSV
+                </button>
+              </div>
             </div>
           </div>
 
-          <div className="overflow-x-auto">
+          {/* Mobile Orders Card List */}
+          <div className="md:hidden flex flex-col gap-3">
+            {pagedOrders.length === 0 ? (
+              <p className="py-8 text-center text-xs font-mono text-slate-400 italic">Tidak ada transaksi yang cocok.</p>
+            ) : (
+              pagedOrders.map((o) => (
+                <div key={o.id} className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2.5 text-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-mono font-bold text-slate-900 break-all">{o.id}</p>
+                      <p className="font-bold text-slate-800 mt-0.5">{o.customerName}</p>
+                      <p className="text-[11px] font-mono text-slate-500 break-all">{o.customerEmail}</p>
+                    </div>
+                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold shrink-0 ${
+                      o.status === 'Delivered'
+                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                        : o.status === 'Shipped'
+                        ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                        : o.status === 'Pending'
+                        ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                        : 'bg-slate-100 text-slate-700 border border-slate-200'
+                    }`}>
+                      {o.status === 'Cancelled' ? 'Dibatalkan' : o.status === 'Expired' ? 'Lewat Batas Bayar' : o.status}
+                    </span>
+                  </div>
+                  <div className="text-slate-600 space-y-0.5 border-y border-slate-200/80 py-2">
+                    {o.items.map((item, idx) => (
+                      <p key={idx} className="truncate">• {item.product.name} (x{item.quantity})</p>
+                    ))}
+                  </div>
+                  <div className="flex items-center justify-between gap-2 font-mono">
+                    <div className="min-w-0">
+                      <span className="text-slate-700 font-bold">{o.shippingCourier}</span>
+                      <span className="block text-[10px] text-slate-500 truncate">{o.trackingNumber || 'Menunggu pickup'}</span>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <p className="text-brand font-bold text-sm">Rp {(o.total ?? 0).toLocaleString('id-ID')}</p>
+                      <p className="text-[10px] text-slate-500">{o.paymentMethod}</p>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 pt-1">
+                    <button
+                      onClick={() => setViewingOrder(o)}
+                      className="min-h-10 bg-slate-900 hover:bg-slate-800 text-white font-sans text-xs font-bold px-3 rounded-lg transition cursor-pointer flex items-center justify-center gap-1.5"
+                    >
+                      <FileText className="w-3.5 h-3.5" /> Lihat Formulir
+                    </button>
+                    {o.status !== 'Cancelled' && o.status !== 'Expired' && !(o.status === 'Pending' && o.paymentDetails?.midtrans) && (
+                      <button
+                        onClick={() => {
+                          setUpdatingOrderId(o.id);
+                          setOrderStatusVal(o.status === 'Pending' && o.paymentMethod === 'QRIS' ? 'Cancelled' : o.status);
+                          setOrderLocVal('');
+                          setOrderDescVal('');
+                          setOrderTrackingVal(o.trackingNumber || '');
+                        }}
+                        className="min-h-10 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 font-sans text-xs font-semibold px-3 rounded-lg transition cursor-pointer"
+                      >
+                        {o.status === 'Pending' && o.paymentMethod === 'QRIS' ? 'Batalkan pesanan' : 'Ubah Status Manual'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs font-mono">
               <thead>
                 <tr className="border-b border-slate-200 text-slate-500 uppercase tracking-wider">
@@ -950,13 +1022,13 @@ export default function AdminDashboard({
 
       {/* Tab 4: Part Requests (FeatureSuggestion) */}
       {activeTab === 'requests' && (
-        <div className="feature-enter bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
-          <div className="flex justify-between items-center mb-4">
-            <div>
+        <div className="feature-enter bg-white border border-slate-200 rounded-xl p-4 sm:p-5 shadow-sm">
+          <div className="flex flex-wrap justify-between items-center gap-2 mb-4">
+            <div className="min-w-0">
               <h3 className="text-sm font-bold text-slate-900 font-sans uppercase tracking-wider">Permintaan Cari Part Pelanggan</h3>
-              <p className="text-xs text-slate-500 mt-0.5">Daftar part OEM/klasik yang diminta pelanggan dari katalog.</p>
+              <p className="text-xs text-slate-500 mt-0.5">Daftar part yang diminta pelanggan dari katalog.</p>
             </div>
-            <span className="text-xs font-mono text-slate-500">{partRequests.length} permintaan</span>
+            <span className="text-xs font-mono text-slate-500 shrink-0">{partRequests.length} permintaan</span>
           </div>
           {loadingRequests ? (
             <p className="py-10 text-center text-xs font-mono text-slate-400">Memuat permintaan part...</p>
@@ -966,19 +1038,19 @@ export default function AdminDashboard({
             <div className="space-y-3">
               {partRequests.map(req => (
                 <div key={req.id} className="rounded-xl border border-slate-200 bg-slate-50 p-4 flex flex-col sm:flex-row justify-between gap-3 text-xs">
-                  <div className="space-y-1">
-                    <p className="font-bold text-slate-900 text-sm">{req.partName}</p>
-                    <p className="font-mono text-slate-600">{req.brand} · {req.model}</p>
-                    <p className="text-slate-700">Kontak: <span className="font-semibold">{req.contactInfo}</span></p>
-                    {req.notes && <p className="text-slate-600">{req.notes}</p>}
+                  <div className="space-y-1 min-w-0 flex-1">
+                    <p className="font-bold text-slate-900 text-sm break-words">{req.partName}</p>
+                    <p className="font-mono text-slate-600 break-words">{req.brand} · {req.model}</p>
+                    <p className="text-slate-700 break-all">Kontak: <span className="font-semibold">{req.contactInfo}</span></p>
+                    {req.notes && <p className="text-slate-600 break-words">{req.notes}</p>}
                     <p className="text-[10px] font-mono text-slate-400">{new Date(req.createdAt).toLocaleString('id-ID')}</p>
                   </div>
-                  <div className="shrink-0 self-start">
+                  <div className="shrink-0 w-full sm:w-auto sm:self-start">
                     <select
                       aria-label={`Status permintaan ${req.partName}`}
                       value={req.status}
                       onChange={e => void updatePartRequestStatus(req.id, e.target.value as PartRequest['status'])}
-                      className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-mono font-bold text-slate-800 focus:border-brand focus:outline-none"
+                      className="w-full sm:w-auto min-h-10 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-mono font-bold text-slate-800 focus:border-brand focus:outline-none"
                     >
                       <option value="pending">pending</option>
                       <option value="planned">planned</option>
@@ -997,63 +1069,67 @@ export default function AdminDashboard({
       {activeTab === 'inventory' && (
         <div className="feature-enter flex flex-col gap-6">
           {/* Full-width catalog table header */}
-          <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+          <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 shadow-sm flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
             <div>
               <h3 className="text-base font-bold text-slate-900 font-sans uppercase tracking-wider flex items-center gap-1.5">
-                <Package className="w-5 h-5 text-brand" /> Katalog Inventori
+                <Package className="w-5 h-5 text-brand shrink-0" /> Katalog Inventori
               </h3>
-              <p className="text-xs text-slate-500 mt-1">Kelola stok, detail suku cadang, unggah foto, dan kecocokan model retro.</p>
+              <p className="text-xs text-slate-500 mt-1">Kelola stok, detail suku cadang, unggah foto, dan kecocokan model mobil.</p>
             </div>
             <button
               onClick={() => {
                 resetForm();
                 setIsAddingNew(true);
               }}
-              className="px-5 py-3 bg-brand hover:bg-brand-hover text-white text-xs font-bold uppercase tracking-wider rounded-xl transition flex items-center gap-2 cursor-pointer self-stretch sm:self-auto justify-center"
+              className="min-h-11 px-5 py-3 bg-brand hover:bg-brand-hover text-white text-xs font-bold uppercase tracking-wider rounded-xl transition flex items-center gap-2 cursor-pointer self-stretch sm:self-auto justify-center"
             >
               <PlusCircle className="w-4 h-4" /> Tambah Suku Cadang Baru
             </button>
           </div>
 
           {/* Search & Filter Bar */}
-          <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-col sm:flex-row gap-4">
+          <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-col sm:flex-row gap-3 sm:gap-4">
             <div className="flex-1 relative">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
               <input
                 type="text"
                 placeholder="Cari nama, part number, kategori..."
                 value={productSearch}
                 onChange={(e) => setProductSearch(e.target.value)}
-                className="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm font-mono text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/10 transition-all"
+                className="w-full min-h-10 pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm font-mono text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/10 transition-all"
               />
             </div>
-            <select
-              value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
-              className="sm:w-48 px-4 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm font-mono text-slate-800 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/10 transition-all"
-            >
-              <option value="">Semua Kategori</option>
-              {Array.from(new Set(products.map(p => p.category))).map(cat => (
-                <option key={cat} value={cat}>{cat}</option>
-              ))}
-            </select>
+            <div className="relative w-full sm:w-52">
+              <select
+                aria-label="Filter kategori inventori"
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+                className="w-full appearance-none min-h-10 pl-3.5 pr-9 bg-slate-50 border border-slate-200 rounded-lg text-sm font-mono text-slate-800 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/10 transition-all cursor-pointer"
+              >
+                <option value="">Semua Kategori</option>
+                {Array.from(new Set(products.map(p => p.category))).map(cat => (
+                  <option key={cat} value={cat}>{cat}</option>
+                ))}
+              </select>
+              <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" aria-hidden="true" />
+            </div>
           </div>
 
           {/* Full-width Product list table */}
-          <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
-            <div className="flex justify-between items-center mb-4 pb-3 border-b border-slate-100">
+          <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 shadow-sm">
+            <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-1 mb-4 pb-3 border-b border-slate-100">
               <h4 className="text-xs font-mono font-bold text-slate-500 uppercase">DAFTAR AKTIF INVENTORI ({filteredProducts.length} ITEM)</h4>
-              <span className="text-[11px] text-slate-400 font-mono italic">Pencet ikon ubah/hapus di kanan untuk mengelola item</span>
+              <span className="hidden sm:inline text-[11px] text-slate-400 font-mono italic">Pencet ikon ubah/hapus di kanan untuk mengelola item</span>
             </div>
             
-            <div data-lenis-prevent className="overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch] max-h-[600px] pr-2">
+            <div data-lenis-prevent className="sm:overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch] sm:max-h-[600px] sm:pr-2">
               <div className="flex flex-col gap-3">
                 {filteredProducts.length === 0 ? (
                   <p className="text-xs text-slate-400 italic py-12 text-center font-mono">Tidak ada suku cadang yang cocok dengan filter.</p>
                 ) : (
                   filteredProducts.map((p) => (
-                    <div key={p.id} className="bg-slate-50 border border-slate-200 hover:border-slate-300 rounded-xl p-4 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 transition">
-                      <div className="flex items-center gap-4">
+                    <div key={p.id} className="bg-slate-50 border border-slate-200 hover:border-slate-300 rounded-xl p-3.5 sm:p-4 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3.5 sm:gap-4 transition">
+                      <div className="flex items-start sm:items-center gap-3 sm:gap-4 min-w-0 w-full sm:flex-1">
                         <div className="relative shrink-0">
                           <img
                             src={p.image}
@@ -1067,44 +1143,46 @@ export default function AdminDashboard({
                             </span>
                           )}
                         </div>
-                        <div>
-                          <div className="flex flex-wrap items-center gap-2">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <span className="px-1.5 py-0.5 bg-red-50 text-brand font-mono font-bold text-[9px] border border-red-100 rounded">
                               {p.category}
                             </span>
-                            <span className="font-mono text-[10px] text-slate-500 font-bold bg-white px-1.5 py-0.5 rounded border border-slate-200">
+                            <span className="font-mono text-[10px] text-slate-500 font-bold bg-white px-1.5 py-0.5 rounded border border-slate-200 break-all max-w-full">
                               Part OEM: {p.partNumber}
                             </span>
                           </div>
-                          <h4 className="font-bold text-slate-900 text-sm mt-1.5 font-sans leading-tight">{p.name}</h4>
-                          <p className="text-[11px] font-mono text-slate-500 mt-1">
-                            Kecocokan: <span className="text-slate-700 font-semibold">{p.compatibility}</span>
+                          <h4 className="font-bold text-slate-900 text-sm mt-1.5 font-sans leading-tight break-words">{p.name}</h4>
+                          <p className="text-[11px] font-mono text-slate-500 mt-1 break-words">
+                            Kecocokan: <span className="text-slate-700 font-semibold">{p.compatibility || '-'}</span>
                           </p>
                         </div>
                       </div>
 
-                      <div className="flex items-center justify-between sm:justify-end gap-6 w-full sm:w-auto font-mono text-xs">
-                        <div className="text-left sm:text-right">
+                      <div className="flex items-center justify-between sm:justify-end gap-4 sm:gap-6 w-full sm:w-auto font-mono text-xs pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-200/70">
+                        <div className="text-left sm:text-right min-w-0">
                           <p className="text-brand font-bold text-sm">Rp {(p?.price ?? 0).toLocaleString('id-ID')}</p>
                           <p className={`text-[10px] mt-1 ${p.stock <= 5 ? 'text-brand font-bold' : 'text-slate-500'}`}>
                             Stok: <span className="font-bold">{p.stock}</span> pcs • Berat: {p.weight}g
                           </p>
                           <p className="text-[9px] text-slate-400 font-mono mt-0.5">
-                            Ukuran: {p.length || 0} x {p.width || 0} x {p.height || 0} cm
+                            Ukuran: {p.length || 0} × {p.width || 0} × {p.height || 0} cm
                           </p>
                         </div>
 
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 shrink-0">
                           <button
                             onClick={() => handleEditClick(p)}
-                            className="p-2.5 bg-white border border-slate-200 text-slate-600 hover:border-brand hover:text-brand rounded-lg transition cursor-pointer shadow-xs"
+                            aria-label={`Ubah ${p.name}`}
+                            className="min-h-10 min-w-10 grid place-items-center bg-white border border-slate-200 text-slate-600 hover:border-brand hover:text-brand rounded-lg transition cursor-pointer shadow-xs"
                             title="Ubah Suku Cadang"
                           >
                             <Edit className="w-4 h-4" />
                           </button>
                           <button
                             onClick={() => handleDeleteClick(p)}
-                            className="p-2.5 bg-white border border-slate-200 text-red-600 hover:border-red-400 hover:bg-red-50 rounded-lg transition cursor-pointer shadow-xs"
+                            aria-label={`Hapus ${p.name}`}
+                            className="min-h-10 min-w-10 grid place-items-center bg-white border border-slate-200 text-red-600 hover:border-red-400 hover:bg-red-50 rounded-lg transition cursor-pointer shadow-xs"
                             title="Hapus Suku Cadang"
                           >
                             <Trash2 className="w-4 h-4" />
@@ -1120,14 +1198,14 @@ export default function AdminDashboard({
 
           {/* DEDICATED FULL FOCUS MODAL FOR ADDING & EDITING PRODUCTS */}
           {isAddingNew && (
-            <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-md flex items-center justify-center p-3 sm:p-6 z-50 overflow-hidden">
-              <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-5xl max-h-[calc(100dvh-1.5rem)] shadow-2xl flex flex-col min-h-0">
+            <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-md flex items-center justify-center p-2.5 sm:p-6 z-50 overflow-hidden">
+              <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-5xl max-h-[calc(100dvh-1.25rem)] shadow-2xl flex flex-col min-h-0">
                 {/* Modal Header */}
-                <div className="p-6 border-b border-slate-200 flex justify-between items-center bg-slate-50 rounded-t-2xl">
-                  <div>
-                    <h3 className="text-base font-bold text-slate-900 uppercase tracking-wider flex items-center gap-2">
-                      {isEditing ? <Edit className="w-5 h-5 text-brand" /> : <PlusCircle className="w-5 h-5 text-brand" />}
-                      {isEditing ? 'Ubah Informasi Suku Cadang' : 'Tambahkan Suku Cadang Baru'}
+                <div className="p-4 sm:p-6 border-b border-slate-200 flex justify-between items-start gap-3 bg-slate-50 rounded-t-2xl">
+                  <div className="min-w-0">
+                    <h3 className="text-sm sm:text-base font-bold text-slate-900 uppercase tracking-wider flex items-center gap-2">
+                      {isEditing ? <Edit className="w-5 h-5 text-brand shrink-0" /> : <PlusCircle className="w-5 h-5 text-brand shrink-0" />}
+                      <span className="break-words">{isEditing ? 'Ubah Informasi Suku Cadang' : 'Tambahkan Suku Cadang Baru'}</span>
                     </h3>
                     <p className="text-xs text-slate-500 mt-1">Input detail spesifikasi, harga, stok, dan kecocokan suku cadang mobil.</p>
                   </div>
@@ -1135,15 +1213,15 @@ export default function AdminDashboard({
                     type="button"
                     aria-label="Tutup form produk"
                     onClick={resetForm}
-                    className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition cursor-pointer"
+                    className="min-h-10 min-w-10 grid place-items-center text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition cursor-pointer shrink-0"
                   >
                     <X className="w-5 h-5" />
                   </button>
                 </div>
 
                 {/* Modal Content Form */}
-                <form onSubmit={handleProductSubmit} data-lenis-prevent className="min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch] p-6 sm:p-8">
-                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+                <form onSubmit={handleProductSubmit} data-lenis-prevent className="min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch] p-4 sm:p-8">
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8">
                     
                     {/* Left Column: Multi-Photo Finder Uploader (5 Cols) */}
                     <div className="lg:col-span-5 flex flex-col gap-4">
@@ -1254,22 +1332,22 @@ export default function AdminDashboard({
                       </div>
 
                       {/* Price and Stock */}
-                      <div className="grid grid-cols-2 gap-4">
-                        <div className="flex flex-col gap-1">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div className="flex flex-col gap-1 min-w-0">
                           <label className="text-slate-800 font-bold font-mono">Harga (Rupiah) *</label>
                           <div className="relative">
-                            <span className="absolute left-3 top-2 text-slate-400 font-sans font-bold">Rp</span>
+                            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 font-sans font-bold">Rp</span>
                             <input
                               type="number"
                               required
                               value={formPrice}
                               onChange={(e) => setFormPrice(e.target.value)}
                               placeholder="Contoh: 1200000"
-                              className="w-full bg-slate-50 border border-slate-200 rounded-lg pl-9 pr-3 py-2 text-slate-800 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand transition font-mono font-bold"
+                              className="w-full min-h-10 bg-slate-50 border border-slate-200 rounded-lg pl-9 pr-3 py-2 text-slate-800 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand transition font-mono font-bold"
                             />
                           </div>
                         </div>
-                        <div className="flex flex-col gap-1">
+                        <div className="flex flex-col gap-1 min-w-0">
                           <label className="text-slate-800 font-bold font-mono">Stok Persediaan *</label>
                           <input
                             type="number"
@@ -1277,27 +1355,27 @@ export default function AdminDashboard({
                             value={formStock}
                             onChange={(e) => setFormStock(e.target.value)}
                             placeholder="Contoh: 10"
-                            className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand transition font-mono font-bold"
+                            className="w-full min-h-10 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand transition font-mono font-bold"
                           />
                         </div>
                       </div>
 
                       {/* DITAMBAHKAN: Kondisi Barang & Diskon Special Deals */}
-                      <div className="grid grid-cols-2 gap-4">
-                        <div className="flex flex-col gap-1">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div className="flex flex-col gap-1 min-w-0">
                           <label className="text-slate-800 font-bold font-mono">Kondisi Barang *</label>
                           <select
                             required
                             value={formCondition}
                             onChange={(e) => setFormCondition(e.target.value as 'New' | 'Used' | 'NOS')}
-                            className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand transition font-sans text-xs"
+                            className="w-full min-h-10 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand transition font-sans text-xs"
                           >
                             <option value="New">Baru (New)</option>
                             <option value="Used">Bekas (Used)</option>
                             <option value="NOS">NOS (New Old Stock)</option>
                           </select>
                         </div>
-                        <div className="flex flex-col gap-1">
+                        <div className="flex flex-col gap-1 min-w-0">
                           <label className="text-slate-800 font-bold font-mono">Diskon Special Deals (%)</label>
                           <div className="relative">
                             <input
@@ -1307,9 +1385,9 @@ export default function AdminDashboard({
                               value={formDiscountPercent}
                               onChange={(e) => setFormDiscountPercent(e.target.value)}
                               placeholder="Contoh: 15 (kosongkan jika tidak diskon)"
-                              className="w-full bg-slate-50 border border-slate-200 rounded-lg pl-3 pr-8 py-2 text-slate-800 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand transition font-mono font-bold"
+                              className="w-full min-h-10 bg-slate-50 border border-slate-200 rounded-lg pl-3 pr-8 py-2 text-slate-800 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand transition font-mono font-bold"
                             />
-                            <span className="absolute right-3 top-2 text-slate-400 font-mono text-[10px]">%</span>
+                            <span className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 font-mono text-[10px]">%</span>
                           </div>
                           <span className="text-[10px] text-slate-400 mt-0.5">
                             Isi 0 atau kosongkan untuk harga normal. Isi &gt; 0 supaya suku cadang otomatis tampil di bagian "Special Deals Parts" di katalog.
@@ -1318,18 +1396,18 @@ export default function AdminDashboard({
                       </div>
 
                       {/* Part Number and Weight */}
-                      <div className="grid grid-cols-2 gap-4">
-                        <div className="flex flex-col gap-1">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div className="flex flex-col gap-1 min-w-0">
                           <label className="text-slate-800 font-bold font-mono">Part Number</label>
                           <input
                             type="text"
                             value={formPartNumber}
                             onChange={(e) => setFormPartNumber(e.target.value)}
                             placeholder="Contoh: 81510-12160"
-                            className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand transition font-mono"
+                            className="w-full min-h-10 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand transition font-mono"
                           />
                         </div>
-                        <div className="flex flex-col gap-1">
+                        <div className="flex flex-col gap-1 min-w-0">
                           <label className="text-slate-800 font-bold font-mono">Estimasi Berat Suku Cadang (Gram) *</label>
                           <div className="relative">
                             <input
@@ -1338,9 +1416,9 @@ export default function AdminDashboard({
                               value={formWeight}
                               onChange={(e) => setFormWeight(e.target.value)}
                               placeholder="Contoh: 1200"
-                              className="w-full bg-slate-50 border border-slate-200 rounded-lg pl-3 pr-12 py-2 text-slate-800 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand transition font-mono"
+                              className="w-full min-h-10 bg-slate-50 border border-slate-200 rounded-lg pl-3 pr-12 py-2 text-slate-800 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand transition font-mono"
                             />
-                            <span className="absolute right-3 top-2 text-slate-400 font-mono text-[10px]">Gram</span>
+                            <span className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 font-mono text-[10px]">Gram</span>
                           </div>
                         </div>
                       </div>
@@ -1385,8 +1463,8 @@ export default function AdminDashboard({
                       </fieldset>
 
                       {/* DITAMBAHKAN: Kolom Input Baru untuk Dimensi Suku Cadang (Panjang, Lebar, Tinggi) */}
-                      <div className="grid grid-cols-3 gap-3">
-                        <div className="flex flex-col gap-1">
+                      <div className="grid grid-cols-3 gap-2 sm:gap-3">
+                        <div className="flex flex-col gap-1 min-w-0">
                           <label className="text-slate-800 font-bold font-mono">Panjang *</label>
                           <div className="relative">
                             <input
@@ -1394,13 +1472,13 @@ export default function AdminDashboard({
                               required
                               value={formLength}
                               onChange={(e) => setFormLength(e.target.value)}
-                              placeholder="cm"
-                              className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-brand transition font-mono"
+                              placeholder="0"
+                              className="w-full min-h-10 bg-slate-50 border border-slate-200 rounded-lg pl-2.5 pr-7 py-2 text-slate-800 focus:outline-none focus:border-brand transition font-mono"
                             />
-                            <span className="absolute right-2 top-2 text-slate-400 font-mono text-[9px]">cm</span>
+                            <span className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 font-mono text-[9px]">cm</span>
                           </div>
                         </div>
-                        <div className="flex flex-col gap-1">
+                        <div className="flex flex-col gap-1 min-w-0">
                           <label className="text-slate-800 font-bold font-mono">Lebar *</label>
                           <div className="relative">
                             <input
@@ -1408,13 +1486,13 @@ export default function AdminDashboard({
                               required
                               value={formWidth}
                               onChange={(e) => setFormWidth(e.target.value)}
-                              placeholder="cm"
-                              className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-brand transition font-mono"
+                              placeholder="0"
+                              className="w-full min-h-10 bg-slate-50 border border-slate-200 rounded-lg pl-2.5 pr-7 py-2 text-slate-800 focus:outline-none focus:border-brand transition font-mono"
                             />
-                            <span className="absolute right-2 top-2 text-slate-400 font-mono text-[9px]">cm</span>
+                            <span className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 font-mono text-[9px]">cm</span>
                           </div>
                         </div>
-                        <div className="flex flex-col gap-1">
+                        <div className="flex flex-col gap-1 min-w-0">
                           <label className="text-slate-800 font-bold font-mono">Tinggi *</label>
                           <div className="relative">
                             <input
@@ -1422,10 +1500,10 @@ export default function AdminDashboard({
                               required
                               value={formHeight}
                               onChange={(e) => setFormHeight(e.target.value)}
-                              placeholder="cm"
-                              className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-brand transition font-mono"
+                              placeholder="0"
+                              className="w-full min-h-10 bg-slate-50 border border-slate-200 rounded-lg pl-2.5 pr-7 py-2 text-slate-800 focus:outline-none focus:border-brand transition font-mono"
                             />
-                            <span className="absolute right-2 top-2 text-slate-400 font-mono text-[9px]">cm</span>
+                            <span className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 font-mono text-[9px]">cm</span>
                           </div>
                         </div>
                       </div>
@@ -1446,18 +1524,18 @@ export default function AdminDashboard({
                   </div>
 
                   {/* Modal Action Buttons Footer */}
-                  <div className="flex gap-3 justify-end pt-6 mt-6 border-t border-slate-200">
+                  <div className="flex flex-col-reverse sm:flex-row gap-2.5 sm:gap-3 sm:justify-end pt-5 mt-6 border-t border-slate-200">
                     <button
                       type="button"
                       onClick={resetForm}
-                      className="px-5 py-3 bg-slate-100 border border-slate-200 hover:bg-slate-200 text-slate-700 font-bold rounded-xl transition cursor-pointer text-xs"
+                      className="min-h-11 px-5 py-3 bg-slate-100 border border-slate-200 hover:bg-slate-200 text-slate-700 font-bold rounded-xl transition cursor-pointer text-xs"
                     >
                       Batal
                     </button>
                     <button
                       type="submit"
                       disabled={isUploadingImages}
-                      className="px-6 py-3 bg-brand hover:bg-brand-hover disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold rounded-xl transition flex items-center gap-1.5 cursor-pointer text-xs uppercase tracking-wider"
+                      className="min-h-11 px-6 py-3 bg-brand hover:bg-brand-hover disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold rounded-xl transition flex items-center justify-center gap-1.5 cursor-pointer text-xs uppercase tracking-wider"
                     >
                       <Save className="w-4 h-4" />
                       {isUploadingImages ? 'Menunggu Upload Foto...' : (isEditing ? 'Simpan Perubahan Suku Cadang' : 'Publish Suku Cadang Baru')}
@@ -1561,15 +1639,15 @@ export default function AdminDashboard({
 
       {/* DETAIL FORMULIR: Jendela modal pop-up lengkap untuk melihat data sensitif pelanggan */}
       {viewingOrder && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 z-50 overflow-hidden">
-          <div className="printable-invoice bg-white border border-slate-200 rounded-2xl w-full max-w-2xl max-h-[calc(100dvh-1.5rem)] shadow-2xl flex flex-col min-h-0 font-sans">
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-md flex items-center justify-center p-2.5 sm:p-4 z-50 overflow-hidden">
+          <div className="printable-invoice bg-white border border-slate-200 rounded-2xl w-full max-w-2xl max-h-[calc(100dvh-1.25rem)] shadow-2xl flex flex-col min-h-0 font-sans">
             
             {/* Modal Header */}
-            <div className="p-6 border-b border-slate-200 flex justify-between items-center bg-slate-50 rounded-t-2xl">
-              <div>
-                <h3 className="text-base font-bold text-slate-900 uppercase tracking-wider flex items-center gap-2">
-                  <FileText className="w-5 h-5 text-brand" />
-                  Detail Formulir Pemesanan {viewingOrder.id}
+            <div className="p-4 sm:p-6 border-b border-slate-200 flex justify-between items-start gap-3 bg-slate-50 rounded-t-2xl">
+              <div className="min-w-0">
+                <h3 className="text-sm sm:text-base font-bold text-slate-900 uppercase tracking-wider flex items-start sm:items-center gap-2">
+                  <FileText className="w-5 h-5 text-brand shrink-0 mt-0.5 sm:mt-0" />
+                  <span className="break-all">Detail Formulir Pemesanan {viewingOrder.id}</span>
                 </h3>
                 <p className="text-xs text-slate-500 mt-1">Data identitas lengkap pembeli dan alamat pengiriman logistik 3PL.</p>
               </div>
@@ -1577,14 +1655,14 @@ export default function AdminDashboard({
                 type="button"
                 aria-label="Tutup detail pesanan"
                 onClick={() => setViewingOrder(null)}
-                className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition cursor-pointer"
+                className="min-h-10 min-w-10 grid place-items-center text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             {/* Modal Content */}
-            <div data-lenis-prevent className="min-h-0 overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch] p-6 sm:p-8 space-y-6 text-xs leading-relaxed">
+            <div data-lenis-prevent className="min-h-0 overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch] p-4 sm:p-6 space-y-5 text-xs leading-relaxed">
               
               {/* Seksi 1: Data Identitas Pelanggan */}
               <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
@@ -1592,20 +1670,20 @@ export default function AdminDashboard({
                   <ShieldCheck className="w-4 h-4 text-emerald-600" /> Identitas Pelanggan
                 </h4>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-slate-700">
-                  <div>
+                  <div className="min-w-0">
                     <span className="text-slate-400 font-mono">Nama Lengkap:</span>
-                    <p className="font-bold text-slate-900 text-sm mt-0.5">{viewingOrder.customerName}</p>
+                    <p className="font-bold text-slate-900 text-sm mt-0.5 break-words">{viewingOrder.customerName}</p>
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <span className="text-slate-400 font-mono">No. Telepon:</span>
-                    <p className="font-bold text-slate-900 text-sm mt-0.5 flex items-center gap-1">
-                      <Phone className="w-3.5 h-3.5 text-brand" /> {viewingOrder.customerPhone}
+                    <p className="font-bold text-slate-900 text-sm mt-0.5 flex items-center gap-1 break-all">
+                      <Phone className="w-3.5 h-3.5 text-brand shrink-0" /> {viewingOrder.customerPhone}
                     </p>
                   </div>
-                  <div className="sm:col-span-2">
+                  <div className="sm:col-span-2 min-w-0">
                     <span className="text-slate-400 font-mono">Alamat Email:</span>
-                    <p className="font-bold text-slate-900 text-sm mt-0.5 flex items-center gap-1">
-                      <Mail className="w-3.5 h-3.5 text-slate-500" /> {viewingOrder.customerEmail}
+                    <p className="font-bold text-slate-900 text-sm mt-0.5 flex items-center gap-1 break-all">
+                      <Mail className="w-3.5 h-3.5 text-slate-500 shrink-0" /> {viewingOrder.customerEmail}
                     </p>
                   </div>
                 </div>
@@ -1636,12 +1714,12 @@ export default function AdminDashboard({
                 </h4>
                 <div className="space-y-2">
                   {viewingOrder.items.map((item, idx) => (
-                    <div key={idx} className="bg-white border border-slate-200 rounded-lg p-3 flex justify-between items-center">
-                      <div>
-                        <p className="font-bold text-slate-900 text-sm">{item.product.name}</p>
-                        <p className="text-[10px] text-slate-400 mt-0.5 font-mono">Part No: {item.product.partNumber} • {item.product.category}</p>
+                    <div key={idx} className="bg-white border border-slate-200 rounded-lg p-3 flex justify-between items-start gap-3">
+                      <div className="min-w-0 flex-1">
+                        <p className="font-bold text-slate-900 text-sm break-words">{item.product.name}</p>
+                        <p className="text-[10px] text-slate-400 mt-0.5 font-mono break-all">Part No: {item.product.partNumber} • {item.product.category}</p>
                       </div>
-                      <div className="text-right font-mono">
+                      <div className="text-right font-mono shrink-0">
                         <p className="font-bold text-slate-800">{item.quantity} Unit</p>
                         <p className="text-[10px] text-slate-400">Rp {((item.product?.price ?? 0) * item.quantity).toLocaleString('id-ID')}</p>
                       </div>
@@ -1706,17 +1784,17 @@ export default function AdminDashboard({
             )}
 
             {/* Modal Footer */}
-            <div className="no-print p-6 border-t border-slate-200 bg-slate-50 rounded-b-2xl flex justify-between gap-2">
+            <div className="no-print p-4 sm:p-6 border-t border-slate-200 bg-slate-50 rounded-b-2xl flex flex-wrap justify-between gap-2">
               <button
                 type="button"
                 onClick={handlePrintInvoice}
-                className="px-4 py-2.5 bg-white border border-slate-200 hover:border-slate-300 text-slate-800 font-bold rounded-xl transition cursor-pointer text-xs inline-flex items-center gap-1.5"
+                className="min-h-10 px-4 py-2 bg-white border border-slate-200 hover:border-slate-300 text-slate-800 font-bold rounded-xl transition cursor-pointer text-xs inline-flex items-center gap-1.5"
               >
                 <Printer className="w-4 h-4" /> Cetak Invoice
               </button>
               <button
                 onClick={() => setViewingOrder(null)}
-                className="px-5 py-2.5 bg-slate-950 hover:bg-slate-900 text-white font-bold rounded-xl transition cursor-pointer text-xs uppercase tracking-wider"
+                className="min-h-10 px-5 py-2 bg-slate-950 hover:bg-slate-900 text-white font-bold rounded-xl transition cursor-pointer text-xs uppercase tracking-wider"
               >
                 Tutup Detail
               </button>

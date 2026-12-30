@@ -42,8 +42,9 @@ export default function MidtransPaymentLink({ order, onCreated }: { order: Order
       </> : <p>Pesanan lama ini mendapat waktu bayar 24 jam sejak ongkir dikonfirmasi.</p>}
       {oldLink ? <p>Pesanan ini memakai tautan dengan batas bayar berbeda. Periksa detail di Midtrans.</p> : qrCutoff && Date.parse(qrCutoff) <= Date.now() ? <p>Waktu untuk membuka QRIS baru sudah habis.</p> : (
         <form onSubmit={create} className="space-y-3">
-          <label className="block">Ongkir final (Rp)
-            <input className="ml-2 rounded border px-2 py-1" type="number" min="0" max={QRIS_MAX_IDR - order.subtotal} step="1" required value={fee}
+          <label className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2">
+            <span>Ongkir final (Rp)</span>
+            <input className="w-full sm:w-44 min-h-10 rounded-lg border border-slate-300 bg-white px-3 py-1.5" type="number" min="0" max={QRIS_MAX_IDR - order.subtotal} step="1" required value={fee}
               disabled={busy || !!link} onChange={e => setFee(e.target.value)} />
           </label>
           {fee !== '' && <p>Total final Rp {(Math.round(order.subtotal) + Number(fee)).toLocaleString('id-ID')}</p>}

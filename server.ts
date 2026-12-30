@@ -7,7 +7,7 @@ import { app, expirePendingOrders, productionCsp } from './app.js';
 import path from 'path';
 import { createServer } from 'node:http';
 
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 
 async function startServer() {
   const development = process.env.NODE_ENV !== 'production';

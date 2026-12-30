@@ -108,14 +108,14 @@ export default function UserProfile({ currentUser, onProfileUpdate, onLogout, on
   };
 
   return (
-    <div className="feature-enter max-w-2xl mx-auto bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-xs font-sans">
+    <div className="feature-enter max-w-2xl mx-auto bg-white border border-slate-200 rounded-2xl p-4 sm:p-8 shadow-xs font-sans">
       <div className="flex items-center gap-3 border-b border-slate-100 pb-4 mb-6">
-        <div className="w-10 h-10 bg-red-50 border border-red-100 rounded-xl flex items-center justify-center text-brand">
+        <div className="w-10 h-10 shrink-0 bg-red-50 border border-red-100 rounded-xl flex items-center justify-center text-brand">
           <User className="w-5 h-5" />
         </div>
-        <div>
-          <h2 className="text-base font-bold text-slate-900 uppercase tracking-wider">Pengaturan Profil & Alamat</h2>
-          <p className="text-[11px] text-slate-400 font-mono">ID Akun: {currentUser?.id}</p>
+        <div className="min-w-0">
+          <h2 className="text-base font-bold text-slate-900 uppercase tracking-wider">Pengaturan Profil &amp; Alamat</h2>
+          <p className="text-[11px] text-slate-400 font-mono break-all">ID Akun: {currentUser?.id}</p>
         </div>
       </div>
 
@@ -204,7 +204,7 @@ export default function UserProfile({ currentUser, onProfileUpdate, onLogout, on
         <button
           type="submit"
           disabled={loading}
-          className="w-full py-3 bg-brand hover:bg-brand-hover disabled:bg-slate-100 disabled:text-slate-400 text-white font-sans text-xs font-bold uppercase tracking-wider rounded-xl transition shadow-md shadow-red-600/10 mt-2 cursor-pointer text-center"
+          className="w-full min-h-11 py-3 bg-brand hover:bg-brand-hover disabled:bg-slate-100 disabled:text-slate-400 text-white font-sans text-xs font-bold uppercase tracking-wider rounded-xl transition shadow-md shadow-red-600/10 mt-2 cursor-pointer text-center"
         >
           {loading ? 'Menyimpan...' : 'Simpan Perubahan'}
         </button>
@@ -247,16 +247,16 @@ export default function UserProfile({ currentUser, onProfileUpdate, onLogout, on
           <h3 className="text-sm font-bold text-slate-800">Sesi akun</h3>
           <p className="mt-1 max-w-md text-xs leading-relaxed text-slate-500">Keranjang tetap tersimpan. Riwayat pesanan tetap terhubung ke akun ini.</p>
         </div>
-        <div className="flex shrink-0 flex-col items-start gap-2 sm:items-end">
+        <div className="flex shrink-0 flex-col items-stretch sm:items-end gap-2">
           <button
             type="button"
             onClick={onLogout}
-            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-red-200 bg-white px-4 text-sm font-semibold text-red-700 transition hover:border-red-300 hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
+            className="inline-flex min-h-11 w-full sm:w-auto items-center justify-center gap-2 rounded-xl border border-red-200 bg-white px-4 text-sm font-semibold text-red-700 transition hover:border-red-300 hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
           >
             <LogOut className="h-4 w-4" aria-hidden="true" />
             Keluar dari akun
           </button>
-          <button type="button" onClick={onLogoutAll} className="min-h-11 rounded-lg px-3 text-sm font-semibold text-red-700 hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-red-600">
+          <button type="button" onClick={onLogoutAll} className="min-h-11 w-full sm:w-auto rounded-lg px-3 text-sm font-semibold text-red-700 hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-red-600">
             Keluar dari semua perangkat
           </button>
         </div>
