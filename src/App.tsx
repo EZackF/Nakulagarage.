@@ -5,11 +5,12 @@ import { toStorefrontImageUrl } from './lib/media-url';
 import logoMark from './assets/logo-mark.png';
 import React, { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { ShoppingCart, LayoutDashboard, MessageSquare, Heart, Trash2, Plus, Minus, MapPin, ChevronRight, CheckCircle, Phone, Mail, Lock, ShieldAlert, Search, User as UserIcon, LogOut, Grid3x3, Home, ClipboardList, X } from 'lucide-react';
+import { ShoppingCart, LayoutDashboard, MessageSquare, Heart, Trash2, Plus, Minus, MapPin, ChevronRight, CheckCircle, Phone, Mail, Lock, ShieldAlert, User as UserIcon, LogOut, Grid3x3, Home, ClipboardList, X } from 'lucide-react';
 import { Product, CartItem, Order, OrderStatus } from './types';
 import ProductCatalog from './components/ProductCatalog';
 import CategoryPanel from './components/CategoryPanel';
 import BrandMenu from './components/BrandMenu';
+import SearchBar from './components/SearchBar';
 import { calculateSubtotal, getUnitPrice, MEMBER_DISCOUNT_RATE } from './lib/pricing';
 import PaymentStatus from './components/PaymentStatus';
 import { betterAuthClient } from './lib/better-auth-client';
@@ -61,7 +62,7 @@ export default function App() {
       update();
     }, () => {});
   };
-  const openProductDetail = (product: Product) => {
+  const openProductDetail = (product: Pick<Product, 'id' | 'slug' | 'name'>) => {
     leaveProduct(false);
     const root = document.getElementById('root');
     if (root) root.dataset.product = product.id;
@@ -1246,32 +1247,26 @@ export default function App() {
 
           {/* Kolom Pencarian Global di Header (desktop; di HP pakai kolom cari di katalog) */}
           {activeTab !== 'auth' && (
-            <div className="relative flex-1 max-w-2xl hidden md:block">
-              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" aria-hidden="true" />
-              <input
-                type="search"
-                value={searchTermGlobal}
-                onChange={(e) => {
-                  if (activeTab !== 'catalog') setActiveTab('catalog');
-                  setActiveProductId(null);
-                  leaveProduct();
-                  setSearchTermGlobal(e.target.value);
-                }}
-                placeholder="Cari suku cadang atau kode OEM"
-                aria-label="Cari dari header"
-                className={searchTermGlobal ? 'search-input pr-9' : 'search-input'}
-              />
-              {searchTermGlobal && (
-                <button
-                  type="button"
-                  onClick={() => setSearchTermGlobal('')}
-                  aria-label="Hapus pencarian"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-md text-slate-400 hover:text-slate-700 cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
+            <SearchBar
+              variant="header"
+              value={searchTermGlobal}
+              onChange={(nextValue) => {
+                if (activeTab !== 'catalog') setActiveTab('catalog');
+                setActiveProductId(null);
+                leaveProduct();
+                setSearchTermGlobal(nextValue);
+              }}
+              onSubmitQuery={(nextValue) => {
+                if (activeTab !== 'catalog') setActiveTab('catalog');
+                setActiveProductId(null);
+                leaveProduct();
+                setSearchTermGlobal(nextValue);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              onSelectProduct={(p) => openProductDetail({ id: p.id, slug: p.slug ?? undefined, name: p.name })}
+              ariaLabel="Cari dari header"
+              className="flex-1 max-w-2xl hidden md:block"
+            />
           )}
 
           {/* Controls Keranjang Belanja, Profil Customer, & Status */}

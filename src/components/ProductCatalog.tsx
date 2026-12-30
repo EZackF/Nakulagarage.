@@ -11,6 +11,7 @@ import { MODEL_PHOTOS, modelPhotoSrc } from '../data/modelPhotos';
 import { resolveCategoryId } from '../lib/categoryFilter';
 import { whatsappLink } from '../lib/whatsapp';
 import { STORE_FAQS } from '../data/faq';
+import SearchBar from './SearchBar';
 
 interface ProductCatalogProps {
   products: Product[];
@@ -26,7 +27,7 @@ interface ProductCatalogProps {
   setSelectedCategory: (val: string) => void;
   isAdmin?: boolean;
   isMember?: boolean;
-  onOpenProduct?: (product: Product) => void;
+  onOpenProduct?: (product: Pick<Product, 'id' | 'slug' | 'name'>) => void;
   onCloseDetail: () => void;
   /** Wishlist IDs managed by App.tsx */
   wishlistIds?: string[];
@@ -549,28 +550,41 @@ export default function ProductCatalog({
         </section>
       )}
 
-      {/* Search Bar (mobile; desktop uses header search bar) */}
-      <div className={`relative mb-4 sm:mb-6 ${isWishlistView ? '' : 'md:hidden'}`}>
-        <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 pointer-events-none" />
-        <input
-          type="search"
-          enterKeyHint="search"
+      {/* Search Bar (mobile pakai SearchBar live suggestion; wishlist pakai filter lokal) */}
+      {isWishlistView ? (
+        <div className="relative mb-4 sm:mb-6">
+          <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 pointer-events-none" />
+          <input
+            type="search"
+            enterKeyHint="search"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Cari di wishlist"
+            aria-label="Cari di wishlist"
+            className="w-full pl-12 pr-12 py-3.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand-border focus:border-brand transition-colors"
+          />
+          {searchTerm && (
+            <button
+              onClick={() => setSearchTerm('')}
+              aria-label="Hapus pencarian"
+              className="absolute right-2 top-1/2 -translate-y-1/2 p-2 rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+      ) : (
+        <SearchBar
+          variant="catalog"
           value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
+          onChange={setSearchTerm}
+          onSubmitQuery={setSearchTerm}
+          onSelectProduct={(p) => onOpenProduct?.({ id: p.id, slug: p.slug ?? undefined, name: p.name })}
           placeholder="Cari nama part atau kode OEM"
-          aria-label="Cari suku cadang"
-          className="w-full pl-12 pr-12 py-3.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand-border focus:border-brand transition-colors"
+          ariaLabel="Cari suku cadang"
+          className="mb-4 sm:mb-6 md:hidden"
         />
-        {searchTerm && (
-          <button
-            onClick={() => setSearchTerm('')}
-            aria-label="Hapus pencarian"
-            className="absolute right-2 top-1/2 -translate-y-1/2 p-2 rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        )}
-      </div>
+      )}
 
       {/* Active Filter Indicator */}
       {(selectedCategory !== 'Semua' || selectedBrand) && (

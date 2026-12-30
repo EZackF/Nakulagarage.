@@ -2,7 +2,7 @@ import { sendEmail } from './send-email.js';
 import { customerLogin, clearCustomerCookie, sessionHash } from './customer-session.js';
 import { betterAuthPilot, handleBetterAuth, prisma, socialProviders } from './better-auth-pilot.js';
 import { fromNodeHeaders } from 'better-auth/node';
-import { catalogPage, clearCategoryCache, formatProduct, type CatalogSort } from './catalog-page.js';
+import { catalogPage, clearCategoryCache, formatProduct, suggestCatalog, type CatalogSort } from './catalog-page.js';
 import { S3Client, PutObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3';
 import { SAFE_MEDIA_FILENAME, toStorefrontImageUrl } from './src/lib/media-url.js';
 import crypto from 'crypto'; // Untuk membuat nama file unik
@@ -728,6 +728,19 @@ const pagedCatalog: express.RequestHandler = async (req, res) => {
 };
 app.get('/api/catalog', pagedCatalog);
 app.post('/api/catalog/wishlist', pagedCatalog);
+app.get('/api/catalog/suggest', async (req, res) => {
+  const q = req.query.q ?? '';
+  if (typeof q !== 'string' || q.length > 120) {
+    return res.status(400).json({ error: 'Kata kunci pencarian tidak valid.' });
+  }
+  try {
+    const result = await suggestCatalog(prisma, q);
+    res.set('Cache-Control', 'public, max-age=30, s-maxage=60');
+    res.json(result);
+  } catch {
+    res.status(503).json({ error: 'Saran pencarian sedang tidak tersedia.' });
+  }
+});
 app.get('/api/catalog/deals', async (_req, res) => {
   try {
     const products = await prisma.product.findMany({ where: { discountPercent: { gt: 0 } }, orderBy: [{discountPercent:'desc'}, {id:'asc'}], take: 8 });

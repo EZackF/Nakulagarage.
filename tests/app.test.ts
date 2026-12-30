@@ -1157,4 +1157,37 @@ describe('P2 catalog filter, reviews, part requests, and transactional emails', 
       vi.unstubAllEnvs();
     }
   });
+
+  it('serves typo-tolerant suggestions, rewritten media URLs, and popular terms from /api/catalog/suggest', async () => {
+    await request(app).get('/api/catalog/suggest?q=' + 'a'.repeat(121)).expect(400);
+
+    const r2Img = 'https://pub-2097121287aa4b9e97540cddbfc6d47e.r2.dev/products/cover-ke70.jpg';
+    db.product.findMany.mockResolvedValueOnce([
+      {
+        id: 'p-dash',
+        slug: 'cover-dashboard-ke70',
+        name: 'Cover Dashboard Toyota Corolla DX KE70',
+        partNumber: '55401-12340',
+        compatibility: 'Toyota Corolla DX KE70',
+        category: 'Interior',
+        price: 350000,
+        discountPercent: 10,
+        stock: 4,
+        image: r2Img,
+        isFeatured: true,
+      },
+    ]);
+
+    const res = await request(app)
+      .get('/api/catalog/suggest?q=cover%20dasbord')
+      .expect(200);
+    expect(res.headers['cache-control']).toContain('s-maxage=60');
+    expect(res.body.didYouMean).toBe('Cover Dashboard Toyota Corolla DX KE70');
+    expect(res.body.products[0]).toMatchObject({
+      id: 'p-dash',
+      matchType: 'similar',
+      image: '/api/media/products/cover-ke70.jpg',
+    });
+    expect(res.body.popular.length).toBeGreaterThan(0);
+  });
 });

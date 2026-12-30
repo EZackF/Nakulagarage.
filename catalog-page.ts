@@ -2,6 +2,7 @@ import { Prisma, type PrismaClient } from '@prisma/client';
 import { findBrand } from './src/data/carBrands.js';
 import { matchesCategory } from './src/lib/categoryFilter.js';
 import { toStorefrontImageUrl } from './src/lib/media-url.js';
+import { buildSearchSuggestions, type SearchIndexProduct, type SearchSuggestionResponse } from './src/lib/search-suggest.js';
 
 const PAGE_SIZE = 24;
 export type CatalogSort = 'newest' | 'price_asc' | 'price_desc' | 'discount_desc';
@@ -17,9 +18,47 @@ type Filters = {
   sort?: CatalogSort;
 };
 
-// Cache distinct DB category labels for 60s to avoid a GROUP BY on every category view.
+// Cache distinct DB category labels & compact search index for 60s to avoid repeated scans.
 let categoryCache: { expiresAt: number; values: string[] } | null = null;
-export function clearCategoryCache() { categoryCache = null; }
+let suggestIndexCache: { expiresAt: number; items: SearchIndexProduct[] } | null = null;
+export function clearCategoryCache() {
+  categoryCache = null;
+  suggestIndexCache = null;
+}
+
+async function loadSuggestIndex(db: PrismaClient): Promise<SearchIndexProduct[]> {
+  if (!process.env.VITEST && suggestIndexCache && suggestIndexCache.expiresAt > Date.now()) {
+    return suggestIndexCache.items;
+  }
+  const rows = await db.product.findMany({
+    select: {
+      id: true,
+      slug: true,
+      name: true,
+      partNumber: true,
+      compatibility: true,
+      category: true,
+      price: true,
+      discountPercent: true,
+      stock: true,
+      image: true,
+      isFeatured: true,
+    },
+    orderBy: [{ isFeatured: 'desc' }, { createdAt: 'desc' }],
+    take: 500,
+  });
+  const items: SearchIndexProduct[] = rows.map(row => ({
+    ...row,
+    image: toStorefrontImageUrl(row.image),
+  }));
+  suggestIndexCache = { items, expiresAt: Date.now() + 60_000 };
+  return items;
+}
+
+export async function suggestCatalog(db: PrismaClient, query: string): Promise<SearchSuggestionResponse> {
+  const items = await loadSuggestIndex(db);
+  return buildSearchSuggestions(items, query);
+}
 
 async function distinctCategories(db: PrismaClient): Promise<string[]> {
   if (!process.env.VITEST && categoryCache && categoryCache.expiresAt > Date.now()) return categoryCache.values;
