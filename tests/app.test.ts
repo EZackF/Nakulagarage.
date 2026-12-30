@@ -12,7 +12,8 @@ vi.mock('express-rate-limit', async importOriginal => ({
   default: () => (_req: any, _res: any, next: any) => next()
 }));
 
-const { app } = await import('../app');
+const { app, installStorefrontNotFound } = await import('../app');
+installStorefrontNotFound();
 
 const order = (over: object = {}) => ({
   id: 'TRX-1', customerName: 'A', customerEmail: 'a@b.co', customerPhone: '081234567890',
@@ -1051,5 +1052,17 @@ describe('P2 catalog filter, reviews, part requests, and transactional emails', 
 
     const robots = await request(app).get('/robots.txt').expect(200);
     expect(robots.text).toContain('Allow: /api/media/');
+  });
+
+  it('returns branded HTML 404 with noindex on unknown paths and JSON 404 on unknown API routes', async () => {
+    const html404 = await request(app).get('/halaman-typo-tidak-ada').expect(404);
+    expect(html404.headers['content-type']).toContain('text/html');
+    expect(html404.headers['cache-control']).toBe('no-store');
+    expect(html404.text).toContain('noindex, nofollow');
+    expect(html404.text).toContain('Halaman tidak ditemukan');
+    expect(html404.text).toContain('/katalog');
+
+    const api404 = await request(app).get('/api/tidak-ada').expect(404);
+    expect(api404.body).toEqual({ error: 'Endpoint tidak ditemukan.' });
   });
 });

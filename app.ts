@@ -9,7 +9,7 @@ import crypto from 'crypto'; // Untuk membuat nama file unik
 import { isIP } from 'node:net';
 import express from 'express';
 import path from 'path';
-import { installStorefrontSeo } from './storefront-seo.js';
+import { installNotFoundHandler, installStorefrontSeo } from './storefront-seo.js';
 import dotenv from 'dotenv';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
@@ -332,6 +332,7 @@ const escapeHtml = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, (
 ));
 
 installStorefrontSeo(app, prisma, escapeHtml);
+export const installStorefrontNotFound = () => installNotFoundHandler(app, escapeHtml);
 
 class OrderInputError extends Error {}
 

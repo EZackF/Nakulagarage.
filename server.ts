@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react';
 import { createHash } from 'node:crypto';
 import express from 'express';
 import { readFile } from 'node:fs/promises';
-import { app, expirePendingOrders, productionCsp } from './app.js';
+import { app, expirePendingOrders, installStorefrontNotFound, productionCsp } from './app.js';
 import path from 'path';
 import { createServer } from 'node:http';
 
@@ -18,7 +18,7 @@ async function startServer() {
         middlewareMode: true,
         hmr: process.env.DISABLE_HMR === 'true' ? false : { server },
       },
-      appType: 'spa',
+      appType: 'custom',
     });
     const refreshHash = createHash('sha256').update(react.preambleCode.replace('__BASE__', '/')).digest('base64');
     app.set('contentSecurityPolicy', productionCsp
@@ -30,10 +30,8 @@ async function startServer() {
   } else {
     const distPath = path.join(process.cwd(), 'dist');
     app.use(express.static(distPath));
-    app.get('*', (req, res) => {
-      res.sendFile(path.join(distPath, 'index.html'));
-    });
   }
+  installStorefrontNotFound();
 
   server.listen(PORT, development ? '127.0.0.1' : '0.0.0.0', () => {
     console.log(`Server NakulaGarage berjalan di http://localhost:${PORT}`);

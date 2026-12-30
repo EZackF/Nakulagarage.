@@ -14,26 +14,23 @@ describe('vercel.json static routes and security headers', () => {
     });
   });
 
-  it('routes /models/* and /auth/* to their built /dist paths before the SPA fallback', () => {
-    const fallbackIdx = vercel.routes.findIndex(route => route.dest === '/dist/index.html');
+  it('routes /models/*, /auth/*, and /og-banner.jpg to /dist before the 404 API catch-all', () => {
+    const catchAllIdx = vercel.routes.findIndex(route => route.src === '/.*' && route.dest === '/dist/api.mjs');
     const modelsIdx = vercel.routes.findIndex(route => route.src === '/models/(.*)' && route.dest === '/dist/models/$1');
     const authIdx = vercel.routes.findIndex(route => route.src === '/auth/(.*)' && route.dest === '/dist/auth/$1');
-    expect(fallbackIdx).toBeGreaterThan(-1);
+    const ogIdx = vercel.routes.findIndex(route => route.src === '/og-banner\\.jpg' && route.dest === '/dist/og-banner.jpg');
+    expect(vercel.routes.some(route => route.dest === '/dist/index.html')).toBe(false);
+    expect(catchAllIdx).toBe(vercel.routes.length - 1);
     expect(modelsIdx).toBeGreaterThan(-1);
     expect(authIdx).toBeGreaterThan(-1);
-    expect(modelsIdx).toBeLessThan(fallbackIdx);
-    expect(authIdx).toBeLessThan(fallbackIdx);
+    expect(ogIdx).toBeGreaterThan(-1);
+    expect(modelsIdx).toBeLessThan(catchAllIdx);
+    expect(authIdx).toBeLessThan(catchAllIdx);
+    expect(ogIdx).toBeLessThan(catchAllIdx);
   });
 
   it('routes /llms.txt to the SSR API handler', () => {
     const seoRoute = vercel.routes.find(route => route.dest === '/dist/api.mjs' && route.src?.includes('robots'));
     expect(seoRoute?.src).toContain('llms');
-  });
-
-  it('routes /og-banner.jpg to /dist/og-banner.jpg before SPA fallback', () => {
-    const fallbackIdx = vercel.routes.findIndex(route => route.dest === '/dist/index.html');
-    const ogIdx = vercel.routes.findIndex(route => route.src === '/og-banner\\.jpg' && route.dest === '/dist/og-banner.jpg');
-    expect(ogIdx).toBeGreaterThan(-1);
-    expect(ogIdx).toBeLessThan(fallbackIdx);
   });
 });

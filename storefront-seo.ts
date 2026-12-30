@@ -318,3 +318,19 @@ export function installStorefrontSeo(app: Express, prisma: PrismaClient, escape:
     }
   });
 }
+
+export function installNotFoundHandler(app: Express, escape: (value: unknown) => string) {
+  app.use((req, res) => {
+    if (req.path.startsWith('/api/')) {
+      return res.status(404).json({ error: 'Endpoint tidak ditemukan.' });
+    }
+    res.set('Cache-Control', 'no-store');
+    return res.status(404).type('html').send(
+      brandedNotFoundHtml(
+        'Halaman tidak ditemukan',
+        'Tautan yang Anda buka tidak tersedia di NakulaGarage.',
+        escape,
+      ),
+    );
+  });
+}
