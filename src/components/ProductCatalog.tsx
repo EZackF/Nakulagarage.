@@ -80,10 +80,10 @@ const FALLBACK_IMG = 'data:image/svg+xml;base64,' + btoa(
 );
 
 const HERO_SPEC_ROTATION = [
-  { group: 'Sistem Mesin & Transmisi', detail: 'Gasket, timing belt, pompa, filter & kopling' },
-  { group: 'Kaki-Kaki, Rem & Suspensi', detail: 'Kampas rem, rotor, shockbreaker & bearing roda' },
-  { group: 'Kelistrikan & Pengapian', detail: 'Koil, busi, alternator, relay & sensor mesin' },
-  { group: 'Bodi, Eksterior & Pelumas', detail: 'Lampu, grille, karet pintu, oli & cairan pendingin' },
+  { group: 'Mesin & Transmisi', detail: 'Gasket, timing belt, pompa air, filter, dan kopling.' },
+  { group: 'Rem, Kaki-Kaki & Suspensi', detail: 'Kampas rem, piringan cakram, shockbreaker, dan bearing roda.' },
+  { group: 'Kelistrikan & Pengapian', detail: 'Koil, busi, alternator, relay, dan sensor.' },
+  { group: 'Bodi, Lampu & Pelumas', detail: 'Lampu depan, grille, karet pintu, oli mesin, dan coolant.' },
 ] as const;
 
 export default function ProductCatalog({
@@ -471,7 +471,7 @@ export default function ProductCatalog({
               transition={{ duration: 0.24, ease: 'easeOut' }}
               className="text-[11px] font-mono font-semibold uppercase tracking-[0.16em] text-brand"
             >
-              NakulaGarage &middot; Suku Cadang Mobil
+              NakulaGarage
             </motion.p>
 
             <motion.h1
@@ -480,8 +480,8 @@ export default function ProductCatalog({
               transition={{ duration: 0.28, delay: 0.05, ease: 'easeOut' }}
               className="mt-3 text-3xl font-extrabold leading-[1.12] tracking-tight text-ink sm:text-4xl lg:text-[2.6rem]"
             >
-              Spare part mobil lengkap.
-              <span className="block text-brand">Tepat kode, jelas kondisi.</span>
+              Suku cadang mobil
+              <span className="block text-brand">dari mesin sampai bodi.</span>
             </motion.h1>
 
             <motion.p
@@ -490,11 +490,11 @@ export default function ProductCatalog({
               transition={{ duration: 0.28, delay: 0.1, ease: 'easeOut' }}
               className="mt-3.5 max-w-xl text-sm leading-relaxed text-slate-700 sm:text-[15px]"
             >
-              Dari komponen mesin, kaki-kaki, kelistrikan, suspensi, sampai bodi untuk berbagai merek mobil—tersedia pilihan baru, NOS, dan bekas terkurasi.
+              Tersedia part baru, NOS, dan copotan untuk Toyota, Honda, Daihatsu, Suzuki, Mitsubishi, Nissan, sampai mobil Eropa. Tiap produk mencantumkan nomor part, kondisi, dan foto aslinya.
             </motion.p>
           </div>
 
-          {/* Kolom Kanan: Panel Tipografi Cakupan Katalog */}
+          {/* Kolom Kanan: Panel Tipografi Stok Katalog */}
           <div
             className="relative flex flex-col justify-between gap-6 border-t border-white/10 bg-ink px-6 py-6 text-white sm:px-8 sm:py-8 lg:border-t-0 lg:border-l"
             style={{
@@ -507,7 +507,7 @@ export default function ProductCatalog({
 
             <div>
               <p className="text-[10px] font-mono uppercase tracking-[0.18em] text-white/55">
-                Cakupan Katalog
+                Stok yang kami jual
               </p>
               <div className="mt-3 min-h-[4.25rem]">
                 <AnimatePresence mode="wait" initial={false}>
@@ -532,20 +532,20 @@ export default function ProductCatalog({
             <div className="border-t border-white/12 pt-4">
               <div className="grid grid-cols-3 gap-3">
                 <div>
-                  <p className="font-mono text-base font-bold text-white sm:text-lg">18+</p>
-                  <p className="mt-0.5 text-[11px] text-white/60">Merek Mobil</p>
+                  <p className="font-mono text-base font-bold text-white sm:text-lg">18</p>
+                  <p className="mt-0.5 text-[11px] text-white/60">Merek mobil</p>
                 </div>
                 <div>
                   <p className="font-mono text-base font-bold text-white sm:text-lg">13</p>
-                  <p className="mt-0.5 text-[11px] text-white/60">Sistem Part</p>
+                  <p className="mt-0.5 text-[11px] text-white/60">Kategori part</p>
                 </div>
                 <div>
-                  <p className="font-mono text-base font-bold text-brand-border sm:text-lg">OEM</p>
-                  <p className="mt-0.5 text-[11px] text-white/60">Baru · NOS · Bekas</p>
+                  <p className="font-mono text-base font-bold text-brand-border sm:text-lg">JNE</p>
+                  <p className="mt-0.5 text-[11px] text-white/60">Kirim se-Indonesia</p>
                 </div>
               </div>
-              <p className="mt-4 text-[11px] font-mono text-white/50">
-                Kode part tercatat · Kirim seluruh Indonesia
+              <p className="mt-4 text-[11px] font-mono text-white/55">
+                Barang baru, NOS, dan copotan layak pakai.
               </p>
             </div>
           </div>
@@ -969,7 +969,7 @@ function PartRequestSection({ defaultBrand, defaultModel, defaultPartName }: { d
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h2 className="text-base font-bold text-ink">Tidak menemukan suku cadang yang dicari?</h2>
-          <p className="text-xs text-slate-600 mt-0.5">Kirim nomor part OEM atau nama komponen mobil Anda agar kami bantu carikan stoknya.</p>
+          <p className="text-xs text-slate-600 mt-0.5">Tulis nomor part atau nama barangnya, nanti kami bantu carikan stoknya.</p>
         </div>
         <button type="button" onClick={toggleOpen} className="btn-secondary min-h-11 px-4 text-xs shrink-0">
           {open ? 'Tutup Form' : 'Request / Titip Cari Part'}
@@ -979,9 +979,9 @@ function PartRequestSection({ defaultBrand, defaultModel, defaultPartName }: { d
         <form onSubmit={handleSubmit} className="mt-4 pt-4 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
           <input required aria-label="Nama part atau Part Number OEM" maxLength={255} value={partName} onChange={e => setPartName(e.target.value)} placeholder="Nama part atau Part Number OEM *"
             className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-800 focus:border-brand focus:outline-none sm:col-span-2" />
-          <input required aria-label="Merek mobil" maxLength={100} value={brand} onChange={e => setBrand(e.target.value)} placeholder="Merek mobil (mis. Toyota) *"
+          <input required aria-label="Merek mobil" maxLength={100} value={brand} onChange={e => setBrand(e.target.value)} placeholder="Merek mobil (mis. Toyota, Honda) *"
             className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-800 focus:border-brand focus:outline-none" />
-          <input required aria-label="Model dan tahun mobil" maxLength={100} value={model} onChange={e => setModel(e.target.value)} placeholder="Model / Tahun (mis. Corolla KE70 1982) *"
+          <input required aria-label="Model dan tahun mobil" maxLength={100} value={model} onChange={e => setModel(e.target.value)} placeholder="Model / Tahun (mis. Avanza 2018 / Civic FD) *"
             className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-800 focus:border-brand focus:outline-none" />
           <input required aria-label="Nomor WhatsApp atau Email" maxLength={255} value={contactInfo} onChange={e => setContactInfo(e.target.value)} placeholder="No. WhatsApp atau Email *"
             className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-800 focus:border-brand focus:outline-none sm:col-span-2" />
@@ -1026,11 +1026,11 @@ function StoreFaqAndPolicies() {
         </div>
         <div>
           <h3 className="font-bold text-slate-800 mb-1">Privasi Data (UU PDP)</h3>
-          <p>Data nama, alamat, nomor HP, dan email hanya dipakai untuk pemrosesan pesanan, pengiriman, dan notifikasi transaksi.</p>
+          <p>Data nama, alamat, nomor HP, dan email hanya kami pakai untuk memproses pesanan, pengiriman, dan kabar transaksi.</p>
         </div>
         <div>
           <h3 className="font-bold text-slate-800 mb-1">Syarat Pemesanan</h3>
-          <p>Reservasi stok berlaku 24 jam sejak checkout; pesanan otomatis batal jika melewati batas bayar QRIS.</p>
+          <p>Stok ditahan 24 jam sejak checkout. Pesanan batal otomatis jika melewati batas bayar QRIS.</p>
         </div>
       </div>
     </section>

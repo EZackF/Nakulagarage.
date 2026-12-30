@@ -77,7 +77,7 @@ export default function AuthScreen(props: AuthScreenProps) {
 
   const heading = props.linkEmail ? {title: 'Hubungkan akun Google', sub: 'Masukkan password akun toko ' + props.linkEmail + ' untuk memakai wishlist dan pesanan yang sama.'} : {
     login: { title: 'Selamat datang kembali', sub: 'Masuk untuk melihat wishlist dan riwayat pesanan.' },
-    register: { title: 'Buat akun gratis', sub: 'Daftar sekali, nikmati diskon member di setiap belanja.' },
+    register: { title: 'Buat akun gratis', sub: 'Daftar sekali untuk dapat diskon member tiap belanja.' },
     forgot: { title: 'Lupa password?', sub: 'Masukkan email akunmu, kami kirim link untuk reset.' },
     reset: { title: 'Buat password baru', sub: 'Masukkan token dari email dan password barumu.' },
   }[mode];
@@ -281,7 +281,7 @@ function RegisterFields(p: FieldsProps) {
         value={p.name}
         onChange={p.setName}
         onBlur={() => p.touch('name')}
-        placeholder="Contoh: Takumi Fujiwara"
+        placeholder="Contoh: Budi Santoso"
         autoComplete="name"
         required
         autoFocus
@@ -319,7 +319,7 @@ function RegisterFields(p: FieldsProps) {
         status={p.touched.address ? (p.address.trim() ? 'valid' : 'invalid') : undefined}
         hint={p.touched.address && !p.address.trim() ? 'Alamat wajib diisi' : undefined}
       />
-      <p className="text-[11px] text-slate-500">Data akun, nomor WhatsApp, dan alamat hanya dipakai untuk pemrosesan pesanan sesuai UU PDP.</p>
+      <p className="text-[11px] text-slate-500">Data akun, nomor WhatsApp, dan alamat hanya kami pakai untuk memproses pesanan sesuai UU PDP.</p>
     </>
   );
 }

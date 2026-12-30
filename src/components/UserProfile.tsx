@@ -94,7 +94,7 @@ export default function UserProfile({ currentUser, onProfileUpdate, onLogout, on
       const data = await res.json();
 
       if (res.ok) {
-        setSuccessMsg('Profil dan alamat pengiriman Anda berhasil diperbarui!');
+        setSuccessMsg('Profil dan alamat berhasil disimpan.');
         onProfileUpdate(data); // Update state global di App.tsx secara real-time
         setTimeout(() => setSuccessMsg(''), 4000);
       } else {

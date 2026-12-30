@@ -989,7 +989,7 @@ async function checkPayment(order: DbOrder, now: Date, purchaseId?: string) {
       await sendEmail(
         order.customerEmail,
         `Pembayaran Lunas ${order.id} — NakulaGarage`,
-        `<p>Halo ${escapeHtml(order.customerName)},</p><p>Pembayaran QRIS sebesar <strong>Rp ${order.total.toLocaleString('id-ID')}</strong> untuk pesanan <strong>${escapeHtml(order.id)}</strong> telah diverifikasi lunas. Pesanan Anda segera kami siapkan untuk pengiriman.</p>`
+        `<p>Halo ${escapeHtml(order.customerName)},</p><p>Pembayaran QRIS sebesar <strong>Rp ${order.total.toLocaleString('id-ID')}</strong> untuk pesanan <strong>${escapeHtml(order.id)}</strong> sudah kami terima. Pesanan Anda segera kami siapkan.</p>`
       ).catch(() => {});
     }
     return count ? 'paid' : 'changed';
@@ -1354,7 +1354,7 @@ app.post('/api/orders', requireStoreOrigin, strictLimiter, readCustomerSession, 
     const confirmationHtml = `<div style="font-family:'Segoe UI',Arial,sans-serif;max-width:520px;margin:auto;background:#fff;border:1px solid #eee;border-radius:12px;overflow:hidden">
   <div style="background:#EB1C24;padding:16px 20px">
     <span style="color:#fff;font-size:18px;font-weight:bold">NakulaGarage</span>
-    <span style="color:#fff;font-size:13px;margin-left:8px">• Suku Cadang Mobil Lengkap</span>
+    <span style="color:#fff;font-size:13px;margin-left:8px">• Toko Suku Cadang Mobil</span>
   </div>
   <div style="padding:24px">
     <h3 style="margin:0 0 16px 0;color:#1e293b;font-size:17px">Konfirmasi Pesanan</h3>
@@ -1363,7 +1363,7 @@ app.post('/api/orders', requireStoreOrigin, strictLimiter, readCustomerSession, 
     <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:14px;margin-bottom:16px">
       <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:10px">
         <span style="color:#64748b">Total Barang</span>
-        <span style="font-weight:bold">${totalItems} item${totalItems > 1 ? 's' : ''}</span>
+        <span style="font-weight:bold">${totalItems} barang</span>
       </div>
       <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:10px">
         <span style="color:#64748b">Subtotal</span>
@@ -1384,7 +1384,7 @@ app.post('/api/orders', requireStoreOrigin, strictLimiter, readCustomerSession, 
     </table>
   </div>
   <div style="background:#f8fafc;padding:14px 20px;font-size:11px;color:#94a3b8;border-top:1px solid #eee">
-    &copy; 2026 NakulaGarage — All rights reserved.
+    &copy; 2026 NakulaGarage.
   </div>
 </div>`;
 

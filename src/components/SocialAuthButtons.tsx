@@ -53,7 +53,7 @@ export default function SocialAuthButtons({ mode, disabled }: {
       {isLinking && (
         <div className="mb-3">
           <h3 className="text-sm font-bold text-slate-800">Akun tertaut</h3>
-          <p className="mt-1 text-xs text-slate-600">Gunakan email yang sama dengan akun Nakula Garage.</p>
+          <p className="mt-1 text-xs text-slate-600">Gunakan email yang sama dengan akun NakulaGarage.</p>
         </div>
       )}
       <div className="grid gap-2">

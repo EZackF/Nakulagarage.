@@ -6,22 +6,22 @@ export interface FaqItem {
 export const STORE_FAQS: FaqItem[] = [
   {
     question: 'Apakah suku cadang di NakulaGarage asli OEM, NOS, atau aftermarket?',
-    answer: 'Setiap produk mencantumkan label kondisi secara terbuka: Baru (OEM atau aftermarket berkualitas), NOS (New Old Stock asli stok lama), atau Bekas (copotan layak pakai). Detail part number dan foto fisik asli selalu ditampilkan sebelum Anda memesan.',
+    answer: 'Kami cantumkan kondisi tiap barang di halaman produk: Baru (OEM atau aftermarket), NOS (New Old Stock, barang baru stok lama), atau Bekas (copotan layak pakai). Nomor part dan foto barang aslinya bisa Anda cek sebelum pesan.',
   },
   {
     question: 'Bagaimana memastikan suku cadang cocok dengan mobil saya?',
-    answer: 'Cocokkan kode OEM (part number), merek dan model mobil, tahun produksi, serta varian mesin di halaman detail produk. Jika masih ragu, kirim foto part lama atau informasi kendaraan Anda melalui tombol WhatsApp untuk verifikasi sebelum checkout.',
+    answer: 'Cocokkan nomor part (kode OEM), merek, model, tahun, dan tipe mesin di halaman produk. Kalau masih ragu, kirim foto part lama atau data mobil Anda lewat WhatsApp supaya kami bantu cek dulu sebelum Anda pesan.',
   },
   {
     question: 'Bagaimana alur pembayaran dan konfirmasi ongkir di NakulaGarage?',
-    answer: 'Setelah pesanan dibuat, stok langsung dikunci selama 24 jam sementara admin mengonfirmasi berat volumetrik dan ongkir final JNE. Setelah ongkir final dikonfirmasi, tautan pembayaran QRIS Midtrans dikirim ke email dan halaman Pesanan Anda.',
+    answer: 'Begitu Anda checkout, stok kami tahan selama 24 jam sambil admin mengecek berat volumetrik dan ongkir final JNE. Setelah ongkir ditetapkan, tautan QRIS Midtrans langsung muncul di halaman Pesanan dan dikirim ke email Anda.',
   },
   {
     question: 'Bagaimana pengiriman dan pengemasan untuk suku cadang berat atau mudah pecah?',
-    answer: 'Pengiriman menjangkau seluruh Indonesia melalui JNE dengan pelapisan bubble wrap tebal, kardus ganda, atau packing kayu tambahan untuk lampu kaca dan panel bodi. Nomor resi asli kurir dikirim ke email dan halaman riwayat pesanan begitu paket diserahkan.',
+    answer: 'Kami kirim ke seluruh Indonesia lewat JNE. Barang dikemas dengan bubble wrap tebal dan kardus ganda, serta packing kayu tambahan untuk lampu kaca atau panel bodi. Begitu paket masuk kurir, nomor resinya langsung masuk ke email dan halaman Riwayat Pesanan.',
   },
   {
     question: 'Apakah ada garansi atau kebijakan retur jika barang rusak atau tidak sesuai?',
-    answer: 'Komplain salah kirim atau kerusakan pengiriman dilayani maksimal 2x24 jam sejak paket diterima dengan melampirkan video unboxing tanpa jeda. Barang retur wajib dalam kondisi utuh seperti saat diterima, dan pengembalian dana atau tukar unit diproses setelah verifikasi.',
+    answer: 'Jika barang salah kirim atau rusak di perjalanan, hubungi kami maksimal 2x24 jam setelah paket diterima dengan video unboxing tanpa jeda. Kirim kembali barang dalam kondisi utuh seperti saat datang, lalu kami proses tukar unit atau pengembalian dana setelah dicek.',
   },
 ];

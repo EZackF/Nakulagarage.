@@ -589,7 +589,7 @@ export default function App() {
             if (url !== location.pathname + location.search) window.history.replaceState(null, '', url);
             const canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
             if (canonical) canonical.href = new URL(url, canonical.href).href;
-            document.title = url === '/' ? 'NakulaGarage | Toko Spare Part Mobil Lengkap — Baru, OEM, NOS & Bekas'
+            document.title = url === '/' ? 'NakulaGarage | Toko Suku Cadang Mobil Baru, OEM, NOS & Bekas'
               : (selectedCategoryGlobal === 'Semua' ? 'Katalog suku cadang' : selectedCategoryGlobal)
                 + (data.page > 1 ? ' · Halaman ' + data.page : '') + ' | NakulaGarage';
             document.querySelector('meta[name="robots"]')?.setAttribute('content',
@@ -1161,7 +1161,7 @@ export default function App() {
           <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
             <span className="font-bold uppercase text-brand">MODE BACKOFFICE ADMIN AKTIF</span>
-            <span className="text-slate-400 hidden sm:inline">| Anda dapat memantau pesanan, mengelola inventaris, dan melacak logistik secara real-time.</span>
+            <span className="text-slate-400 hidden sm:inline">| Pantau pesanan, atur stok, dan perbarui status pengiriman.</span>
           </div>
           <button
             onClick={() => openLogoutConfirmation('admin')}
@@ -1463,7 +1463,7 @@ export default function App() {
                         <ShoppingCart className="w-12 h-12 text-slate-300" />
                         <div>
                           <p className="font-bold text-slate-800 text-sm">Keranjang Belanja Kosong</p>
-                          <p className="text-xs text-slate-500 mt-1">Silakan kunjungi Katalog Parts kami untuk memilih berbagai suku cadang mobil.</p>
+                          <p className="text-xs text-slate-500 mt-1">Belum ada suku cadang yang dipilih. Cari part yang Anda butuhkan di katalog.</p>
                         </div>
                         <button
                           onClick={() => setActiveTab('catalog')}
@@ -1560,7 +1560,7 @@ export default function App() {
                             required
                             value={customerName}
                             onChange={(e) => setCustomerName(e.target.value)}
-                            placeholder="Contoh: Takumi Fujiwara"
+                            placeholder="Contoh: Budi Santoso"
                             className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/10 hover:bg-slate-100/50 transition-all duration-200"
                           />
                         </div>
@@ -1574,7 +1574,7 @@ export default function App() {
                               required
                               value={customerEmail}
                               onChange={(e) => setCustomerEmail(e.target.value)}
-                              placeholder="takumi@86.com"
+                              placeholder="nama@email.com"
                               className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/10 hover:bg-slate-100/50 transition-all duration-200"
                             />
                           </div>
@@ -1773,7 +1773,7 @@ export default function App() {
                         </div>
 
                         {isMember && <p className="text-xs text-slate-600">Nama penerima, nomor HP, dan alamat pengiriman akan disimpan ke profil setelah pesanan dibuat.</p>}
-                        <p className="font-sans text-[11px] text-slate-500">Data pengiriman hanya digunakan untuk memproses pesanan, kurir, dan notifikasi transaksi sesuai UU PDP.</p>
+                        <p className="font-sans text-[11px] text-slate-500">Data pengiriman hanya kami pakai untuk memproses pesanan, pengiriman kurir, dan kabar transaksi sesuai UU PDP.</p>
 
                         <button
                           type="submit"
@@ -1975,7 +1975,7 @@ export default function App() {
             )}
           </div>
           <div className="flex flex-col items-center md:items-end gap-1">
-            <p className="text-[10px]">&copy; 2026 NakulaGarage. Suku Cadang Mobil Lengkap.</p>
+            <p className="text-[10px]">&copy; 2026 NakulaGarage. Toko Suku Cadang Mobil.</p>
           </div>
         </div>
       </footer>
@@ -2010,7 +2010,7 @@ export default function App() {
               </div>
               <h3 id="admin-login-title" className="text-base font-bold text-slate-900 uppercase">Akses Portal Backoffice Admin</h3>
               <p className="text-xs text-slate-500">
-                Gunakan password administrator Anda untuk masuk ke panel pengelolaan toko.
+                Masukkan password admin untuk membuka panel toko.
               </p>
             </div>
 

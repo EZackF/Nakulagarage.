@@ -129,7 +129,7 @@ export default function OrderHistory({ isMember, defaultEmail = '', guestOrderTo
               <h3 className="font-bold text-slate-800 text-sm">Tidak Ada Transaksi</h3>
               <p className="text-xs text-slate-500 mt-1 font-sans">
                 {showMemberOrders
-                  ? 'Anda belum pernah memesan suku cadang di NakulaGarage menggunakan akun ini.'
+                  ? 'Belum ada pesanan di akun ini.'
                   : 'Tidak ada pesanan tamu untuk email ini.'}
               </p>
             </div>
@@ -142,7 +142,7 @@ export default function OrderHistory({ isMember, defaultEmail = '', guestOrderTo
   return (
     <div className="feature-enter flex flex-col gap-5 max-w-4xl mx-auto font-sans">
       <h2 className="text-base font-bold text-slate-900 uppercase tracking-wider border-b border-slate-200 pb-3 flex items-center gap-2">
-        <Clock className="w-5 h-5 text-brand" /> Riwayat Pembelian Suku Cadang Anda
+        <Clock className="w-5 h-5 text-brand" /> Riwayat Pesanan
       </h2>
 
       <div className="flex flex-col gap-4">
