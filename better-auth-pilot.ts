@@ -9,6 +9,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { isIP } from 'node:net';
 import { lockCredentialPassword } from './customer-session.js';
 import { sendEmail } from './send-email.js';
+import { previewAuthOrigin } from './auth-origin.js';
 
 export const prisma = new PrismaClient();
 const authRequest = new AsyncLocalStorage<{ verifiedHash?: string; verificationReference?: string }>();
@@ -49,9 +50,11 @@ export const betterAuthPilot = betterAuth({
   secret: process.env.BETTER_AUTH_SECRET || (
     !isProduction ? process.env.JWT_SECRET : undefined
   ),
-  baseURL: isProduction
-    ? productionAuthOrigin()
-    : { allowedHosts: ['localhost:3000', '127.0.0.1:3000'], protocol: 'http', fallback: 'http://localhost:3000' },
+  baseURL: process.env.VERCEL_ENV === 'preview'
+    ? previewAuthOrigin(process.env.VERCEL_URL)
+    : isProduction
+      ? productionAuthOrigin()
+      : { allowedHosts: ['localhost:3000', '127.0.0.1:3000'], protocol: 'http', fallback: 'http://localhost:3000' },
   advanced: { trustedProxyHeaders: false },
   database: options => {
     const adapter = prismaAdapter(prisma, prismaOptions)(options);
