@@ -1,0 +1,10 @@
+// The cart and other tabs share the homepage's client-side navigation.
+export function leaveProduct() {
+  const root = document.getElementById('root');
+  const home = document.querySelector<HTMLTemplateElement>('#home-seo');
+  if (!root?.dataset.product || !home) return;
+  delete root.dataset.product;
+  document.head.querySelectorAll('title, link[rel="canonical"], meta[name="description"], meta[property^="og:"], script[type="application/ld+json"]').forEach(node => node.remove());
+  home.replaceWith(home.content);
+  window.history.replaceState(null, '', '/');
+}

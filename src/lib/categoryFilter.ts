@@ -1,5 +1,5 @@
 import type { Product } from '../types';
-import { SPAREPART_CATEGORIES } from '../components/CategoryPanel';
+import { SPAREPART_CATEGORIES } from '../data/categories';
 
 /**
  * Mencocokkan kategori produk (yang tersimpan di database dengan penulisan bebas,
@@ -60,7 +60,7 @@ export function toOfficialCategoryLabel(label: string): string {
 }
 
 /** True jika produk termasuk kategori yang dipilih di menu. */
-export function matchesCategory(product: Product, selectedCategory: string): boolean {
+export function matchesCategory(product: Pick<Product, 'category' | 'discountPercent'>, selectedCategory: string): boolean {
   if (!selectedCategory || selectedCategory === 'Semua') return true;
   if (selectedCategory === 'Special Deals Parts') return (product.discountPercent ?? 0) > 0;
   const selectedId = resolveCategoryId(selectedCategory);

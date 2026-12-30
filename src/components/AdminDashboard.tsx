@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { LayoutDashboard, ShoppingBag, PlusCircle, Trash2, Edit, DollarSign, Package, CheckSquare, Layers, RefreshCcw, AlertTriangle, Truck, Save, X, Camera, MapPin, Phone, Mail, FileText, Bell, ShieldCheck, Search, TrendingUp, BarChart3, Activity } from 'lucide-react';
 import { Product, Order, SalesMetrics, OrderStatus } from '../types';
-import { SPAREPART_CATEGORIES } from './CategoryPanel';
+import { SPAREPART_CATEGORIES } from '../data/categories';
 import { toOfficialCategoryLabel } from '../lib/categoryFilter';
 import { formatPaymentDeadline } from '../lib/orders';
 import MidtransPaymentLink from './MidtransPaymentLink';
@@ -429,7 +429,7 @@ export default function AdminDashboard({
 
       {/* Tab 1: Overview Dashboard */}
       {activeTab === 'overview' && (
-        <div className="flex flex-col gap-6">
+        <div className="feature-enter flex flex-col gap-6">
           {/* Sales Counters Row */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="bg-white border border-slate-200 rounded-xl p-5 flex items-center justify-between shadow-sm">
@@ -657,7 +657,7 @@ export default function AdminDashboard({
 
       {/* Tab 2: Orders List & Tracking Simulator */}
       {activeTab === 'orders' && (
-        <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+        <div className="feature-enter bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
           <div className="flex justify-between items-center mb-4">
             <h3 className="text-sm font-bold text-slate-900 font-sans uppercase tracking-wider">Daftar Transaksi Suku Cadang</h3>
             <p className="text-xs font-mono text-slate-500">Total Invoice: {orders.length}</p>
@@ -761,7 +761,7 @@ export default function AdminDashboard({
 
       {/* Tab 3: Products Catalog Inventory Management */}
       {activeTab === 'inventory' && (
-        <div className="flex flex-col gap-6">
+        <div className="feature-enter flex flex-col gap-6">
           {/* Full-width catalog table header */}
           <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
             <div>
@@ -812,7 +812,7 @@ export default function AdminDashboard({
               <span className="text-[11px] text-slate-400 font-mono italic">Pencet ikon ubah/hapus di kanan untuk mengelola item</span>
             </div>
             
-            <div className="overflow-y-auto max-h-[600px] pr-2">
+            <div data-lenis-prevent className="overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch] max-h-[600px] pr-2">
               <div className="flex flex-col gap-3">
                 {filteredProducts.length === 0 ? (
                   <p className="text-xs text-slate-400 italic py-12 text-center font-mono">Tidak ada suku cadang yang cocok dengan filter.</p>
@@ -886,8 +886,8 @@ export default function AdminDashboard({
 
           {/* DEDICATED FULL FOCUS MODAL FOR ADDING & EDITING PRODUCTS */}
           {isAddingNew && (
-            <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-md flex items-center justify-center p-4 sm:p-6 z-50 overflow-y-auto">
-              <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-5xl shadow-2xl flex flex-col my-8">
+            <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-md flex items-center justify-center p-3 sm:p-6 z-50 overflow-hidden">
+              <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-5xl max-h-[calc(100dvh-1.5rem)] shadow-2xl flex flex-col min-h-0">
                 {/* Modal Header */}
                 <div className="p-6 border-b border-slate-200 flex justify-between items-center bg-slate-50 rounded-t-2xl">
                   <div>
@@ -906,7 +906,7 @@ export default function AdminDashboard({
                 </div>
 
                 {/* Modal Content Form */}
-                <form onSubmit={handleProductSubmit} className="flex-1 overflow-y-auto p-6 sm:p-8 max-h-[72vh]">
+                <form onSubmit={handleProductSubmit} data-lenis-prevent className="min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch] p-6 sm:p-8">
                   <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
                     
                     {/* Left Column: Multi-Photo Finder Uploader (5 Cols) */}
@@ -1325,8 +1325,8 @@ export default function AdminDashboard({
 
       {/* DETAIL FORMULIR: Jendela modal pop-up lengkap untuk melihat data sensitif pelanggan */}
       {viewingOrder && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-md flex items-center justify-center p-4 z-50 overflow-y-auto">
-          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-2xl shadow-2xl flex flex-col my-8 font-sans">
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 z-50 overflow-hidden">
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-2xl max-h-[calc(100dvh-1.5rem)] shadow-2xl flex flex-col min-h-0 font-sans">
             
             {/* Modal Header */}
             <div className="p-6 border-b border-slate-200 flex justify-between items-center bg-slate-50 rounded-t-2xl">
@@ -1346,7 +1346,7 @@ export default function AdminDashboard({
             </div>
 
             {/* Modal Content */}
-            <div className="p-6 sm:p-8 space-y-6 text-xs leading-relaxed">
+            <div data-lenis-prevent className="min-h-0 overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch] p-6 sm:p-8 space-y-6 text-xs leading-relaxed">
               
               {/* Seksi 1: Data Identitas Pelanggan */}
               <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">

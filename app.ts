@@ -2,11 +2,13 @@ import { sendEmail } from './send-email.js';
 import { customerLogin, clearCustomerCookie, sessionHash } from './customer-session.js';
 import { betterAuthPilot, handleBetterAuth, prisma, socialProviders } from './better-auth-pilot.js';
 import { fromNodeHeaders } from 'better-auth/node';
+import { catalogPage, formatProduct } from './catalog-page.js';
 import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
 import crypto from 'crypto'; // Untuk membuat nama file unik
 import { isIP } from 'node:net';
 import express from 'express';
 import path from 'path';
+import { installStorefrontSeo } from './storefront-seo.js';
 import dotenv from 'dotenv';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
@@ -261,6 +263,8 @@ const authenticateAdmin: express.RequestHandler[] = [requireStoreOrigin, async (
 const escapeHtml = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, (c) => (
   { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!
 ));
+
+installStorefrontSeo(app, prisma, escapeHtml);
 
 class OrderInputError extends Error {}
 
@@ -613,6 +617,42 @@ app.put('/api/auth/me', requireStoreOrigin, authenticateUser, async (req, res) =
 // ==========================================
 // API: PRODUCTS
 // ==========================================
+const pagedCatalog: express.RequestHandler = async (req, res) => {
+  const { page = '1', category = '', brand = '', model = '', search = '' } = req.query;
+  const ids = req.method === 'POST' ? req.body?.ids : undefined;
+  if (![category, brand, model, search].every(s => typeof s === 'string' && s.length <= 255)
+    || typeof page !== 'string' || !/^[1-9]\d{0,7}$/.test(page)
+    || (req.method === 'POST' && (!Array.isArray(ids) || ids.length > 10000 || ids.some(id => typeof id !== 'string' || id.length > 191)))) {
+    res.status(400).json({ error: 'Filter katalog tidak valid.' });
+    return;
+  }
+  try {
+    await expireLocalReservations();
+    const result = await catalogPage(prisma, { page: Number(page), category: String(category), brand: String(brand), model: String(model), search: String(search), ids });
+    res.json(result);
+  } catch {
+    res.status(503).json({ error: 'Katalog gagal dimuat.' });
+  }
+};
+app.get('/api/catalog', pagedCatalog);
+app.post('/api/catalog/wishlist', pagedCatalog);
+app.get('/api/catalog/deals', async (_req, res) => {
+  try {
+    const products = await prisma.product.findMany({ where: { discountPercent: { gt: 0 } }, orderBy: [{discountPercent:'desc'}, {id:'asc'}], take: 8 });
+    res.json(products.map(formatProduct));
+  } catch { res.sendStatus(503); }
+});
+app.get('/api/catalog/product/:id', async (req, res) => {
+  try {
+    await expireLocalReservations();
+    const item = await prisma.product.findUnique({ where: { id: req.params.id } });
+    if (!item) return res.sendStatus(404);
+    const related = await prisma.product.findMany({ where: { category: item.category, id: { not: item.id } }, take: 8, orderBy: {id:'asc'} });
+    const others = related.length < 8 ? await prisma.product.findMany({ where: { category: { not: item.category } }, take: 8 - related.length, orderBy: {id:'asc'} }) : [];
+    res.json([item, ...related, ...others].map(formatProduct));
+  } catch { res.sendStatus(503); }
+});
+
 app.get('/api/products', async (req, res) => {
   try {
     await expireLocalReservations();

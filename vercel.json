@@ -3,7 +3,12 @@
   "devCommand": "npm run dev",
   "installCommand": "npm install",
   "framework": null,
-  "crons": [{ "path": "/api/cron/expire-orders", "schedule": "0 0 * * *" }],
+  "crons": [
+    {
+      "path": "/api/cron/expire-orders",
+      "schedule": "0 0 * * *"
+    }
+  ],
   "builds": [
     {
       "src": "dist/api.mjs",
@@ -12,7 +17,8 @@
         "includeFiles": [
           "node_modules/prisma/**",
           "node_modules/@prisma/client/**",
-          "node_modules/.prisma/**"
+          "node_modules/.prisma/**",
+          "dist/index.html"
         ]
       }
     },
@@ -28,6 +34,10 @@
         "Content-Security-Policy": "default-src 'self'; script-src 'self'; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' https: data: blob:; connect-src 'self'; base-uri 'none'; object-src 'none'; frame-src 'none'; frame-ancestors 'none'; form-action 'self'; upgrade-insecure-requests"
       },
       "continue": true
+    },
+    {
+      "src": "/(produk/[^/]+/?|kategori/[^/]+/?|katalog/?|robots\\.txt|sitemap\\.xml)",
+      "dest": "/dist/api.mjs"
     },
     {
       "handle": "filesystem"

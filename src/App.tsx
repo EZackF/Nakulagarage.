@@ -1,3 +1,5 @@
+import { catalogCategory, catalogUrl } from './lib/catalog-url';
+import { leaveProduct } from './lib/leave-product';
 import React, { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { ShoppingCart, LayoutDashboard, MessageSquare, Heart, Trash2, Plus, Minus, MapPin, ChevronRight, CheckCircle, Phone, Mail, Lock, ShieldAlert, Search, User as UserIcon, LogOut, Grid3x3, Home, ClipboardList, X } from 'lucide-react';
@@ -16,10 +18,42 @@ const UserProfile = lazy(() => import('./components/UserProfile'));
 const AuthScreen = lazy(() => import('./components/AuthScreen'));
 const SHIPPING_CONFIRMATION = 'Setelah admin mengonfirmasi ongkir, buka Pesanan untuk membayar dengan QRIS Midtrans.';
 
+const initialQuery = new URLSearchParams(location.search);
 export default function App() {
   const reduceMotion = useReducedMotion();
   // DIPERBARUI: Menambahkan tab 'wishlist' ke daftar tipe tab yang valid
-  const [activeTab, setActiveTab] = useState<'catalog' | 'cart' | 'admin' | 'history' | 'profile' | 'wishlist' | 'auth'>('catalog');
+  const [activeTab, updateActiveTab] = useState<'catalog' | 'cart' | 'admin' | 'history' | 'profile' | 'wishlist' | 'auth'>('catalog');
+  const setActiveTab = (tab: typeof activeTab) => {
+    const onProductPage = !!document.getElementById('root')?.dataset.product;
+    const update = () => {
+      if (tab === activeTab && onProductPage) {
+        window.location.assign('/');
+        return;
+      }
+      leaveProduct();
+      updateActiveTab(tab);
+    };
+    const surface = onProductPage
+      ? document.querySelector<HTMLElement>('.product-detail-motion')
+      : activeTab === 'cart' && tab !== 'cart'
+        ? document.querySelector<HTMLElement>('.cart-view-motion')
+        : null;
+    if (!surface?.animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      update();
+      return;
+    }
+    surface.getAnimations().find(animation => animation.id === 'storefront-exit')?.cancel();
+    const exit = surface.animate([{ opacity: 1 }, { opacity: 0, transform: 'translateY(4px)' }], {
+      id: 'storefront-exit', duration: 130, easing: 'ease-in', fill: 'forwards',
+    });
+    void exit.finished.then(() => {
+      // Reset the finished fade if browser Back restores this document.
+      if (onProductPage && tab === activeTab) {
+        window.addEventListener('pageshow', () => exit.cancel(), { once: true });
+      }
+      update();
+    }, () => {});
+  };
   const [role, setRole] = useState<'customer' | 'admin'>('customer');
   const [wantsAdmin] = useState(() =>
     new URLSearchParams(window.location.search).get('admin') === 'true' || window.location.hash === '#admin-login'
@@ -82,15 +116,15 @@ export default function App() {
   }, [logoutDialog, isLoggingOut]);
   
   // State untuk pencarian global di header (Diletakkan di Header)
-  const [searchTermGlobal, setSearchTermGlobal] = useState('');
+  const [searchTermGlobal, setSearchTermGlobal] = useState(initialQuery.get('q') || '');
 
   // BARU: State Kategori Merek Global agar bisa dikendalikan murni lewat Google Bookmark Bar di Header
-  const [selectedCategoryGlobal, setSelectedCategoryGlobal] = useState('Semua');
+  const [selectedCategoryGlobal, setSelectedCategoryGlobal] = useState(catalogCategory(location.pathname)?.label || initialQuery.get('kategori') || 'Semua');
 
   // Filter merek & model mobil (daftar di src/data/carBrands.ts). Terpisah dari kategori sparepart
   // sehingga bisa dikombinasikan, mis. "Toyota Kijang" + "Kaki-Kaki & Rem".
-  const [selectedBrandGlobal, setSelectedBrandGlobal] = useState('');
-  const [selectedModelGlobal, setSelectedModelGlobal] = useState('');
+  const [selectedBrandGlobal, setSelectedBrandGlobal] = useState(initialQuery.get('merek') || '');
+  const [selectedModelGlobal, setSelectedModelGlobal] = useState(initialQuery.get('model') || '');
 
   // API Synced States
   const [products, setProducts] = useState<Product[]>([]);
@@ -196,6 +230,7 @@ export default function App() {
     setSelectedModelGlobal('');
   };
   const selectCar = (brand: string, model: string) => {
+    leaveProduct();
     setSelectedBrandGlobal(brand);
     setSelectedModelGlobal(brand ? model : '');
   };
@@ -277,7 +312,6 @@ export default function App() {
         setShowAdminLogin(false);
       }
     }).catch(() => {});
-    fetchCatalog();
     return () => controller.abort();
   }, []);
 
@@ -326,21 +360,69 @@ export default function App() {
     }
   }, [currentUser]);
 
-  const fetchCatalog = async () => {
-    setIsLoading(true);
+  const filterKey = JSON.stringify([activeTab, selectedCategoryGlobal, selectedBrandGlobal, selectedModelGlobal, searchTermGlobal]);
+  const [pagination, setPagination] = useState(() => ({ key: filterKey, page: Number(initialQuery.get('halaman')) || 1 }));
+  const requestedPage = pagination.key === filterKey && Number.isSafeInteger(pagination.page) && pagination.page > 0 && pagination.page < 1e8 ? pagination.page : 1;
+  const [counts, setCounts] = useState({ total: 0, pages: 1, page: 1 });
+  const [deals, setDeals] = useState<Product[]>([]);
+  const [revision, setRevision] = useState(0);
+  const fetchCatalog = () => setRevision(r => r + 1);
+  const detailId = document.getElementById('root')?.dataset.product;
+  const wishlistBody = activeTab === 'wishlist' ? JSON.stringify({ ids: wishlistIds }) : undefined;
+  const pageUrl = (page: number) => catalogUrl(selectedCategoryGlobal, page, selectedBrandGlobal, selectedModelGlobal, searchTermGlobal);
+  const [loadedTab, setLoadedTab] = useState('');
+  useEffect(() => {
+    if (activeTab !== 'catalog' || detailId) return;
+    const controller = new AbortController();
+    fetch('/api/catalog/deals', { signal: controller.signal }).then(r => r.ok ? r.json() : []).then(data => {
+      if (!controller.signal.aborted) setDeals(data);
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [activeTab, detailId, revision]);
+
+  useEffect(() => {
+    if (!['catalog', 'wishlist', 'admin'].includes(activeTab)) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const params = new URLSearchParams({ page: String(requestedPage), category: selectedCategoryGlobal,
+      brand: selectedBrandGlobal, model: selectedModelGlobal, search: searchTermGlobal });
+    const isAdmin = activeTab === 'admin';
+    const single = activeTab === 'catalog' && detailId;
+    const url = isAdmin ? '/api/products' : single ? '/api/catalog/product/' + encodeURIComponent(detailId)
+      : '/api/catalog' + (wishlistBody ? '/wishlist' : '') + '?' + params;
     setCatalogError(false);
-    try {
-      const prodRes = await fetch('/api/products');
-      if (!prodRes.ok) throw new Error('Katalog gagal dimuat');
-      const prodData = await prodRes.json();
-      if (!Array.isArray(prodData)) throw new Error('Respons katalog tidak valid');
-      setProducts(prodData);
-    } catch {
-      setCatalogError(true);
-    } finally {
-      setIsLoading(false);
-    }
-  };
+    const timer = window.setTimeout(async () => {
+      try {
+        const response = await fetch(url, wishlistBody
+          ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: wishlistBody, signal } : { signal });
+        if (!response.ok) throw new Error();
+        const data = await response.json();
+        if (signal.aborted) return;
+        setLoadedTab(activeTab);
+        setProducts(isAdmin || single ? data : data.items);
+        if (!isAdmin && !single) {
+          setCounts({ total: data.total, page: data.page, pages: data.pages });
+          setPagination({ key: filterKey, page: data.page });
+          if (activeTab === 'catalog') {
+            const url = pageUrl(data.page);
+            if (url !== location.pathname + location.search) window.history.replaceState(null, '', url);
+            const canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+            if (canonical) canonical.href = new URL(url, canonical.href).href;
+            document.title = url === '/' ? 'NakulaGarage | Spare Part Toyota Klasik & JDM'
+              : (selectedCategoryGlobal === 'Semua' ? 'Katalog suku cadang' : selectedCategoryGlobal)
+                + (data.page > 1 ? ' · Halaman ' + data.page : '') + ' | NakulaGarage';
+            document.querySelector('meta[name="robots"]')?.setAttribute('content',
+              searchTermGlobal || selectedBrandGlobal || selectedModelGlobal || !data.total ? 'noindex, follow' : 'index, follow');
+          }
+        }
+      } catch {
+        if (!signal.aborted) setCatalogError(true);
+      } finally {
+        if (!signal.aborted) setIsLoading(false);
+      }
+    }, searchTermGlobal ? 180 : 0);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [filterKey, requestedPage, detailId, wishlistBody, revision]);
 
   const fetchOrdersOnly = async (signal: AbortSignal) => {
     try {
@@ -866,6 +948,7 @@ export default function App() {
   const baseCourierRate = 9000;
   const calculatedShippingFee = cart.length > 0 ? baseCourierRate * Math.ceil(cartWeightGrams / 1000) : 0;
   const cartTotal = cartSubtotal + (realShippingCost ?? calculatedShippingFee);
+  const cartItemCount = cart.reduce((sum, item) => sum + item.quantity, 0);
 
   // Recalculate shipping when the destination or the cart weight changes (not when a service is picked)
   useEffect(() => {
@@ -921,7 +1004,7 @@ export default function App() {
               <input
                 type="search"
                 value={searchTermGlobal}
-                onChange={(e) => setSearchTermGlobal(e.target.value)}
+                onChange={(e) => { leaveProduct(); setSearchTermGlobal(e.target.value); }}
                 placeholder="Cari suku cadang atau kode OEM"
                 aria-label="Cari dari header"
                 className="search-input"
@@ -1021,9 +1104,9 @@ export default function App() {
               className="button-feedback relative p-2 sm:p-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/25 text-white shadow-sm cursor-pointer"
             >
               <ShoppingCart className="w-5 h-5 text-white" />
-              {cart.length > 0 && (
-                <span className="absolute -top-1.5 -right-1.5 min-w-5 h-5 px-1 bg-slate-900 text-white font-mono font-bold text-[10px] rounded-full flex items-center justify-center animate-pulse border-2 border-brand-hover">
-                  {cart.reduce((sum, item) => sum + item.quantity, 0)}
+              {cartItemCount > 0 && (
+                <span key={cartItemCount} className="cart-count-change absolute -top-1.5 -right-1.5 min-w-5 h-5 px-1 bg-slate-900 text-white font-mono font-bold text-[10px] rounded-full flex items-center justify-center border-2 border-brand-hover">
+                  {cartItemCount}
                 </span>
               )}
             </button>
@@ -1048,7 +1131,7 @@ export default function App() {
         
         <Suspense fallback={<p role="status" className="py-12 text-center text-sm text-slate-500">Memuat halaman...</p>}>
         {/* Loading overlay */}
-        {activeTab === 'auth' ? null : (activeTab === 'catalog' || activeTab === 'wishlist') && isLoading ? (
+        {activeTab === 'auth' ? null : (activeTab === 'catalog' || activeTab === 'wishlist') && (isLoading || (loadedTab !== activeTab && !catalogError)) ? (
           <div className="flex flex-col items-center justify-center py-24 gap-4 font-mono">
             <div className="w-10 h-10 border-4 border-brand border-t-transparent rounded-full animate-spin" />
             <p className="text-sm text-slate-600" role="status">Memuat katalog…</p>
@@ -1069,7 +1152,7 @@ export default function App() {
             {/* TAB RENDERING VIEW */}
             {activeTab === 'catalog' && (
               <ProductCatalog 
-                products={products} 
+                products={products} specialDeals={deals} counts={counts} pageUrl={pageUrl}
                 onAddToCart={handleAddToCart}
                 onBuyNow={handleBuyNow}
                 searchTerm={searchTermGlobal}
@@ -1081,6 +1164,7 @@ export default function App() {
                 wishlistIds={wishlistIds}
                 onToggleLike={toggleWishlist}
                 onOpenCategory={() => setShowCatPanel(true)}
+                onCloseDetail={() => setActiveTab('catalog')}
                 selectedBrand={selectedBrandGlobal}
                 selectedModel={selectedModelGlobal}
                 onSelectCar={selectCar}
@@ -1091,7 +1175,7 @@ export default function App() {
             {/* Wishlist Tab: Show only liked products */}
             {activeTab === 'wishlist' && isMember && (
               <ProductCatalog
-                products={products}
+                products={products} counts={counts} onPage={page => setPagination({ key: filterKey, page })}
                 onAddToCart={handleAddToCart}
                 onBuyNow={handleBuyNow}
                 searchTerm={searchTermGlobal}
@@ -1103,6 +1187,7 @@ export default function App() {
                 wishlistIds={wishlistIds}
                 onToggleLike={toggleWishlist}
                 onOpenCategory={() => setShowCatPanel(true)}
+                onCloseDetail={() => setActiveTab('catalog')}
                 selectedBrand={selectedBrandGlobal}
                 selectedModel={selectedModelGlobal}
                 onSelectCar={selectCar}
@@ -1161,7 +1246,7 @@ export default function App() {
             )}
 
             {activeTab === 'cart' && (
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-8">
+              <div className="cart-view-motion grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-8">
                 
                 {/* Left side: Shopping Cart List */}
                 <div className="lg:col-span-2 flex flex-col gap-6">
@@ -1220,7 +1305,7 @@ export default function App() {
                                 >
                                   <Minus className="w-3.5 h-3.5" />
                                 </button>
-                                <span className="w-8 text-center text-slate-800 font-bold">{item.quantity}</span>
+                                <span key={item.quantity} className="cart-count-change w-8 text-center text-slate-800 font-bold">{item.quantity}</span>
                                 <button
                                   onClick={() => handleUpdateCartQty(item.product.id, 1)}
                                   aria-label="Tambah jumlah"
@@ -1373,7 +1458,7 @@ export default function App() {
                           )}
                           {/* Autocomplete dropdown */}
                           {!destinationCity && citySearchResults.length > 0 && (
-                            <div className="absolute top-full left-0 right-0 mt-1 bg-white border border-slate-200 rounded-lg shadow-lg z-40 max-h-48 overflow-y-auto">
+                            <div data-lenis-prevent className="absolute top-full left-0 right-0 mt-1 bg-white border border-slate-200 rounded-lg shadow-lg z-40 max-h-48 overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch]">
                               {citySearchResults.map((city) => (
                                 <button
                                   key={city.city_id}
@@ -1484,10 +1569,10 @@ export default function App() {
                         <button
                           type="submit"
                           disabled={!destinationCity || isSubmitting || isLoadingShipping}
-                          className={`w-full py-3.5 bg-[#31634c] hover:bg-[#264e3c] text-white font-semibold rounded-lg transition-colors mt-2 cursor-pointer text-center flex items-center justify-center gap-2 ${
+                          className={`button-feedback w-full py-3.5 bg-[#31634c] enabled:hover:bg-[#264e3c] text-white font-semibold rounded-lg mt-2 text-center flex items-center justify-center gap-2 ${
                             !destinationCity || isSubmitting || isLoadingShipping
                               ? 'opacity-70 cursor-not-allowed'
-                              : ''
+                              : 'cursor-pointer'
                           }`}
                         >
                           {isSubmitting ? (
@@ -1521,7 +1606,7 @@ export default function App() {
           {([
             { key: 'catalog', label: 'Beranda', icon: Home, onClick: () => { setActiveTab('catalog'); window.scrollTo({ top: 0, behavior: 'smooth' }); }, show: true },
             { key: 'category', label: 'Kategori', icon: Grid3x3, onClick: () => { setActiveTab('catalog'); setShowCatPanel(true); }, show: true },
-            { key: 'cart', label: 'Keranjang', icon: ShoppingCart, onClick: () => setActiveTab('cart'), show: true, badge: cart.reduce((sum, item) => sum + item.quantity, 0) },
+            { key: 'cart', label: 'Keranjang', icon: ShoppingCart, onClick: () => setActiveTab('cart'), show: true, badge: cartItemCount },
             { key: 'wishlist', label: 'Wishlist', icon: Heart, onClick: () => { if (currentUser) setActiveTab('wishlist'); else { switchAuthMode('login', { clearForm: true }); setActiveTab('auth'); } }, show: true },
             { key: 'history', label: 'Pesanan', icon: ClipboardList, onClick: openOrderHistory, show: true },
             { key: 'admin', label: 'Admin', icon: LayoutDashboard, onClick: () => setActiveTab('admin'), show: role === 'admin' },
@@ -1535,14 +1620,14 @@ export default function App() {
                   key={key}
                   onClick={onClick}
                   aria-current={active ? 'page' : undefined}
-                  className={`relative flex-1 flex flex-col items-center justify-center gap-0.5 py-2 min-h-[56px] transition-colors duration-200 cursor-pointer ${
+                  className={`mobile-nav-item relative flex-1 flex flex-col items-center justify-center gap-0.5 py-2 min-h-[56px] cursor-pointer ${
                     active ? 'text-brand font-bold' : 'text-slate-500 active:text-slate-800'
                   }`}
                 >
                   <span className="relative">
                     <Icon className={`w-5 h-5 ${active && key === 'wishlist' ? 'fill-current' : ''}`} />
                     {!!badge && (
-                      <span className="absolute -top-1.5 -right-2.5 min-w-4 h-4 px-1 bg-brand text-white font-mono font-bold text-[9px] rounded-full flex items-center justify-center">
+                      <span key={badge} className="cart-count-change absolute -top-1.5 -right-2.5 min-w-4 h-4 px-1 bg-brand text-white font-mono font-bold text-[9px] rounded-full flex items-center justify-center">
                         {badge}
                       </span>
                     )}
@@ -1562,6 +1647,7 @@ export default function App() {
         selectedCategory={selectedCategoryGlobal}
         onClose={() => setShowCatPanel(false)}
         onSelect={(label) => {
+          leaveProduct();
           setSelectedCategoryGlobal(label);
           setActiveTab('catalog');
           setShowCatPanel(false);
@@ -1785,7 +1871,7 @@ export default function App() {
       {/* CHECKOUT SUCCESS MODAL */}
       {showCheckoutSuccess && activeInvoice && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-          <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 w-full max-w-lg max-h-[90dvh] overflow-y-auto overscroll-contain font-mono relative shadow-2xl animate-in fade-in zoom-in-95 duration-300">
+          <div data-lenis-prevent className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 w-full max-w-lg max-h-[90dvh] overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch] font-mono relative shadow-2xl animate-in fade-in zoom-in-95 duration-300">
             
             <div className="flex justify-between items-start gap-3 pb-4 border-b border-slate-200 mb-4">
               <div className="min-w-0">

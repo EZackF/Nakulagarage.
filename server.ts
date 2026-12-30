@@ -2,6 +2,7 @@ import { createServer as createViteServer } from 'vite';
 import react from '@vitejs/plugin-react';
 import { createHash } from 'node:crypto';
 import express from 'express';
+import { readFile } from 'node:fs/promises';
 import { app, expirePendingOrders, productionCsp } from './app.js';
 import path from 'path';
 import { createServer } from 'node:http';
@@ -24,6 +25,7 @@ async function startServer() {
       .replace("script-src 'self'", `script-src 'self' 'sha256-${refreshHash}'`)
       .replace("connect-src 'self'", `connect-src 'self' ws://localhost:${PORT} ws://127.0.0.1:${PORT}`)
       .replace('; upgrade-insecure-requests', ''));
+    app.set('seoDevTemplate', async (url: string) => vite.transformIndexHtml(url, await readFile('index.html', 'utf8')));
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), 'dist');

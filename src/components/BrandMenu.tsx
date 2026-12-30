@@ -1,11 +1,11 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { CAR_BRANDS } from '../data/carBrands';
 
 interface BrandMenuProps {
   selectedBrand: string;
   selectedModel: string;
-  /** True jika tidak ada filter apa pun yang aktif (tombol "Semua Parts" disorot). */
+  /** True jika tidak ada filter apa pun yang aktif (tombol "Semua part" disorot). */
   isAllActive: boolean;
   onSelectAll: () => void;
   onSelectBrand: (brand: string) => void;
@@ -42,11 +42,11 @@ export default function BrandMenu({
       <div className="w-full max-w-[1600px] mx-auto px-2 sm:px-6 lg:px-8 xl:px-12 py-2 flex items-center gap-1.5">
         <button
           onClick={() => { setOpenBrand(null); onSelectAll(); }}
-          className={`px-3 py-1.5 rounded-lg text-[11px] font-sans font-extrabold uppercase transition-all duration-200 tracking-wider shrink-0 cursor-pointer ${
-            isAllActive ? 'bg-white text-[#D11A2A] shadow-sm' : 'text-white/80 hover:text-white hover:bg-white/10'
+          className={`button-feedback px-3 min-h-9 rounded-md text-xs font-semibold shrink-0 cursor-pointer ${
+            isAllActive ? 'bg-white text-brand-hover shadow-sm' : 'text-white/80 hover:text-white hover:bg-white/10'
           }`}
         >
-          Semua Parts
+          Semua part
         </button>
 
         <div className="h-4 w-px bg-white/20 mx-1 shrink-0" />
@@ -99,8 +99,8 @@ export default function BrandMenu({
                   onClick={() => { onSelectBrand(openData.brand); setOpenBrand(null); }}
                   className={`px-3 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer transition ${
                     selectedBrand === openData.brand && !selectedModel
-                      ? 'bg-[#EB1C24] text-white'
-                      : 'bg-red-50 text-[#D11A2A] hover:bg-red-100'
+                      ? 'bg-brand text-white'
+                      : 'bg-red-50 text-brand-hover hover:bg-red-100'
                   }`}
                 >
                   Semua {openData.brand}
@@ -114,7 +114,7 @@ export default function BrandMenu({
                 </button>
               </div>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-1 max-h-[55dvh] overflow-y-auto overscroll-contain">
+            <div data-lenis-prevent className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-1 max-h-[55dvh] overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch]">
               {openData.models.map((m) => {
                 const active = selectedBrand === openData.brand && selectedModel === m.name;
                 return (
@@ -122,7 +122,7 @@ export default function BrandMenu({
                     key={m.name}
                     onClick={() => { onSelectModel(openData.brand, m.name); setOpenBrand(null); }}
                     className={`text-left px-2.5 py-2 rounded-lg text-[11px] font-semibold leading-tight transition cursor-pointer ${
-                      active ? 'bg-red-50 text-[#D11A2A] font-extrabold ring-1 ring-red-200' : 'text-slate-600 hover:bg-slate-50 hover:text-[#D11A2A]'
+                      active ? 'bg-red-50 text-brand-hover font-extrabold ring-1 ring-red-200' : 'text-slate-600 hover:bg-slate-50 hover:text-brand-hover'
                     }`}
                   >
                     {m.name}

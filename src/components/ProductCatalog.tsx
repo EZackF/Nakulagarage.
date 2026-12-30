@@ -1,17 +1,21 @@
-import React, { useRef, useState, useMemo, useEffect } from 'react';
-import { motion } from 'motion/react';
+import { productPath } from '../lib/product-url';
+import React, { useRef, useState, useEffect } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
-  Package, ArrowLeft, Plus, Minus, Heart, ChevronLeft, ChevronRight,
+  Package, ArrowLeft, Plus, Minus, Heart, ChevronLeft, ChevronRight, CheckCircle,
   Search, Star, AlertCircle, Grid3x3, MessageSquare, X,
 } from 'lucide-react';
 import { Product } from '../types';
-import { matchesBrand, matchesModel } from '../lib/carFilter';
 import { MODEL_PHOTOS, modelPhotoSrc } from '../data/modelPhotos';
-import { matchesCategory as matchesSparepartCategory, resolveCategoryId } from '../lib/categoryFilter';
+import { resolveCategoryId } from '../lib/categoryFilter';
 import { whatsappLink } from '../lib/whatsapp';
 
 interface ProductCatalogProps {
   products: Product[];
+  counts: { page: number; pages: number; total: number };
+  specialDeals?: Product[];
+  pageUrl?: (page: number) => string;
+  onPage?: (page: number) => void;
   onAddToCart: (product: Product, quantity?: number) => void;
   onBuyNow: (product: Product, quantity: number) => void;
   searchTerm: string;
@@ -22,6 +26,7 @@ interface ProductCatalogProps {
   isMember?: boolean;
   /** Callback to open category panel from search bar */
   onOpenCategory?: () => void;
+  onCloseDetail: () => void;
   /** Wishlist IDs managed by App.tsx */
   wishlistIds?: string[];
   /** Toggle a product in the wishlist */
@@ -64,7 +69,7 @@ const FALLBACK_IMG = 'data:image/svg+xml;base64,' + btoa(
 );
 
 export default function ProductCatalog({
-  products, onAddToCart, onBuyNow,
+  products, counts, specialDeals = [], pageUrl, onPage, onAddToCart, onBuyNow,
   searchTerm, setSearchTerm,
   selectedCategory, setSelectedCategory,
   isAdmin = false,
@@ -73,15 +78,24 @@ export default function ProductCatalog({
   wishlistIds = [],
   onToggleLike,
   onOpenCategory,
+  onCloseDetail,
   selectedBrand = '',
   selectedModel = '',
   onSelectCar,
   onResetFilters,
 }: ProductCatalogProps) {
-  const [detailProduct, setDetailProduct] = useState<Product | null>(null);
+  const reduceMotion = useReducedMotion();
+  const detailProduct = products.find(p => p.id === document.getElementById('root')?.dataset.product);
   const [activeImageIdx, setActiveImageIdx] = useState(0);
   const [purchaseQty, setPurchaseQty] = useState(1);
-  const [successMsg, setSuccessMsg] = useState('');
+  const [pendingCartItem, setPendingCartItem] = useState<{
+    product: Product;
+    quantity: number;
+    action: 'cart' | 'buyNow';
+  } | null>(null);
+  const cartDialogRef = useRef<HTMLDivElement>(null);
+  const cancelCartRef = useRef<HTMLButtonElement>(null);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
   // Sembunyikan tombol WhatsApp melayang saat halaman detail dibuka (di HP ia menutupi bar beli)
   useEffect(() => {
     document.body.classList.toggle('product-detail-open', !!detailProduct);
@@ -90,21 +104,124 @@ export default function ProductCatalog({
   const sliderRef = useRef<HTMLDivElement>(null);
   const productGridRef = useRef<HTMLDivElement>(null);
 
-  const specialDeals = useMemo(
-    () => products.filter((p) => p.discountPercent > 0).sort((a, b) => b.discountPercent - a.discountPercent),
-    [products]
-  );
+  const requestCartConfirmation = (product: Product, quantity: number, action: 'cart' | 'buyNow' = 'cart') => {
+    returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setPendingCartItem({ product, quantity, action });
+  };
 
-  const filteredProducts = useMemo(
-    () => products.filter((p) => {
-      const matchesSearch = [p.name, p.partNumber, p.compatibility, p.fitmentYears ?? '', p.fitmentVariant ?? '']
-        .some(value => value.toLowerCase().includes(searchTerm.toLowerCase()));
-      const matchesCategory = matchesSparepartCategory(p, selectedCategory);
-      const matchesWishlist = isWishlistView ? wishlistIds.includes(p.id) : true;
-      const matchesCar = matchesBrand(p, selectedBrand) && matchesModel(p, selectedBrand, selectedModel);
-      return matchesSearch && matchesCategory && matchesWishlist && matchesCar;
-    }),
-    [products, searchTerm, selectedCategory, isWishlistView, wishlistIds, selectedBrand, selectedModel]
+  const closeCartConfirmation = () => {
+    setPendingCartItem(null);
+    requestAnimationFrame(() => returnFocusRef.current?.focus());
+  };
+
+  const confirmCartAction = () => {
+    if (!pendingCartItem) return;
+    if (pendingCartItem.action === 'buyNow') onBuyNow(pendingCartItem.product, pendingCartItem.quantity);
+    else onAddToCart(pendingCartItem.product, pendingCartItem.quantity);
+    closeCartConfirmation();
+  };
+
+  useEffect(() => {
+    if (!pendingCartItem) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    cancelCartRef.current?.focus();
+
+    const handleDialogKeydown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeCartConfirmation();
+        return;
+      }
+      if (event.key !== 'Tab' || !cartDialogRef.current) return;
+      const focusable = [...cartDialogRef.current.querySelectorAll<HTMLElement>('button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])')];
+      if (!focusable.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    document.addEventListener('keydown', handleDialogKeydown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener('keydown', handleDialogKeydown);
+    };
+  }, [pendingCartItem]);
+
+  const renderCartConfirmation = () => (
+    <AnimatePresence>
+      {pendingCartItem && (
+        <motion.div
+          key="cart-confirm-backdrop"
+          className="fixed inset-0 z-[10000] flex items-center justify-center bg-slate-950/45 p-3 backdrop-blur-[3px] sm:p-6"
+          initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+          transition={{ duration: reduceMotion ? 0.1 : 0.18, ease: 'easeOut' }}
+          onMouseDown={(event) => { if (event.target === event.currentTarget) closeCartConfirmation(); }}
+        >
+          <motion.div
+            ref={cartDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="cart-confirm-title"
+            aria-describedby="cart-confirm-description"
+            data-lenis-prevent
+            className="max-h-[calc(100dvh-1.5rem)] w-full max-w-md overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch] rounded-2xl border border-white/70 bg-white shadow-[0_24px_80px_-24px_rgba(15,23,42,.5)]"
+            initial={{ opacity: 0, y: reduceMotion ? 0 : 18, scale: reduceMotion ? 1 : 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: reduceMotion ? 0 : 10, scale: reduceMotion ? 1 : 0.98 }}
+            transition={reduceMotion ? { duration: 0.1 } : { type: 'spring', stiffness: 360, damping: 30, mass: 0.8 }}
+          >
+            <div className="flex items-start gap-3.5 p-5 sm:p-6">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-tint text-brand">
+                <CheckCircle className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <div className="min-w-0 flex-1 pt-0.5">
+                <h2 id="cart-confirm-title" className="text-base font-bold tracking-tight text-slate-900">
+                  {pendingCartItem.action === 'buyNow' ? 'Lanjutkan ke keranjang?' : 'Masukkan ke keranjang?'}
+                </h2>
+                <p id="cart-confirm-description" className="mt-1 text-sm leading-relaxed text-slate-600">
+                  Periksa barang dan jumlahnya sebelum ditambahkan.
+                </p>
+              </div>
+              <button type="button" onClick={closeCartConfirmation} aria-label="Tutup konfirmasi" className="-mr-2 -mt-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-2 focus-visible:outline-brand">
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="mx-5 flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 sm:mx-6">
+              <img
+                src={pendingCartItem.product.image || FALLBACK_IMG}
+                alt=""
+                className="h-14 w-14 shrink-0 rounded-lg border border-slate-200 bg-white object-cover"
+                onError={(event) => { event.currentTarget.src = FALLBACK_IMG; event.currentTarget.onerror = null; }}
+              />
+              <div className="min-w-0 flex-1">
+                <p className="line-clamp-2 text-sm font-semibold leading-snug text-slate-900">{pendingCartItem.product.name}</p>
+                <p className="mt-1 text-xs text-slate-500">{pendingCartItem.product.partNumber} · {pendingCartItem.product.category}</p>
+              </div>
+              <span className="shrink-0 rounded-lg bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 ring-1 ring-slate-200">
+                {pendingCartItem.quantity} unit
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5 p-5 pt-4 sm:p-6 sm:pt-4">
+              <button ref={cancelCartRef} type="button" onClick={closeCartConfirmation} className="min-h-11 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-brand">
+                Kembali
+              </button>
+              <button type="button" onClick={confirmCartAction} className="min-h-11 rounded-xl bg-brand px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-hover hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand active:scale-[.98]">
+                {pendingCartItem.action === 'buyNow' ? 'Ya, lanjutkan' : 'Ya, masukkan'}
+              </button>
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 
   const carLabel = selectedModel ? `${selectedBrand} ${selectedModel}` : selectedBrand ? `Semua ${selectedBrand}` : '';
@@ -114,10 +231,7 @@ export default function ProductCatalog({
   };
 
   const handleOpenDetail = (p: Product) => {
-    setDetailProduct(p);
-    setActiveImageIdx(0);
-    setPurchaseQty(1);
-    setSuccessMsg('');
+    window.location.assign(productPath(p.id));
   };
 
   const scrollSlider = (direction: 'left' | 'right') => {
@@ -134,9 +248,7 @@ export default function ProductCatalog({
 
   const handleAddToCartFromDetail = () => {
     if (!detailProduct) return;
-    onAddToCart(detailProduct, purchaseQty);
-    setSuccessMsg(`✓ ${purchaseQty} unit dimasukkan ke keranjang`);
-    setTimeout(() => setSuccessMsg(''), 3000);
+    requestCartConfirmation(detailProduct, purchaseQty);
   };
 
   const getRelatedProducts = () => {
@@ -161,24 +273,27 @@ export default function ProductCatalog({
     return <span className={`stock-dot ${cls}`} />;
   };
 
-  const ProductCard = ({ product: p }: { product: Product }) => {
+  const ProductCard = ({ product: p, index }: { product: Product; index: number }) => {
     const isFav = wishlistIds.includes(p.id);
     return (
     <motion.div
       onClick={() => handleOpenDetail(p)}
-      className="card-hover flex flex-col overflow-hidden cursor-pointer group relative"
+      className="product-choice card-hover flex flex-col overflow-hidden cursor-pointer group relative"
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      whileHover={{ y: -3, boxShadow: '0 8px 22px rgb(37 39 36 / 10%)' }}
+      transition={{ duration: 0.2, ease: 'easeOut', delay: Math.min(index, 10) * 0.02 }}
     >
         <div className="product-image-zoom aspect-[4/3] bg-slate-50 relative">
           <img src={p.image} alt={p.name} className="w-full h-full object-cover"
             onError={(e) => { e.currentTarget.src = FALLBACK_IMG; e.currentTarget.onerror = null; }} />
           <div className="absolute top-2 left-2 z-10"><ConditionBadge condition={p.condition} /></div>
           {p.discountPercent > 0 && <span className="absolute top-2 right-2 z-10 badge-discount">-{p.discountPercent}%</span>}
-          <motion.button onClick={(e) => toggleFavorite(p.id, e)}
-            whileTap={{ scale: 1.2 }}
+          <button onClick={(e) => toggleFavorite(p.id, e)}
             aria-label={isFav ? 'Hapus dari wishlist' : 'Tambah ke wishlist'}
-            className="reveal-on-hover absolute bottom-2 right-2 z-10 p-2 sm:p-1.5 rounded-full bg-white/90 backdrop-blur-sm border border-slate-200 transition-all duration-200 hover:bg-white hover:text-brand cursor-pointer">
+            className="button-feedback reveal-on-hover absolute bottom-2 right-2 z-10 p-2 sm:p-1.5 rounded-full bg-white/90 backdrop-blur-sm border border-slate-200 hover:bg-white hover:text-brand cursor-pointer">
             <Heart className={`w-3.5 h-3.5 ${isFav ? 'fill-brand text-brand' : 'text-slate-500'}`} />
-          </motion.button>
+          </button>
           {p.stock <= 0 && (
             <div className="absolute inset-0 bg-slate-900/40 flex items-center justify-center">
               <span className="bg-white text-slate-800 text-[10px] font-bold px-3 py-1 rounded-full shadow-sm">HABIS</span>
@@ -187,7 +302,7 @@ export default function ProductCatalog({
         </div>
         <div className="flex flex-col gap-1.5 p-3 flex-1">
           <span className="text-[11px] text-slate-600 font-mono truncate">{p.partNumber}</span>
-          <h4 className="font-bold text-slate-900 text-sm leading-snug line-clamp-2 group-hover:text-brand transition-colors">{p.name}</h4>
+          <h4 className="font-bold text-slate-900 text-sm leading-snug line-clamp-2 group-hover:text-brand transition-colors"><a href={productPath(p.id)} onClick={e => e.stopPropagation()}>{p.name}</a></h4>
           {p.compatibility && <p className="text-[10px] text-slate-500 truncate">{p.compatibility}</p>}
           <div className="mt-auto pt-2 border-t border-slate-100">
             {p.discountPercent > 0 ? (
@@ -199,12 +314,11 @@ export default function ProductCatalog({
               <span className="price-current text-sm">Rp {(p.price ?? 0).toLocaleString('id-ID')}</span>
             )}
           </div>
-          <motion.button onClick={(e) => { e.stopPropagation(); if (p.stock > 0) onAddToCart(p, 1); }}
+          <button onClick={(e) => { e.stopPropagation(); if (p.stock > 0) requestCartConfirmation(p, 1); }}
             disabled={p.stock <= 0}
-            whileTap={{ scale: 0.93 }}
             className="btn-primary w-full min-h-10 px-2 text-xs mt-1 disabled:bg-slate-100 disabled:text-slate-400 disabled:shadow-none disabled:cursor-not-allowed">
             {p.stock <= 0 ? 'Stok Habis' : '+ Keranjang'}
-          </motion.button>
+          </button>
         </div>
       </motion.div>
     );
@@ -218,10 +332,10 @@ export default function ProductCatalog({
     const discountedPrice = dp.discountPercent > 0 ? dp.price * (1 - dp.discountPercent / 100) : dp.price;
 
     return (
-      <div className="animate-fade-in pb-32 lg:pb-0">
-        <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 lg:p-8 shadow-sm">
+      <div className="pb-32 lg:pb-0">
+        <div className="product-detail-motion bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 lg:p-8 shadow-sm">
           <div className="flex flex-wrap items-center gap-2 pb-4 border-b border-slate-100 mb-6">
-            <button onClick={() => setDetailProduct(null)} className="btn-ghost flex items-center gap-1.5 text-xs font-bold cursor-pointer">
+            <button onClick={onCloseDetail} className="btn-ghost flex items-center gap-1.5 text-xs font-bold cursor-pointer">
               <ArrowLeft className="w-4 h-4 text-brand" /> Katalog
             </button>
             <span className="text-slate-300 text-xs">/</span>
@@ -230,16 +344,10 @@ export default function ProductCatalog({
             <span className="text-[10px] text-slate-700 font-bold truncate max-w-[200px]">{dp.name}</span>
           </div>
 
-          {successMsg && (
-            <div className="bg-emerald-50 border border-emerald-200 text-emerald-700 px-4 py-2.5 rounded-lg text-xs font-semibold flex items-center gap-2 mb-6 animate-slide-up">
-              <span>{successMsg}</span>
-            </div>
-          )}
-
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 lg:gap-12">
             <div className="flex flex-col gap-3">
               <div className="aspect-square bg-slate-50 border border-slate-200 rounded-2xl overflow-hidden relative">
-                <img src={allImages[activeImageIdx]} alt={dp.name} className="w-full h-full object-cover"
+                <img key={activeImageIdx} src={allImages[activeImageIdx]} alt={dp.name} className="photo-change w-full h-full object-cover"
                   onError={(e) => { e.currentTarget.src = FALLBACK_IMG; e.currentTarget.onerror = null; }} />
                 {dp.stock <= 0 && (
                   <div className="absolute inset-0 bg-slate-900/50 flex items-center justify-center">
@@ -251,6 +359,7 @@ export default function ProductCatalog({
                 <div className="flex gap-2 overflow-x-auto pb-1">
                   {allImages.map((img, idx) => (
                     <button key={idx} onClick={() => setActiveImageIdx(idx)}
+                      aria-label={`Foto ${idx + 1} dari ${allImages.length}`} aria-pressed={activeImageIdx === idx}
                       className={`w-16 h-16 rounded-xl border-2 overflow-hidden shrink-0 transition-all duration-200 ${activeImageIdx === idx ? 'border-brand shadow-sm' : 'border-slate-200 hover:border-slate-300'}`}>
                       <img src={img} alt="" className="w-full h-full object-cover" onError={(e) => { e.currentTarget.src = FALLBACK_IMG; e.currentTarget.onerror = null; }} />
                     </button>
@@ -265,7 +374,7 @@ export default function ProductCatalog({
                   <span className="text-[10px] bg-red-50 text-brand font-bold px-2 py-0.5 rounded-full border border-red-100">{dp.category}</span>
                   <ConditionBadge condition={dp.condition} />
                 </div>
-                <h2 className="text-lg sm:text-xl font-bold text-slate-900 leading-snug">{dp.name}</h2>
+                <h1 className="text-lg sm:text-xl font-bold text-slate-900 leading-snug">{dp.name}</h1>
                 <p className="text-xs text-slate-400 font-mono mt-1">Part No: <span className="text-slate-700 font-semibold">{dp.partNumber}</span></p>
               </div>
 
@@ -319,16 +428,14 @@ export default function ProductCatalog({
               </div>
 
               <div className="grid grid-cols-2 gap-3">
-                <motion.button onClick={handleAddToCartFromDetail} disabled={dp.stock <= 0}
-                  whileTap={{ scale: 0.93 }}
+                <button onClick={handleAddToCartFromDetail} disabled={dp.stock <= 0}
                   className="btn-primary py-3 text-xs tracking-wider disabled:bg-slate-100 disabled:text-slate-400 disabled:shadow-none">
                   Masukkan Keranjang
-                </motion.button>
-                <motion.button onClick={() => { if (dp.stock > 0) onBuyNow(dp, purchaseQty); }} disabled={dp.stock <= 0}
-                  whileTap={{ scale: 0.93 }}
+                </button>
+                <button onClick={() => { if (dp.stock > 0) requestCartConfirmation(dp, purchaseQty, 'buyNow'); }} disabled={dp.stock <= 0}
                   className="btn-secondary py-3 text-xs tracking-wider bg-slate-900 text-white hover:bg-slate-800 disabled:bg-slate-100 disabled:text-slate-400">
                   Beli Langsung
-                </motion.button>
+                </button>
               </div>
 
               <div className="bg-slate-50 border border-slate-200 rounded-xl p-4">
@@ -367,7 +474,7 @@ export default function ProductCatalog({
               <div className="flex gap-3 overflow-x-auto pb-4 snap-x scrollbar-hide">
                 {relatedProducts.map((rp) => (
                   <div key={rp.id} onClick={() => handleOpenDetail(rp)}
-                    className="w-40 shrink-0 snap-start border border-slate-200 rounded-xl overflow-hidden hover:border-red-200 transition cursor-pointer group bg-white shadow-sm">
+                    className="product-choice w-40 shrink-0 snap-start border border-slate-200 rounded-xl overflow-hidden hover:border-red-200 transition cursor-pointer group bg-white shadow-sm">
                     <div className="aspect-square bg-slate-50 relative overflow-hidden">
                       <img src={rp.image} alt={rp.name} className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
                         onError={(e) => { e.currentTarget.src = FALLBACK_IMG; e.currentTarget.onerror = null; }} />
@@ -379,7 +486,7 @@ export default function ProductCatalog({
                     </div>
                     <div className="p-2.5">
                       <span className="text-[9px] font-mono text-slate-400 uppercase">{rp.category}</span>
-                      <h5 className="font-bold text-slate-800 text-xs line-clamp-1 group-hover:text-brand transition mt-0.5">{rp.name}</h5>
+                      <h5 className="font-bold text-slate-800 text-xs line-clamp-1 group-hover:text-brand transition mt-0.5"><a href={productPath(rp.id)} onClick={e => e.stopPropagation()}>{rp.name}</a></h5>
                       <p className="price-current text-xs font-extrabold mt-1">Rp {(rp.price ?? 0).toLocaleString('id-ID')}</p>
                     </div>
                   </div>
@@ -402,19 +509,18 @@ export default function ProductCatalog({
               </p>
             </div>
             <div className="ml-auto flex gap-1.5 shrink-0">
-              <motion.button onClick={handleAddToCartFromDetail} disabled={dp.stock <= 0}
-                whileTap={{ scale: 0.93 }}
+              <button onClick={handleAddToCartFromDetail} disabled={dp.stock <= 0}
                 className="btn-primary px-3.5 py-2.5 text-[11px] disabled:bg-slate-100 disabled:text-slate-400 disabled:shadow-none">
                 + Keranjang
-              </motion.button>
-              <motion.button onClick={() => { if (dp.stock > 0) onBuyNow(dp, purchaseQty); }} disabled={dp.stock <= 0}
-                whileTap={{ scale: 0.93 }}
+              </button>
+              <button onClick={() => { if (dp.stock > 0) requestCartConfirmation(dp, purchaseQty, 'buyNow'); }} disabled={dp.stock <= 0}
                 className="btn-secondary px-3.5 py-2.5 text-[11px] bg-slate-900 text-white hover:bg-slate-800 disabled:bg-slate-100 disabled:text-slate-400">
                 Beli
-              </motion.button>
+              </button>
             </div>
           </div>
         </div>
+        {renderCartConfirmation()}
       </div>
     );
   }
@@ -461,7 +567,7 @@ export default function ProductCatalog({
         )}
         <button
           onClick={() => onOpenCategory?.()}
-          className="absolute right-2 top-1/2 -translate-y-1/2 p-2.5 rounded-lg text-slate-500 hover:text-brand hover:bg-red-50 transition-all duration-200 cursor-pointer"
+          className="button-feedback absolute right-2 top-1/2 -translate-y-1/2 p-2.5 rounded-lg text-slate-500 hover:text-brand hover:bg-red-50 cursor-pointer"
           title="Lihat semua kategori sparepart"
           aria-label="Lihat semua kategori sparepart"
         >
@@ -500,7 +606,7 @@ export default function ProductCatalog({
             return (
             <button key={t.name} onClick={() => { setSearchTerm(''); onSelectCar?.(t.brand, t.model); }}
               aria-pressed={active}
-              className={`flex flex-col items-center gap-2 min-w-[108px] sm:min-w-[130px] p-2.5 sm:p-3 bg-white border rounded-xl hover:border-brand-border transition-colors cursor-pointer group shrink-0 snap-start ${active ? 'border-brand ring-1 ring-brand-border' : 'border-slate-200'}`}>
+              className={`button-feedback flex flex-col items-center gap-2 min-w-[108px] sm:min-w-[130px] p-2.5 sm:p-3 bg-white border rounded-xl hover:border-brand-border cursor-pointer group shrink-0 snap-start ${active ? 'border-brand ring-1 ring-brand-border' : 'border-slate-200'}`}>
               <div className="w-24 h-16 sm:w-28 sm:h-[4.75rem] rounded-lg overflow-hidden bg-slate-100 border border-slate-100 group-hover:border-brand transition">
                 <img src={modelPhotoSrc(t.photo)} alt={t.name} loading="lazy" decoding="async" width={250} height={167}
                   title={MODEL_PHOTOS[t.photo] ? `Foto: ${MODEL_PHOTOS[t.photo].author} (${MODEL_PHOTOS[t.photo].license})` : undefined}
@@ -529,14 +635,14 @@ export default function ProductCatalog({
           <div className="flex gap-2 sm:gap-3 overflow-x-auto pb-1 snap-x scrollbar-none -mx-4 px-4 sm:mx-0 sm:px-0">
             {specialDeals.map((p) => (
               <div key={p.id} onClick={() => handleOpenDetail(p)}
-                className="min-w-[140px] max-w-[140px] sm:min-w-[150px] sm:max-w-[150px] bg-white border border-red-100 rounded-xl overflow-hidden hover:shadow-md transition-all cursor-pointer group shrink-0 snap-start">
+                className="product-choice min-w-[140px] max-w-[140px] sm:min-w-[150px] sm:max-w-[150px] bg-white border border-red-100 rounded-xl overflow-hidden cursor-pointer group shrink-0 snap-start">
                 <div className="aspect-square bg-slate-50 relative">
                   <img src={p.image} alt={p.name} className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
                     onError={(e) => { e.currentTarget.src = FALLBACK_IMG; e.currentTarget.onerror = null; }} />
                   <span className="absolute top-1.5 left-1.5 badge-discount">-{p.discountPercent}%</span>
                 </div>
                 <div className="p-2.5">
-                  <h4 className="font-bold text-slate-800 text-[11px] line-clamp-2 leading-snug h-7">{p.name}</h4>
+                  <h4 className="font-bold text-slate-800 text-[11px] line-clamp-2 leading-snug h-7"><a href={productPath(p.id)} onClick={e => e.stopPropagation()}>{p.name}</a></h4>
                   <p className="price-original text-[10px]">Rp {(p.price ?? 0).toLocaleString('id-ID')}</p>
                   <p className="price-current text-xs">Rp {((p.price ?? 0) * (1 - (p.discountPercent ?? 0) / 100)).toLocaleString('id-ID')}</p>
                 </div>
@@ -547,11 +653,11 @@ export default function ProductCatalog({
       )}
 
       {/* Catalog Grid Header */}
-      <div ref={productGridRef} className="flex items-center justify-between gap-3 mb-4 border-b border-slate-200 pb-3">
+      <div id="daftar-produk" ref={productGridRef} className="flex items-center justify-between gap-3 mb-4 border-b border-slate-200 pb-3">
         <h3 className="text-lg font-bold tracking-tight text-ink flex items-center gap-2 min-w-0">
           <Package className="w-4 h-4 text-brand shrink-0" />
           <span className="truncate">{isWishlistView ? 'Wishlist' : carLabel || (selectedCategory === 'Semua' ? 'Semua suku cadang' : selectedCategory)}</span>
-          <span className="text-[10px] font-mono text-slate-400 font-normal shrink-0">({filteredProducts.length})</span>
+          <span className="text-[10px] font-mono text-slate-400 font-normal shrink-0">({counts.total})</span>
         </h3>
         {(selectedCategory !== 'Semua' || searchTerm || selectedBrand) && (
           <button onClick={resetAll} className="text-[10px] text-brand font-bold hover:underline cursor-pointer shrink-0 py-1">
@@ -562,7 +668,7 @@ export default function ProductCatalog({
 
       {/* Product Grid */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5 gap-2.5 sm:gap-4">
-        {filteredProducts.length === 0 ? (
+        {products.length === 0 ? (
           <div className="col-span-full bg-white border border-slate-200 rounded-2xl p-8 sm:p-12 text-center">
             <AlertCircle className="w-12 h-12 text-slate-300 mx-auto mb-3" />
             <p className="text-sm font-semibold text-ink">{isWishlistView && !wishlistIds.length ? 'Wishlist masih kosong' : 'Tidak ada produk ditemukan'}</p>
@@ -578,9 +684,19 @@ export default function ProductCatalog({
             )}
           </div>
         ) : (
-          filteredProducts.map((p) => <ProductCard key={p.id} product={p} />)
+          products.map((p, index) => <ProductCard key={p.id} product={p} index={index} />)
         )}
       </div>
+      {counts.pages > 1 && (
+        <nav aria-label="Halaman katalog" className="flex items-center justify-center gap-4 mt-6">
+          {[counts.page - 1, counts.page, counts.page + 1].filter(n => n >= 1 && n <= counts.pages).map(n =>
+            n === counts.page ? <span key={n} aria-current="page">{n} / {counts.pages}</span>
+            : pageUrl ? <a key={n} className="btn-secondary px-3 py-2" href={pageUrl(n) + '#daftar-produk'}>{n < counts.page ? 'Sebelumnya' : 'Berikutnya'}</a>
+            : <button key={n} className="btn-secondary px-3 py-2" onClick={() => onPage?.(n)}>{n < counts.page ? 'Sebelumnya' : 'Berikutnya'}</button>
+          )}
+        </nav>
+      )}
+      {renderCartConfirmation()}
     </div>
   );
 }
@@ -610,7 +726,7 @@ function PhotoCredits() {
         {open ? 'Tutup kredit foto' : 'Kredit foto'}
       </button>
       {open && (
-        <ul className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-[10px] text-slate-500 bg-white border border-slate-200 rounded-lg p-3">
+        <ul className="feature-enter mt-2 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-[10px] text-slate-500 bg-white border border-slate-200 rounded-lg p-3">
           {Object.values(MODEL_PHOTOS).map((c) => (
             <li key={c.source} className="break-words">
               <a href={c.source} target="_blank" rel="noopener noreferrer" className="hover:text-brand underline underline-offset-2">{c.file}</a>
