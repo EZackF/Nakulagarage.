@@ -3,7 +3,7 @@ import { getUnitPrice } from '../lib/pricing';
 import React, { useRef, useState, useEffect } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
-  Package, ArrowLeft, Plus, Minus, Heart, ChevronLeft, ChevronRight, CheckCircle,
+  Package, ArrowLeft, Plus, Minus, Heart, ChevronLeft, ChevronRight, ChevronDown, CheckCircle,
   Search, Star, AlertCircle, MessageSquare, X, Send,
 } from 'lucide-react';
 import { Product, ProductReview } from '../types';
@@ -237,7 +237,7 @@ export default function ProductCatalog({
           </div>
           <button onClick={(e) => { e.stopPropagation(); if (p.stock > 0) onAddToCart(p, 1); }}
             disabled={p.stock <= 0}
-            className="btn-primary w-full min-h-10 px-2 text-xs mt-1 disabled:bg-slate-100 disabled:text-slate-400 disabled:shadow-none disabled:cursor-not-allowed">
+            className="btn-primary w-full min-h-10 px-2 text-xs mt-1 disabled:bg-slate-100 disabled:hover:bg-slate-100 disabled:text-slate-400 disabled:border disabled:border-slate-200 disabled:shadow-none disabled:cursor-not-allowed">
             {p.stock <= 0 ? 'Stok Habis' : '+ Keranjang'}
           </button>
         </div>
@@ -350,11 +350,11 @@ export default function ProductCatalog({
 
               <div className="grid grid-cols-2 gap-3">
                 <button onClick={handleAddToCartFromDetail} disabled={dp.stock <= 0}
-                  className="btn-primary py-3 text-xs tracking-wider disabled:bg-slate-100 disabled:text-slate-400 disabled:shadow-none">
+                  className="btn-primary min-h-11 py-3 text-xs tracking-wider disabled:bg-slate-100 disabled:hover:bg-slate-100 disabled:text-slate-400 disabled:border disabled:border-slate-200 disabled:shadow-none disabled:cursor-not-allowed">
                   Masukkan Keranjang
                 </button>
                 <button onClick={() => { if (dp.stock > 0) onBuyNow(dp, purchaseQty); }} disabled={dp.stock <= 0}
-                  className="btn-secondary py-3 text-xs tracking-wider bg-slate-900 text-white hover:bg-slate-800 disabled:bg-slate-100 disabled:text-slate-400">
+                  className="btn-secondary min-h-11 py-3 text-xs tracking-wider bg-slate-900 border-slate-900 text-white hover:bg-slate-800 disabled:bg-slate-100 disabled:hover:bg-slate-100 disabled:border-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed">
                   Beli Langsung
                 </button>
               </div>
@@ -424,25 +424,25 @@ export default function ProductCatalog({
           )}
         </div>
 
-        {/* Bar beli menempel di bawah layar — hanya di HP, tepat di atas navigasi bawah */}
-        <div className="lg:hidden fixed left-0 right-0 bottom-mobile-fab z-30 px-3 pointer-events-none">
-          <div className="pointer-events-auto bg-white/95 backdrop-blur border border-slate-200 rounded-2xl shadow-xl shadow-slate-900/10 p-2.5 flex items-center gap-2 max-w-xl mx-auto">
-            <div className="min-w-0 pl-1.5">
+        {/* Bar beli menempel di bawah layar — hanya di HP/tablet, rapat di atas navigasi bawah */}
+        <div className="lg:hidden fixed left-0 right-0 bottom-mobile-bar md:bottom-0 z-30 bg-white/95 backdrop-blur border-t border-slate-200 shadow-[0_-6px_20px_rgba(15,23,42,0.08)] px-3 py-2.5">
+          <div className="flex items-center gap-2 max-w-xl mx-auto">
+            <div className="min-w-0">
               {dp.discountPercent > 0 && (
-                <p className="text-[9px] text-slate-400 line-through leading-none">Rp {(dp.price ?? 0).toLocaleString('id-ID')}</p>
+                <p className="text-[10px] text-slate-400 line-through leading-none">Rp {(dp.price ?? 0).toLocaleString('id-ID')}</p>
               )}
               <p className="price-current text-sm leading-tight truncate">Rp {(discountedPrice ?? 0).toLocaleString('id-ID')}</p>
-              <p className={`text-[9px] font-mono leading-tight ${dp.stock <= 5 ? 'text-brand font-bold' : 'text-slate-400'}`}>
+              <p className={`text-[10px] font-mono leading-tight ${dp.stock <= 5 ? 'text-brand font-bold' : 'text-slate-400'}`}>
                 {dp.stock > 0 ? `Sisa ${dp.stock}` : 'Stok habis'}
               </p>
             </div>
-            <div className="ml-auto flex gap-1.5 shrink-0">
+            <div className="ml-auto flex gap-2 shrink-0">
               <button onClick={handleAddToCartFromDetail} disabled={dp.stock <= 0}
-                className="btn-primary px-3.5 py-2.5 text-[11px] disabled:bg-slate-100 disabled:text-slate-400 disabled:shadow-none">
+                className="btn-primary min-h-10 px-3.5 text-xs disabled:bg-slate-100 disabled:hover:bg-slate-100 disabled:text-slate-400 disabled:border disabled:border-slate-200 disabled:shadow-none disabled:cursor-not-allowed">
                 + Keranjang
               </button>
               <button onClick={() => { if (dp.stock > 0) onBuyNow(dp, purchaseQty); }} disabled={dp.stock <= 0}
-                className="btn-secondary px-3.5 py-2.5 text-[11px] bg-slate-900 text-white hover:bg-slate-800 disabled:bg-slate-100 disabled:text-slate-400">
+                className="btn-secondary min-h-10 px-4 text-xs bg-slate-900 border-slate-900 text-white hover:bg-slate-800 rounded-lg disabled:bg-slate-100 disabled:hover:bg-slate-100 disabled:border-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed">
                 Beli
               </button>
             </div>
@@ -557,7 +557,7 @@ export default function ProductCatalog({
           enterKeyHint="search"
           value={searchTerm}
           onChange={(e) => setSearchTerm(e.target.value)}
-          placeholder="Nama part, kode OEM, atau model"
+          placeholder="Cari nama part atau kode OEM"
           aria-label="Cari suku cadang"
           className="w-full pl-12 pr-12 py-3.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand-border focus:border-brand transition-colors"
         />
@@ -672,15 +672,15 @@ export default function ProductCatalog({
           )}
         </div>
         {setSelectedCondition && setOnlyInStock && setCatalogSort && (
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <div className="flex items-center gap-1" role="group" aria-label="Filter kondisi barang">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 text-xs">
+            <div className="grid grid-cols-4 sm:inline-flex items-center gap-1" role="group" aria-label="Filter kondisi barang">
               {([['', 'Semua'], ['New', 'Baru'], ['NOS', 'NOS'], ['Used', 'Bekas']] as const).map(([val, label]) => (
                 <button
                   key={val || 'all'}
                   type="button"
                   aria-pressed={selectedCondition === val}
                   onClick={() => setSelectedCondition(val)}
-                  className={`min-h-9 rounded-lg border px-2.5 text-[11px] font-semibold cursor-pointer ${
+                  className={`h-9 rounded-lg border px-2.5 sm:px-3 text-xs font-semibold leading-none transition-colors cursor-pointer ${
                     selectedCondition === val
                       ? 'border-brand bg-brand text-white'
                       : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
@@ -690,31 +690,27 @@ export default function ProductCatalog({
                 </button>
               ))}
             </div>
-            <label className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-semibold text-slate-700 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={onlyInStock}
-                onChange={e => setOnlyInStock(e.target.checked)}
-                className="accent-brand"
-              />
-              Ready stock
-            </label>
-            <select
-              aria-label="Urutkan produk"
-              value={catalogSort}
-              onChange={e => setCatalogSort(e.target.value as 'newest' | 'price_asc' | 'price_desc' | 'discount_desc')}
-              className="min-h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-semibold text-slate-700 focus:border-brand focus:outline-none cursor-pointer"
-            >
-              <option value="newest">Terbaru</option>
-              <option value="price_asc">Harga Termurah</option>
-              <option value="price_desc">Harga Termahal</option>
-              <option value="discount_desc">Diskon Terbesar</option>
-            </select>
-            {(selectedCategory !== 'Semua' || searchTerm || selectedBrand || selectedCondition || onlyInStock || catalogSort !== 'newest') && (
-              <button onClick={resetAll} className="hidden sm:inline text-[11px] text-brand font-bold hover:underline cursor-pointer py-1">
-                Reset
-              </button>
-            )}
+            <div className="flex items-center justify-between sm:justify-start gap-2">
+              <label className={`inline-flex h-9 items-center gap-2 rounded-lg border px-3 text-xs font-semibold leading-none transition-colors cursor-pointer select-none ${
+                onlyInStock
+                  ? 'border-brand bg-brand-tint text-brand'
+                  : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
+              }`}>
+                <input
+                  type="checkbox"
+                  checked={onlyInStock}
+                  onChange={e => setOnlyInStock(e.target.checked)}
+                  className="size-3.5 rounded accent-brand cursor-pointer"
+                />
+                <span>Ready stock</span>
+              </label>
+              <CatalogSortMenu value={catalogSort} onChange={setCatalogSort} />
+              {(selectedCategory !== 'Semua' || searchTerm || selectedBrand || selectedCondition || onlyInStock || catalogSort !== 'newest') && (
+                <button onClick={resetAll} className="hidden sm:inline-flex h-9 items-center px-1.5 text-xs text-brand font-bold hover:underline cursor-pointer">
+                  Reset
+                </button>
+              )}
+            </div>
           </div>
         )}
       </div>
@@ -1023,6 +1019,80 @@ function StoreFaqAndPolicies() {
         </div>
       </div>
     </section>
+  );
+}
+
+const SORT_OPTIONS = [
+  { value: 'newest', label: 'Terbaru' },
+  { value: 'price_asc', label: 'Harga Termurah' },
+  { value: 'price_desc', label: 'Harga Termahal' },
+  { value: 'discount_desc', label: 'Diskon Terbesar' },
+] as const;
+
+type CatalogSortValue = (typeof SORT_OPTIONS)[number]['value'];
+
+function CatalogSortMenu({ value, onChange }: { value: CatalogSortValue; onChange: (val: CatalogSortValue) => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const current = SORT_OPTIONS.find(o => o.value === value) ?? SORT_OPTIONS[0];
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointer = (e: PointerEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('pointerdown', onPointer);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onPointer);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  return (
+    <div ref={ref} className="relative">
+      <button
+        type="button"
+        aria-label="Urutkan produk"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => setOpen(v => !v)}
+        className={`inline-flex h-9 items-center justify-between gap-2 rounded-lg border px-3 text-xs font-semibold leading-none transition-colors cursor-pointer ${
+          open || value !== 'newest'
+            ? 'border-brand bg-brand-tint text-brand'
+            : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
+        }`}
+      >
+        <span>{current.label}</span>
+        <ChevronDown className={`w-3.5 h-3.5 shrink-0 transition-transform duration-150 ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
+      </button>
+      {open && (
+        <ul
+          role="listbox"
+          aria-label="Urutkan produk"
+          className="absolute right-0 top-full mt-1.5 z-30 min-w-[11rem] rounded-xl border border-slate-200 bg-white p-1 shadow-lg animate-scale-in"
+        >
+          {SORT_OPTIONS.map(option => {
+            const selected = option.value === value;
+            return (
+              <li key={option.value} role="option" aria-selected={selected}>
+                <button
+                  type="button"
+                  onClick={() => { onChange(option.value); setOpen(false); }}
+                  className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs font-semibold transition-colors cursor-pointer ${
+                    selected ? 'bg-brand-tint text-brand' : 'text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <span>{option.label}</span>
+                  {selected && <CheckCircle className="w-3.5 h-3.5 shrink-0 text-brand" aria-hidden="true" />}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
   );
 }
 

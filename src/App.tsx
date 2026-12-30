@@ -1270,7 +1270,7 @@ export default function App() {
             {activeTab !== 'catalog' && (
               <button
                 onClick={() => { setActiveTab('catalog'); resetCatalogFilters(); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
-                className="button-feedback hidden md:inline-flex px-3 py-1.5 rounded-lg text-xs font-mono font-bold uppercase cursor-pointer bg-white/10 hover:bg-white/20 border border-white/25 text-white animate-in fade-in duration-200"
+                className="button-feedback hidden md:inline-flex h-10 items-center px-3.5 rounded-lg text-xs font-mono font-bold uppercase cursor-pointer bg-white/10 hover:bg-white/20 border border-white/25 text-white animate-in fade-in duration-200"
               >
                 ← Katalog Parts
               </button>
@@ -1280,7 +1280,7 @@ export default function App() {
             {role === 'admin' && activeTab === 'catalog' && (
               <button
                 onClick={() => setActiveTab('admin')}
-                className="button-feedback hidden md:inline-flex px-3 py-1.5 rounded-lg text-xs font-mono font-bold uppercase cursor-pointer bg-brand hover:bg-brand-hover text-white shadow-sm animate-in fade-in duration-200"
+                className="button-feedback hidden md:inline-flex h-10 items-center px-3.5 rounded-lg text-xs font-mono font-bold uppercase cursor-pointer bg-brand hover:bg-brand-hover text-white shadow-sm animate-in fade-in duration-200"
                 title="Kembali ke Backoffice Admin"
               >
                 Backoffice →
@@ -1291,7 +1291,7 @@ export default function App() {
               type="button"
               onClick={() => setShowCatPanel(true)}
               aria-pressed={showCatPanel || selectedCategoryGlobal !== 'Semua'}
-              className={`button-feedback hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono font-bold uppercase cursor-pointer border ${
+              className={`button-feedback hidden md:inline-flex h-10 items-center gap-1.5 px-3.5 rounded-lg text-xs font-mono font-bold uppercase cursor-pointer border ${
                 selectedCategoryGlobal !== 'Semua'
                   ? 'bg-brand border-brand text-white'
                   : 'bg-white/10 hover:bg-white/20 border-white/25 text-white'
@@ -1300,14 +1300,14 @@ export default function App() {
               <Grid3x3 className="w-4 h-4" aria-hidden="true" /> Kategori
             </button>
 
-            {!currentUser && <button onClick={openOrderHistory} className="button-feedback hidden md:block text-xs font-bold text-white cursor-pointer">Pesanan</button>}
+            {!currentUser && <button onClick={openOrderHistory} className="button-feedback hidden md:inline-flex h-10 items-center px-2.5 rounded-lg text-xs font-bold text-white/90 hover:text-white hover:bg-white/10 cursor-pointer">Pesanan</button>}
             {/* Kontrol Tombol Login / Info Akun Customer */}
             {currentUser ? (
               <div className="flex items-center gap-1.5 sm:gap-2">
                 {/* Tombol Riwayat Pembelian (desktop; di HP ada di navigasi bawah) */}
                 <button
                   onClick={openOrderHistory}
-                  className={`button-feedback hidden md:inline-flex px-3 py-1.5 rounded-lg text-xs font-mono font-bold uppercase cursor-pointer ${
+                  className={`button-feedback hidden md:inline-flex h-10 items-center px-3.5 rounded-lg text-xs font-mono font-bold uppercase cursor-pointer ${
                     activeTab === 'history' 
                       ? 'bg-white text-brand-hover shadow-md font-extrabold'
                       : 'bg-white/10 hover:bg-white/20 border border-white/25 text-white'
@@ -1320,7 +1320,7 @@ export default function App() {
                 <button
                   onClick={() => setActiveTab('profile')}
                   title="Klik untuk ubah profil & alamat pengiriman Anda"
-                  className={`button-feedback hidden md:inline text-xs font-mono font-bold px-3 py-1.5 rounded-lg border cursor-pointer ${
+                  className={`button-feedback hidden md:inline-flex h-10 items-center text-xs font-mono font-bold px-3.5 rounded-lg border cursor-pointer ${
                     activeTab === 'profile'
                       ? 'bg-white text-brand-hover border-white/20 shadow-md font-extrabold'
                       : 'bg-slate-950/40 hover:bg-slate-950/60 text-white border-white/10'
@@ -1334,9 +1334,9 @@ export default function App() {
               <button
                 onClick={() => { switchAuthMode('login', { clearForm: true }); setActiveTab('auth'); }}
                 aria-label="Masuk"
-                className="button-feedback hidden md:flex p-2 sm:p-2.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/25 text-white shadow-xs cursor-pointer items-center gap-1 text-xs font-mono font-bold"
+                className="button-feedback hidden md:inline-flex h-10 items-center gap-1.5 px-3.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/25 text-white shadow-xs cursor-pointer text-xs font-mono font-bold"
               >
-                <UserIcon className="w-4.5 h-4.5 text-white" /> <span className="hidden sm:inline">Masuk</span>
+                <UserIcon className="w-4 h-4 text-white" /> <span>Masuk</span>
               </button>
             )}
 
@@ -1350,21 +1350,21 @@ export default function App() {
                   setActiveTab(activeTab === 'wishlist' ? 'catalog' : 'wishlist');
                 }
               }}
-              className={`button-feedback relative hidden md:inline-flex p-2.5 rounded-xl cursor-pointer ${activeTab === 'wishlist'
+              className={`button-feedback relative hidden md:grid size-10 place-items-center rounded-lg cursor-pointer ${activeTab === 'wishlist'
                 ? 'bg-brand text-white shadow-sm'
                 : 'bg-white/10 hover:bg-white/20 border border-white/25 text-white'}`}
               title="Lihat produk yang disukai"
               aria-label="Wishlist"
             >
-              <Heart className={`w-5 h-5 ${activeTab === 'wishlist' ? 'fill-white' : 'text-white'}`} />
+              <Heart className={`w-4.5 h-4.5 ${activeTab === 'wishlist' ? 'fill-white' : 'text-white'}`} />
             </button>
 
             <button
               onClick={() => setActiveTab('cart')}
               aria-label="Keranjang belanja"
-              className="button-feedback relative hidden md:inline-flex p-2 sm:p-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/25 text-white shadow-sm cursor-pointer"
+              className="button-feedback relative hidden md:grid size-10 place-items-center rounded-lg bg-white/10 hover:bg-white/20 border border-white/25 text-white shadow-sm cursor-pointer"
             >
-              <ShoppingCart className="w-5 h-5 text-white" />
+              <ShoppingCart className="w-4.5 h-4.5 text-white" />
               {cartItemCount > 0 && (
                 <span key={cartItemCount} className="cart-count-change absolute -top-1.5 -right-1.5 min-w-5 h-5 px-1 bg-slate-900 text-white font-mono font-bold text-[10px] rounded-full flex items-center justify-center border-2 border-brand-hover">
                   {cartItemCount}
@@ -1374,11 +1374,13 @@ export default function App() {
           </div>
         </div>
 
-        {/* ROW 2: Menu merek & model mobil (di HP sembunyi saat scroll turun) */}
+        {/* ROW 2: Menu merek & model mobil (di HP sembunyi saat scroll turun & saat buka detail produk) */}
         {activeTab === 'catalog' && (
           <div
             className={
-              brandBarHidden
+              detailId
+                ? 'max-md:hidden'
+                : brandBarHidden
                 ? 'transition-[max-height,opacity] duration-200 ease-out max-md:max-h-0 max-md:overflow-hidden max-md:opacity-0 max-md:pointer-events-none md:max-h-none md:opacity-100 md:overflow-visible'
                 : 'transition-[max-height,opacity] duration-200 ease-out max-md:max-h-16 max-md:opacity-100 md:max-h-none md:opacity-100'
             }
@@ -1586,7 +1588,7 @@ export default function App() {
                                 <button
                                   onClick={() => handleUpdateCartQty(item.product.id, -1)}
                                   aria-label="Kurangi jumlah"
-                                  className="p-2 sm:p-1 hover:text-brand text-slate-400 transition-all duration-200 cursor-pointer"
+                                  className="min-h-9 min-w-9 sm:min-h-7 sm:min-w-7 grid place-items-center hover:text-brand text-slate-400 transition-all duration-200 cursor-pointer"
                                 >
                                   <Minus className="w-3.5 h-3.5" />
                                 </button>
@@ -1594,7 +1596,7 @@ export default function App() {
                                 <button
                                   onClick={() => handleUpdateCartQty(item.product.id, 1)}
                                   aria-label="Tambah jumlah"
-                                  className="p-2 sm:p-1 hover:text-brand text-slate-400 transition-all duration-200 cursor-pointer"
+                                  className="min-h-9 min-w-9 sm:min-h-7 sm:min-w-7 grid place-items-center hover:text-brand text-slate-400 transition-all duration-200 cursor-pointer"
                                 >
                                   <Plus className="w-3.5 h-3.5" />
                                 </button>
@@ -1911,7 +1913,7 @@ export default function App() {
                   key={key}
                   onClick={onClick}
                   aria-current={active ? 'page' : undefined}
-                  className={`mobile-nav-item relative flex-1 flex flex-col items-center justify-center gap-0.5 py-2 min-h-[56px] cursor-pointer ${
+                  className={`mobile-nav-item relative flex-1 flex flex-col items-center justify-center gap-0.5 py-2 px-0.5 min-h-[56px] cursor-pointer ${
                     active ? 'text-brand font-bold' : 'text-slate-500 active:text-slate-800'
                   }`}
                 >
@@ -1923,7 +1925,7 @@ export default function App() {
                       </span>
                     )}
                   </span>
-                  <span className="text-[11px] font-medium">{label}</span>
+                  <span className="text-[10px] sm:text-[11px] font-medium leading-tight">{label}</span>
                 </button>
               );
             })}

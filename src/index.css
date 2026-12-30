@@ -33,39 +33,61 @@ header button:focus-visible {
 ::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 3px; }
 ::-webkit-scrollbar-thumb:hover { background: var(--color-brand); }
 
-/* ============ CARD HOVER ============ */
-.card-hover {
-  @apply border border-slate-200 bg-white rounded-xl transition-colors;
-}
-.card-hover:hover {
-  @apply border-brand-border;
-}
+@layer components {
+  /* ============ CARD HOVER ============ */
+  .card-hover {
+    @apply border border-slate-200 bg-white rounded-xl transition-colors;
+  }
+  .card-hover:hover {
+    @apply border-brand-border;
+  }
 
-/* ============ BUTTONS ============ */
-.btn-primary {
-  @apply bg-brand hover:bg-brand-hover text-white font-semibold rounded-lg transition-colors cursor-pointer;
-}
+  /* ============ BUTTONS ============ */
+  .btn-primary {
+    @apply bg-brand hover:bg-brand-hover text-white font-semibold rounded-lg transition-colors cursor-pointer;
+  }
 
-.btn-secondary {
-  @apply bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 font-bold rounded-xl transition-all duration-300 cursor-pointer;
-}
+  .btn-secondary {
+    @apply bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 font-bold rounded-xl transition-all duration-300 cursor-pointer;
+  }
 
-.btn-ghost {
-  @apply text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-xl transition-all duration-200 cursor-pointer;
-}
+  .btn-ghost {
+    @apply text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-xl transition-all duration-200 cursor-pointer;
+  }
 
-/* ============ BADGES ============ */
-.badge-new {
-  @apply bg-white text-slate-700 border border-slate-200 text-[10px] font-bold px-2 py-0.5 rounded-full;
-}
-.badge-used {
-  @apply bg-white text-slate-700 border border-slate-200 text-[10px] font-bold px-2 py-0.5 rounded-full;
-}
-.badge-nos {
-  @apply bg-white text-slate-700 border border-slate-200 text-[10px] font-bold px-2 py-0.5 rounded-full;
-}
-.badge-discount {
-  @apply bg-brand text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full;
+  /* ============ BADGES ============ */
+  .badge-new {
+    @apply bg-white text-slate-700 border border-slate-200 text-[10px] font-bold px-2 py-0.5 rounded-full;
+  }
+  .badge-used {
+    @apply bg-white text-slate-700 border border-slate-200 text-[10px] font-bold px-2 py-0.5 rounded-full;
+  }
+  .badge-nos {
+    @apply bg-white text-slate-700 border border-slate-200 text-[10px] font-bold px-2 py-0.5 rounded-full;
+  }
+  .badge-discount {
+    @apply bg-brand text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full;
+  }
+
+  /* ============ BRAND PILL ============ */
+  .brand-pill {
+    @apply px-3 min-h-9 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1;
+  }
+  .brand-pill.active {
+    @apply bg-white text-brand font-semibold;
+  }
+  .brand-pill.inactive {
+    @apply text-white/80 hover:text-white hover:bg-white/10;
+  }
+
+  /* ============ SEARCH INPUT ============ */
+  .search-input {
+    @apply w-full bg-white text-slate-900 placeholder:text-slate-400 focus:outline-none pl-10 pr-3 py-2 text-xs rounded-xl font-mono h-10 transition-all duration-200;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+  }
+  .search-input:focus {
+    box-shadow: 0 0 0 3px rgba(235, 28, 36, 0.15), 0 1px 3px rgba(0, 0, 0, 0.04);
+  }
 }
 
 /* ============ BOOKMARK BAR ============ */
@@ -189,17 +211,6 @@ header button:focus-visible {
   }
 }
 
-/* ============ BRAND PILL ============ */
-.brand-pill {
-  @apply px-3 min-h-9 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1;
-}
-.brand-pill.active {
-  @apply bg-white text-brand font-semibold;
-}
-.brand-pill.inactive {
-  @apply text-white/80 hover:text-white hover:bg-white/10;
-}
-
 /* ============ PRICE STYLES ============ */
 .price-current { @apply text-ink font-bold; }
 .price-original { @apply text-slate-400 line-through text-xs; }
@@ -209,15 +220,6 @@ header button:focus-visible {
 .stock-dot-high { background: #22C55E; }
 .stock-dot-medium { background: #EAB308; }
 .stock-dot-low { background: #EF4444; }
-
-/* ============ SEARCH INPUT ============ */
-.search-input {
-  @apply w-full bg-white text-slate-900 placeholder:text-slate-400 focus:outline-none pl-10 pr-3 py-2 text-xs rounded-xl font-mono h-10 transition-all duration-200;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
-}
-.search-input:focus {
-  box-shadow: 0 0 0 3px rgba(235, 28, 36, 0.15), 0 1px 3px rgba(0, 0, 0, 0.04);
-}
 
 /* ============ MOBILE / RESPONSIVE UTILITIES ============ */
 /* Didefinisikan dengan @utility agar bisa dipakai bersama variant (md:, sm:) */
@@ -242,7 +244,11 @@ header button:focus-visible {
 @utility pb-mobile-nav {
   padding-bottom: calc(56px + env(safe-area-inset-bottom));
 }
-/* Posisi tombol WhatsApp melayang: tepat di atas navigasi bawah */
+/* Bar beli detail produk di HP: menempel tepat di atas navigasi bawah tanpa celah */
+@utility bottom-mobile-bar {
+  bottom: calc(56px + env(safe-area-inset-bottom));
+}
+/* Posisi tombol melayang di atas navigasi bawah */
 @utility bottom-mobile-fab {
   bottom: calc(74px + env(safe-area-inset-bottom));
 }
@@ -263,7 +269,7 @@ button, a {
 
 /* iOS Safari auto-zoom jika font input < 16px. Paksa 16px di layar kecil. */
 @media (max-width: 767px) {
-  input, select, textarea { font-size: 16px; }
+  input:not([type="checkbox"]):not([type="radio"]), select, textarea { font-size: 16px; }
 }
 
 /* Di halaman detail produk (tablet), tombol WhatsApp melayang disembunyikan agar tidak menutupi bar beli */
