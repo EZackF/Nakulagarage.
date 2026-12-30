@@ -88,7 +88,7 @@ export default function AuthScreen(props: AuthScreenProps) {
         aria-modal="true"
         data-lenis-prevent
         aria-label={heading.title}
-        className="fixed inset-0 z-[60] w-full overflow-y-auto overscroll-contain bg-slate-50 font-sans text-slate-800"
+        className="fixed inset-0 z-[60] w-full overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch] bg-slate-50 font-sans text-slate-800"
       >
         <div className="min-h-full bg-paper">
           <header className="flex items-center justify-between gap-4 border-b border-white/10 bg-ink px-4 pt-safe text-white sm:px-8">

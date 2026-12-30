@@ -101,6 +101,86 @@ header button:focus-visible {
 .animate-scale-in { animation: scaleIn 0.25s ease-out forwards; }
 @keyframes scaleIn { from { opacity: 0; transform: scale(0.95); } to { opacity: 1; transform: scale(1); } }
 
+.category-overlay[data-open="false"] {
+  display: none;
+  opacity: 0;
+  pointer-events: none;
+}
+
+:is(button, a[href], [role="button"], summary):not(:disabled, [aria-disabled="true"], [aria-busy="true"]):active {
+  filter: brightness(0.92);
+}
+
+.mobile-nav-item::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  width: 1.5rem;
+  height: 2px;
+  border-radius: 2px;
+  background: currentColor;
+  transform: scaleX(0);
+}
+.mobile-nav-item[aria-current="page"]::before { transform: scaleX(1); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .category-overlay {
+    transition: opacity 170ms ease-out, display 170ms allow-discrete;
+  }
+
+  .category-drawer { transition: transform 170ms ease-out; }
+
+  .category-overlay[data-open="false"],
+  .category-overlay[data-open="false"] .category-drawer { transition-duration: 130ms; }
+
+  .category-overlay[data-open="false"] .category-drawer { transform: translateX(12px); }
+
+  @starting-style {
+    .category-overlay[data-open="true"] { opacity: 0; }
+    .category-overlay[data-open="true"] .category-drawer { transform: translateX(12px); }
+  }
+
+  :is(.product-detail-motion, .cart-view-motion, .feature-enter) { animation: storefrontEnter 170ms ease-out; }
+  .photo-change { animation: fadeIn 170ms ease-out; }
+  .mobile-nav-item::before { transition: transform 160ms ease-out; }
+
+  :is(button, a[href], [role="button"], summary):not(:disabled, [aria-disabled="true"], [aria-busy="true"]) {
+    transition: background-color 150ms ease-out, border-color 150ms ease-out,
+      color 150ms ease-out, box-shadow 150ms ease-out, opacity 150ms ease-out,
+      filter 150ms ease-out, scale 150ms ease-out, transform 150ms ease-out;
+  }
+
+  :is(button, a[href], [role="button"], summary):not(:disabled, [aria-disabled="true"], [aria-busy="true"]):active {
+    scale: 0.97;
+    transition-duration: 70ms;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    :is(button, a[href], [role="button"], summary):not(:disabled, [aria-disabled="true"], [aria-busy="true"]):hover:not(:active) {
+      transform: translateY(-1px);
+    }
+    .product-choice:is(:hover, :focus-within) {
+      border-color: var(--color-brand-border);
+      box-shadow: 0 3px 12px rgb(37 39 36 / 9%);
+    }
+  }
+  .product-choice { transition: border-color 150ms ease-out, box-shadow 150ms ease-out, scale 130ms ease-out; }
+  .product-choice:active:not(:has(:is(button, a):active)) { scale: 0.99; }
+
+  .cart-count-change { animation: cartCountChange 220ms ease-out; }
+}
+
+@keyframes storefrontEnter {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes cartCountChange {
+  from { scale: 0.82; }
+  55% { scale: 1.12; }
+  to { scale: 1; }
+}
+
 /* ============ REDUCED MOTION ============ */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
