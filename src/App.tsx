@@ -5,17 +5,18 @@ import { toStorefrontImageUrl } from './lib/media-url';
 import logoMark from './assets/logo-mark.png';
 import React, { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { ShoppingCart, LayoutDashboard, MessageSquare, Heart, Trash2, Plus, Minus, MapPin, ChevronRight, CheckCircle, Phone, Mail, Lock, ShieldAlert, User as UserIcon, LogOut, Grid3x3, Home, ClipboardList, X } from 'lucide-react';
+import { ShoppingCart, LayoutDashboard, MessageSquare, Heart, Trash2, Plus, Minus, MapPin, ChevronRight, CheckCircle, Lock, ShieldAlert, User as UserIcon, LogOut, Grid3x3, Home, ClipboardList, X } from 'lucide-react';
 import { Product, CartItem, Order, OrderStatus } from './types';
 import ProductCatalog from './components/ProductCatalog';
 import CategoryPanel from './components/CategoryPanel';
 import BrandMenu from './components/BrandMenu';
 import SearchBar from './components/SearchBar';
 import AuthScreen from './components/AuthScreen';
+import Footer from './components/Footer';
 import { calculateSubtotal, getUnitPrice, MEMBER_DISCOUNT_RATE } from './lib/pricing';
 import PaymentStatus from './components/PaymentStatus';
 import { betterAuthClient } from './lib/better-auth-client';
-import { WHATSAPP_DISPLAY, whatsappLink } from './lib/whatsapp';
+import { whatsappLink } from './lib/whatsapp';
 import { normalizePhone } from './lib/phone';
 import type { CourierLabel, ShippingOption } from './lib/shipping';
 
@@ -2127,34 +2128,33 @@ export default function App() {
       </AnimatePresence>
 
       {/* FOOTER */}
-      <footer inert={activeTab === 'auth' || undefined} className="bg-white border-t border-slate-200 py-8 mt-auto font-mono text-xs">
-        <div className="w-full mx-auto px-4 sm:px-6 md:pr-44 lg:pl-8 xl:pl-16 2xl:pl-24 flex flex-col md:flex-row justify-between items-center gap-4 text-slate-500 text-center md:text-left">
-          <div>
-            <p className="font-bold text-slate-900 uppercase font-sans">NakulaGarage</p>
-          </div>
-          <div className="flex flex-wrap justify-center items-center gap-x-4 gap-y-2">
-            <a
-              href={whatsappLink('Halo NakulaGarage, saya butuh bantuan.')}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center gap-1 hover:text-brand transition-colors"
-            >
-              <Phone className="w-3.5 h-3.5 text-brand" /> {WHATSAPP_DISPLAY}
-            </a>
-            <a href="mailto:nakulagarage8@gmail.com" className="flex items-center gap-1 hover:text-brand transition-colors">
-              <Mail className="w-3.5 h-3.5 text-brand" /> nakulagarage8@gmail.com
-            </a>
-            {!isMember && (
-              <button type="button" onClick={() => setActiveTab('history')} className="min-h-11 px-2 font-bold text-slate-700 underline">
-                Lacak pesanan tamu
-              </button>
-            )}
-          </div>
-          <div className="flex flex-col items-center md:items-end gap-1">
-            <p className="text-[10px]">&copy; 2026 NakulaGarage. Toko Suku Cadang Mobil.</p>
-          </div>
-        </div>
-      </footer>
+      <Footer
+        inert={activeTab === 'auth'}
+        isMember={isMember}
+        onGoHome={() => {
+          setShowCatPanel(false);
+          setActiveTab('catalog');
+          resetCatalogFilters();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        onSelectCategory={(label) => {
+          setActiveProductId(null);
+          leaveProduct();
+          setSelectedCategoryGlobal(label);
+          setActiveTab('catalog');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        onOpenAllCategories={() => {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          setShowCatPanel(true);
+        }}
+        onOpenOrders={openOrderHistory}
+        onOpenCart={() => {
+          setShowCatPanel(false);
+          setActiveTab('cart');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+      />
 
       {/* FLOATING WHATSAPP BUTTON — desktop/tablet (di HP pindah ke header agar tidak menutupi kolom cari/konten) */}
       {activeTab !== 'auth' && (

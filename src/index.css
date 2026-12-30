@@ -23,7 +23,9 @@ button:focus-visible, a:focus-visible {
   outline-offset: 2px;
 }
 
-header button:focus-visible {
+header button:focus-visible,
+footer button:focus-visible,
+footer a:focus-visible {
   outline-color: white;
 }
 
