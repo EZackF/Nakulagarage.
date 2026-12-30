@@ -68,6 +68,10 @@
       "dest": "/dist/logo.png"
     },
     {
+      "src": "/og-banner\\.jpg",
+      "dest": "/dist/og-banner.jpg"
+    },
+    {
       "src": "/.*",
       "dest": "/dist/index.html"
     }

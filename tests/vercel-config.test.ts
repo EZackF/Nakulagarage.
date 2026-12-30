@@ -29,4 +29,11 @@ describe('vercel.json static routes and security headers', () => {
     const seoRoute = vercel.routes.find(route => route.dest === '/dist/api.mjs' && route.src?.includes('robots'));
     expect(seoRoute?.src).toContain('llms');
   });
+
+  it('routes /og-banner.jpg to /dist/og-banner.jpg before SPA fallback', () => {
+    const fallbackIdx = vercel.routes.findIndex(route => route.dest === '/dist/index.html');
+    const ogIdx = vercel.routes.findIndex(route => route.src === '/og-banner\\.jpg' && route.dest === '/dist/og-banner.jpg');
+    expect(ogIdx).toBeGreaterThan(-1);
+    expect(ogIdx).toBeLessThan(fallbackIdx);
+  });
 });

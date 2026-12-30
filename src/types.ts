@@ -2,6 +2,7 @@ export type ProductCondition = 'New' | 'Used' | 'NOS';
 
 export interface Product {
   id: string;
+  slug?: string | null;
   name: string;
   price: number;
   description: string;

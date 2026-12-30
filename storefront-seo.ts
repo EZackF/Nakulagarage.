@@ -36,7 +36,7 @@ function brandedNotFoundHtml(title: string, message: string, escape: (value: unk
 
 export function installStorefrontSeo(app: Express, prisma: PrismaClient, escape: (value: unknown) => string) {
   const origin = new URL(process.env.BASE_URL || fallbackOrigin).origin;
-  const logoUrl = origin + '/logo.png';
+  const ogBannerUrl = origin + '/og-banner.jpg';
 
   app.get('/', async (_req, res) => {
     try {
@@ -57,7 +57,7 @@ export function installStorefrontSeo(app: Express, prisma: PrismaClient, escape:
         .map(c => '<li><a href="/kategori/' + escape(c.id) + '">' + escape(c.label) + ' (' + escape(c.en) + ')</a></li>')
         .join('');
       const productLinks = featured
-        .map(p => '<li><a href="' + escape(productPath(p.id)) + '">' + escape(p.name) + '</a> — Rp ' + getUnitPrice(p, false).toLocaleString('id-ID') + '</li>')
+        .map(p => '<li><a href="' + escape(productPath(p)) + '">' + escape(p.name) + '</a> — Rp ' + getUnitPrice(p, false).toLocaleString('id-ID') + '</li>')
         .join('');
       const faqHtml = STORE_FAQS
         .map(f => '<details><summary>' + escape(f.question) + '</summary><p>' + escape(f.answer) + '</p></details>')
@@ -111,13 +111,13 @@ export function installStorefrontSeo(app: Express, prisma: PrismaClient, escape:
 
   app.get('/sitemap.xml', async (_req, res) => {
     try {
-      const products = await prisma.product.findMany({ select: { id: true, updatedAt: true }, orderBy: { id: 'asc' } });
+      const products = await prisma.product.findMany({ select: { id: true, slug: true, updatedAt: true }, orderBy: { id: 'asc' } });
       const staticUrls = [
         '<url><loc>' + escape(origin) + '/</loc></url>',
         '<url><loc>' + escape(origin) + '/katalog</loc></url>',
         ...SPAREPART_CATEGORIES.map(c => '<url><loc>' + escape(origin + '/kategori/' + c.id) + '</loc></url>'),
       ];
-      const entries = products.map(p => '<url><loc>' + escape(origin + productPath(p.id)) + '</loc><lastmod>' + p.updatedAt.toISOString() + '</lastmod></url>');
+      const entries = products.map(p => '<url><loc>' + escape(origin + productPath(p)) + '</loc><lastmod>' + p.updatedAt.toISOString() + '</lastmod></url>');
       res.set('Cache-Control', 'public, max-age=300, s-maxage=300, stale-while-revalidate=3600');
       res.type('application/xml').send('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + staticUrls.join('') + entries.join('') + '</urlset>');
     } catch {
@@ -167,7 +167,7 @@ export function installStorefrontSeo(app: Express, prisma: PrismaClient, escape:
               itemListElement: result.items.map((p, idx) => ({
                 '@type': 'ListItem',
                 position: idx + 1,
-                url: origin + productPath(p.id),
+                url: origin + productPath(p),
                 name: p.name,
               })),
             },
@@ -187,16 +187,18 @@ export function installStorefrontSeo(app: Express, prisma: PrismaClient, escape:
         '<meta property="og:title" content="' + escape(title) + '">',
         '<meta property="og:description" content="' + escape(description) + '">',
         '<meta property="og:url" content="' + escape(canonical) + '">',
-        '<meta property="og:image" content="' + escape(logoUrl) + '">',
-        '<meta name="twitter:card" content="summary">',
+        '<meta property="og:image" content="' + escape(ogBannerUrl) + '">',
+        '<meta property="og:image:width" content="1200">',
+        '<meta property="og:image:height" content="630">',
+        '<meta name="twitter:card" content="summary_large_image">',
         '<meta name="twitter:title" content="' + escape(title) + '">',
         '<meta name="twitter:description" content="' + escape(description) + '">',
-        '<meta name="twitter:image" content="' + escape(logoUrl) + '">',
+        '<meta name="twitter:image" content="' + escape(ogBannerUrl) + '">',
         '<script type="application/ld+json">' + safeJsonLd(schema) + '</script>',
       ].join('\n');
       const devTemplate = app.get('seoDevTemplate');
       const template = devTemplate ? await devTemplate(req.path) : await readFile('dist/index.html', 'utf8');
-      const links = result.items.map(p => '<li><a href="' + escape(productPath(p.id)) + '">' + escape(p.name) + '</a> — Rp ' + getUnitPrice(p, false).toLocaleString('id-ID') + '</li>').join('');
+      const links = result.items.map(p => '<li><a href="' + escape(productPath(p)) + '">' + escape(p.name) + '</a> — Rp ' + getUnitPrice(p, false).toLocaleString('id-ID') + '</li>').join('');
       const nav = [page - 1, page + 1].filter(n => n >= 1 && n <= result.pages).map(n => '<a href="' + escape(url(n)) + '">Halaman ' + n + '</a>').join(' ');
       res.set('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=3600');
       res.type('html').send(
@@ -209,11 +211,17 @@ export function installStorefrontSeo(app: Express, prisma: PrismaClient, escape:
 
   app.get('/produk/:id', async (req, res) => {
     try {
-      const p = await prisma.product.findUnique({ where: { id: req.params.id } });
+      const key = req.params.id;
+      const p = (await prisma.product.findUnique({ where: { slug: key } }))
+        ?? (await prisma.product.findUnique({ where: { id: key } }));
       if (!p) {
         return res.status(404).type('html').send(brandedNotFoundHtml('Produk tidak ditemukan', 'Suku cadang yang Anda cari sudah dihapus atau tautan tidak valid.', escape));
       }
-      const canonical = origin + productPath(p.id);
+      if (p.slug && key !== p.slug) {
+        res.set('Cache-Control', 'public, max-age=300, s-maxage=3600');
+        return res.redirect(301, productPath(p));
+      }
+      const canonical = origin + productPath(p);
       const price = getUnitPrice(p, false);
       const description = p.description.trim() || [p.name, p.partNumber, p.compatibility].filter(Boolean).join(' · ');
       const title = p.name + ' | NakulaGarage';
@@ -275,12 +283,12 @@ export function installStorefrontSeo(app: Express, prisma: PrismaClient, escape:
         '<meta property="og:type" content="product">',
         '<meta property="og:site_name" content="NakulaGarage">',
         '<meta property="og:locale" content="id_ID">',
-        ...Object.entries({ 'og:title': title, 'og:description': description, 'og:url': canonical, 'og:image': image || logoUrl })
+        ...Object.entries({ 'og:title': title, 'og:description': description, 'og:url': canonical, 'og:image': image || ogBannerUrl })
           .map(([key, value]) => '<meta property="' + key + '" content="' + escape(value) + '">'),
-        '<meta name="twitter:card" content="' + (image ? 'summary_large_image' : 'summary') + '">',
+        '<meta name="twitter:card" content="summary_large_image">',
         '<meta name="twitter:title" content="' + escape(title) + '">',
         '<meta name="twitter:description" content="' + escape(description) + '">',
-        '<meta name="twitter:image" content="' + escape(image || logoUrl) + '">',
+        '<meta name="twitter:image" content="' + escape(image || ogBannerUrl) + '">',
         '<script type="application/ld+json">' + safeJsonLd(schema) + '</script>',
       ].join('\n');
       const devTemplate = app.get('seoDevTemplate');

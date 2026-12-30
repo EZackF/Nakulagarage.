@@ -104,7 +104,7 @@ export default function ProductCatalog({
   activeProductId = null,
 }: ProductCatalogProps) {
   const detailId = activeProductId || document.getElementById('root')?.dataset.product;
-  const detailProduct = detailId ? products.find(p => p.id === detailId) : undefined;
+  const detailProduct = detailId ? products.find(p => p.id === detailId || p.slug === detailId) : undefined;
   const [activeImageIdx, setActiveImageIdx] = useState(0);
   const [purchaseQty, setPurchaseQty] = useState(1);
   // Reset galeri & jumlah serta sinkronkan judul dokumen saat pindah produk detail secara SPA / popstate
@@ -129,7 +129,7 @@ export default function ProductCatalog({
 
   const handleOpenDetail = (p: Product) => {
     if (onOpenProduct) onOpenProduct(p);
-    else window.location.assign(productPath(p.id));
+    else window.location.assign(productPath(p));
   };
 
   const onProductLinkClick = (p: Product, e: React.MouseEvent) => {
@@ -210,7 +210,7 @@ export default function ProductCatalog({
         </div>
         <div className="flex flex-col gap-1.5 p-3 flex-1">
           <span className="text-[11px] text-slate-600 font-mono truncate">{p.partNumber}</span>
-          <h3 className="font-bold text-slate-900 text-sm leading-snug line-clamp-2 group-hover:text-brand transition-colors"><a href={productPath(p.id)} onClick={e => onProductLinkClick(p, e)}>{p.name}</a></h3>
+          <h3 className="font-bold text-slate-900 text-sm leading-snug line-clamp-2 group-hover:text-brand transition-colors"><a href={productPath(p)} onClick={e => onProductLinkClick(p, e)}>{p.name}</a></h3>
           {p.compatibility && <p className="text-[10px] text-slate-500 truncate">{p.compatibility}</p>}
           <div className="mt-auto pt-2 border-t border-slate-100">
             {p.discountPercent > 0 ? (
@@ -394,7 +394,7 @@ export default function ProductCatalog({
                     </div>
                     <div className="p-2.5">
                       <span className="text-[9px] font-mono text-slate-400 uppercase">{rp.category}</span>
-                      <h3 className="font-bold text-slate-800 text-xs line-clamp-1 group-hover:text-brand transition mt-0.5"><a href={productPath(rp.id)} onClick={e => onProductLinkClick(rp, e)}>{rp.name}</a></h3>
+                      <h3 className="font-bold text-slate-800 text-xs line-clamp-1 group-hover:text-brand transition mt-0.5"><a href={productPath(rp)} onClick={e => onProductLinkClick(rp, e)}>{rp.name}</a></h3>
                       {rp.discountPercent > 0 ? (
                         <div className="mt-1 flex flex-wrap items-baseline gap-1">
                           <p className="price-current text-xs font-extrabold">Rp {getUnitPrice(rp, false).toLocaleString('id-ID')}</p>
@@ -556,7 +556,7 @@ export default function ProductCatalog({
                   <span className="absolute top-1.5 left-1.5 badge-discount">-{p.discountPercent}%</span>
                 </div>
                 <div className="p-2.5">
-                  <h3 className="font-bold text-slate-800 text-[11px] line-clamp-2 leading-snug h-7"><a href={productPath(p.id)} onClick={e => onProductLinkClick(p, e)}>{p.name}</a></h3>
+                  <h3 className="font-bold text-slate-800 text-[11px] line-clamp-2 leading-snug h-7"><a href={productPath(p)} onClick={e => onProductLinkClick(p, e)}>{p.name}</a></h3>
                   <p className="price-original text-[10px]">Rp {(p.price ?? 0).toLocaleString('id-ID')}</p>
                   <p className="price-current text-xs">Rp {getUnitPrice(p, false).toLocaleString('id-ID')}</p>
                 </div>

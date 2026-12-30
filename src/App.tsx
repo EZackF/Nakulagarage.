@@ -63,7 +63,7 @@ export default function App() {
     if (root) root.dataset.product = product.id;
     setActiveProductId(product.id);
     updateActiveTab('catalog');
-    const nextUrl = productPath(product.id);
+    const nextUrl = productPath(product);
     if (location.pathname !== nextUrl) window.history.pushState({ productId: product.id }, '', nextUrl);
     document.title = `${product.name} | NakulaGarage`;
     window.scrollTo({ top: 0, behavior: 'smooth' });

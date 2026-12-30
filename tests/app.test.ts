@@ -892,13 +892,26 @@ describe('storefront SEO and AIO routes', () => {
   });
 
   it('includes home, /katalog, all 13 categories, and products in /sitemap.xml', async () => {
-    db.product.findMany.mockResolvedValueOnce([{ id: 'p-ae86', updatedAt: new Date('2026-12-30T00:00:00.000Z') }]);
+    db.product.findMany.mockResolvedValueOnce([{ id: 'p-ae86', slug: 'seal-kit-toyota-ae86-04111', updatedAt: new Date('2026-12-30T00:00:00.000Z') }]);
     const res = await request(app).get('/sitemap.xml').expect(200);
     expect(res.headers['cache-control']).toContain('s-maxage=300');
     expect(res.text).toContain('/katalog</loc>');
     expect(res.text).toContain('/kategori/engine</loc>');
     expect(res.text).toContain('/kategori/fluids</loc>');
-    expect(res.text).toContain('/produk/p-ae86</loc>');
+    expect(res.text).toContain('/produk/seal-kit-toyota-ae86-04111</loc>');
+  });
+
+  it('redirects old UUID /produk/:id with 301 to canonical product slug', async () => {
+    db.product.findUnique
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(product({ id: 'uuid-old-1', slug: 'lampu-depan-ae86-81510-12160' }));
+    const res = await request(app).get('/produk/uuid-old-1').expect(301);
+    expect(res.headers.location).toBe('/produk/lampu-depan-ae86-81510-12160');
+  });
+
+  it('retires legacy /api/auth/register with 410 Gone to prevent enumeration', async () => {
+    const res = await request(app).post('/api/auth/register').set(adminOrigin).send({ email: 'a@b.co' }).expect(410);
+    expect(res.body.error).toMatch(/Better Auth/i);
   });
 
   it('renders complete SEO meta, OG/Twitter, JSON-LD, and structured specs on /produk/:id', async () => {

@@ -11,6 +11,7 @@ generator client {
 // ============= MODELS =============
 model Product {
   id              String   @id @default(uuid())
+  slug            String?  @unique @db.VarChar(255)
   name            String   @db.VarChar(255)
   price           Int
   description     String   @db.Text

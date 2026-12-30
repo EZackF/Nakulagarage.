@@ -18,6 +18,7 @@ import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { OrderStatus, Order, SalesMetrics } from './src/types.js';
 import { calculateSubtotal, getUnitPrice } from './src/lib/pricing.js';
 import { isValidPhone, normalizePhone } from './src/lib/phone.js';
+import { slugifyProduct } from './src/lib/product-url.js';
 import { formatPaymentDeadline, qrisLinkCutoff, QRIS_MAX_IDR } from './src/lib/orders.js';
 import { createPaymentLink, getPaymentLink, midtransConfig, readPaymentDetails, signedNotification, visiblePaymentDetails } from './src/lib/midtrans.js';
 import { localCities } from './src/data/indonesia-cities.js';
@@ -448,58 +449,9 @@ function clearBetterAuthCookies(res: express.Response) {
   res.clearCookie('__Secure-better-auth.session_token', { httpOnly: true, secure: true, sameSite: 'lax', path: '/' });
 }
 
-// 1. Registrasi Akun Customer
-app.post('/api/auth/register', requireStoreOrigin, userAuthLimiter, async (req, res) => {
-  const { email, password, name, phone, address } = req.body;
-
-  if (!normalizeEmail(email) || typeof password !== 'string' || !password || typeof name !== 'string' || !name.trim() || name.trim().length > 255) {
-    return res.status(400).json({ error: 'Nama (maks 255 karakter), email, dan password wajib diisi.' });
-  }
-  if (address !== undefined && (typeof address !== 'string' || address.length > 2000)) {
-    return res.status(400).json({ error: 'Alamat maksimal 2000 karakter.' });
-  }
-
-  const error = passwordPolicyError(password);
-  if (error) return res.status(400).json({ error });
-
-  const cleanPhone = typeof phone === 'string' && phone.trim() ? normalizePhone(phone) : '';
-  if (cleanPhone && !isValidPhone(cleanPhone)) {
-    return res.status(400).json({ error: 'Format nomor HP tidak valid. Gunakan 10-14 digit nomor HP Indonesia.' });
-  }
-
-  try {
-    const cleanEmail = String(email).trim().toLowerCase();
-    
-    // Cek apakah email sudah terdaftar
-    const existingUser = await prisma.user.findUnique({ where: { email: cleanEmail } });
-    if (existingUser) {
-      return res.status(400).json({ error: 'Email ini sudah terdaftar.' });
-    }
-
-    // Hash password
-    const hashedPassword = await bcrypt.hash(password, 10);
-
-    // Buat User Baru
-    await prisma.$transaction(async tx => {
-      const user = await tx.user.create({ data: {
-        email: cleanEmail,
-        password: hashedPassword,
-        name,
-        phone: cleanPhone,
-        address: address || '',
-      } });
-      await tx.betterAuthAccount.create({ data: {
-        id: crypto.randomUUID(), accountId: user.id, providerId: 'credential',
-        userId: user.id, password: hashedPassword,
-      } });
-    });
-
-    await betterAuthPilot.api.sendVerificationEmail({ body: { email: cleanEmail } });
-    res.status(201).json({ success: true, message: 'Cek email untuk verifikasi sebelum masuk.' });
-  } catch (error) {
-    console.error('Error User Register:', error);
-    res.status(500).json({ error: 'Gagal melakukan pendaftaran akun.' });
-  }
+// 1. Registrasi Akun Customer legacy — dinonaktifkan (ditangani oleh Better Auth)
+app.post('/api/auth/register', (_req, res) => {
+  res.status(410).json({ error: 'Pendaftaran akun sekarang ditangani oleh Better Auth.' });
 });
 
 // 2. Login Akun Customer
@@ -724,7 +676,9 @@ app.get('/api/catalog/deals', async (_req, res) => {
 app.get('/api/catalog/product/:id', async (req, res) => {
   try {
     await expirePublicReservations();
-    const item = await prisma.product.findUnique({ where: { id: req.params.id } });
+    const key = req.params.id;
+    const item = (await prisma.product.findUnique({ where: { slug: key } }))
+      ?? (await prisma.product.findUnique({ where: { id: key } }));
     if (!item) return res.sendStatus(404);
     const related = await prisma.product.findMany({ where: { category: item.category, id: { not: item.id } }, take: 8, orderBy: {id:'asc'} });
     const others = related.length < 8 ? await prisma.product.findMany({ where: { category: { not: item.category } }, take: 8 - related.length, orderBy: {id:'asc'} }) : [];
@@ -816,9 +770,13 @@ app.post('/api/products', authenticateAdmin, async (req, res) => {
     const cleanPartNumber = typeof partNumber === 'string' && partNumber.trim()
       ? partNumber.trim()
       : 'NG-' + crypto.randomBytes(4).toString('hex').toUpperCase();
+    const baseSlug = slugifyProduct(name.trim(), cleanPartNumber) || 'part';
+    const existingSlug = await prisma.product.findUnique({ where: { slug: baseSlug }, select: { id: true } });
+    const slug = existingSlug ? `${baseSlug}-${crypto.randomBytes(2).toString('hex')}` : baseSlug;
 
     const newProduct = await prisma.product.create({
       data: {
+        slug,
         name: name.trim(),
         price: cleanPrice,
         description: typeof description === 'string' ? description : '',
