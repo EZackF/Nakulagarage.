@@ -4,7 +4,7 @@ import React, { useRef, useState, useEffect } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   Package, ArrowLeft, Plus, Minus, Heart, ChevronLeft, ChevronRight, CheckCircle,
-  Search, Star, AlertCircle, Grid3x3, MessageSquare, X, Send,
+  Search, Star, AlertCircle, MessageSquare, X, Send,
 } from 'lucide-react';
 import { Product, ProductReview } from '../types';
 import { MODEL_PHOTOS, modelPhotoSrc } from '../data/modelPhotos';
@@ -26,8 +26,6 @@ interface ProductCatalogProps {
   setSelectedCategory: (val: string) => void;
   isAdmin?: boolean;
   isMember?: boolean;
-  /** Callback to open category panel from search bar */
-  onOpenCategory?: () => void;
   onOpenProduct?: (product: Product) => void;
   onCloseDetail: () => void;
   /** Wishlist IDs managed by App.tsx */
@@ -95,7 +93,6 @@ export default function ProductCatalog({
   wishlistIds = [],
   onToggleLike,
   onGuestWishlistAttempt,
-  onOpenCategory,
   onOpenProduct,
   onCloseDetail,
   selectedBrand = '',
@@ -552,8 +549,8 @@ export default function ProductCatalog({
         </section>
       )}
 
-      {/* Search Bar with Category Panel Trigger */}
-      <div className="relative mb-4 sm:mb-6">
+      {/* Search Bar (mobile; desktop uses header search bar) */}
+      <div className={`relative mb-4 sm:mb-6 ${isWishlistView ? '' : 'md:hidden'}`}>
         <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 pointer-events-none" />
         <input
           type="search"
@@ -562,25 +559,17 @@ export default function ProductCatalog({
           onChange={(e) => setSearchTerm(e.target.value)}
           placeholder="Nama part, kode OEM, atau model"
           aria-label="Cari suku cadang"
-          className="w-full pl-12 pr-[5.5rem] py-3.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand-border focus:border-brand transition-colors"
+          className="w-full pl-12 pr-12 py-3.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand-border focus:border-brand transition-colors"
         />
         {searchTerm && (
           <button
             onClick={() => setSearchTerm('')}
             aria-label="Hapus pencarian"
-            className="absolute right-12 top-1/2 -translate-y-1/2 p-2 rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer"
+            className="absolute right-2 top-1/2 -translate-y-1/2 p-2 rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         )}
-        <button
-          onClick={() => onOpenCategory?.()}
-          className="button-feedback absolute right-2 top-1/2 -translate-y-1/2 p-2.5 rounded-lg text-slate-500 hover:text-brand hover:bg-red-50 cursor-pointer"
-          title="Lihat semua kategori sparepart"
-          aria-label="Lihat semua kategori sparepart"
-        >
-          <Grid3x3 className="w-4 h-4" />
-        </button>
       </div>
 
       {/* Active Filter Indicator */}

@@ -244,7 +244,7 @@ header button:focus-visible {
 }
 /* Posisi tombol WhatsApp melayang: tepat di atas navigasi bawah */
 @utility bottom-mobile-fab {
-  bottom: calc(68px + env(safe-area-inset-bottom));
+  bottom: calc(74px + env(safe-area-inset-bottom));
 }
 
 html {

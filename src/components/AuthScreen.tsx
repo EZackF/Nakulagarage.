@@ -5,6 +5,7 @@ import {
   Lock, Mail, MapPin, Phone, User, X,
 } from 'lucide-react';
 import SocialAuthButtons from './SocialAuthButtons';
+import logoMark from '../assets/logo-mark.png';
 import { betterAuthClient } from '../lib/better-auth-client';
 import { isValidPhone } from '../lib/phone';
 
@@ -94,7 +95,7 @@ export default function AuthScreen(props: AuthScreenProps) {
         <div className="min-h-full bg-paper">
           <header className="flex items-center justify-between gap-4 border-b border-white/10 bg-ink px-4 pt-safe text-white sm:px-8">
             <button type="button" onClick={onClose} className="flex min-h-16 items-center gap-2.5 text-base font-bold cursor-pointer" aria-label="Kembali ke katalog">
-              <span aria-hidden="true" className="grid size-9 place-items-center rounded-md bg-brand text-sm">NG</span>
+              <img src={logoMark} alt="" width={36} height={36} className="size-9 shrink-0 rounded-md bg-[#faf8ec] object-cover" />
               NakulaGarage
             </button>
             <button type="button" onClick={onClose} aria-label="Tutup" className="grid size-11 place-items-center rounded-md hover:bg-white/10 cursor-pointer">
