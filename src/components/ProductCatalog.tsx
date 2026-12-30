@@ -458,10 +458,10 @@ export default function ProductCatalog({
       {!isWishlistView && (
         <section
           aria-label="Pengenalan katalog suku cadang"
-          className="mb-5 grid overflow-hidden rounded-2xl border border-[#ded9cd] bg-[#f3f0e8] lg:grid-cols-[minmax(0,1.45fr)_minmax(0,0.9fr)]"
+          className="mb-3.5 sm:mb-5 grid overflow-hidden rounded-2xl border border-[#ded9cd] bg-[#f3f0e8] lg:grid-cols-[minmax(0,1.45fr)_minmax(0,0.9fr)]"
         >
           {/* Kolom Kiri: Tipografi Utama */}
-          <div className="flex flex-col justify-center px-6 py-7 sm:px-9 sm:py-9 lg:px-11 lg:py-10">
+          <div className="flex flex-col justify-center px-5 py-5 sm:px-9 sm:py-9 lg:px-11 lg:py-10">
             <motion.p
               initial={reduceMotion ? false : { opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
@@ -493,7 +493,7 @@ export default function ProductCatalog({
 
           {/* Kolom Kanan: Panel Tipografi Stok Katalog */}
           <div
-            className="relative flex flex-col justify-between gap-6 border-t border-white/10 bg-ink px-6 py-6 text-white sm:px-8 sm:py-8 lg:border-t-0 lg:border-l"
+            className="relative flex flex-col justify-between gap-4 sm:gap-6 border-t border-white/10 bg-ink px-5 py-5 text-white sm:px-8 sm:py-8 lg:border-t-0 lg:border-l"
             style={{
               backgroundImage:
                 'radial-gradient(circle at 1px 1px, rgba(255,255,255,0.08) 1px, transparent 0)',

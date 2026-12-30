@@ -266,9 +266,9 @@ button, a {
   input, select, textarea { font-size: 16px; }
 }
 
-/* Di halaman detail produk (HP/tablet), tombol WhatsApp disembunyikan agar tidak menutupi bar beli */
+/* Di halaman detail produk (tablet), tombol WhatsApp melayang disembunyikan agar tidak menutupi bar beli */
 @media (max-width: 1023px) {
-  body.product-detail-open a[aria-label="Chat WhatsApp NakulaGarage"] { display: none; }
+  body.product-detail-open a.whatsapp-fab { display: none; }
 }
 
 /* Sembunyikan tombol "x" bawaan browser di input type=search (kita pakai tombol sendiri) */
