@@ -131,22 +131,9 @@ header .dropdown-glass a:focus-visible {
   filter: brightness(0.92);
 }
 
-.mobile-nav-item::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  width: 1.5rem;
-  height: 2px;
-  border-radius: 2px;
-  background: currentColor;
-  transform: scaleX(0);
-}
-.mobile-nav-item[aria-current="page"]::before { transform: scaleX(1); }
-
 @media (prefers-reduced-motion: no-preference) {
   .product-detail-motion, .cart-view-motion, .feature-enter { animation: storefrontEnter 170ms ease-out; }
   .photo-change { animation: fadeIn 170ms ease-out; }
-  .mobile-nav-item::before { transition: transform 160ms ease-out; }
 
   :is(button, a[href], [role="button"], summary):not(:disabled, [aria-disabled="true"], [aria-busy="true"]) {
     transition: background-color 150ms ease-out, border-color 150ms ease-out,

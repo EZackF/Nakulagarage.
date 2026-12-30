@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AnimatePresence, MotionConfig, motion } from 'motion/react';
+import { AnimatePresence, MotionConfig, motion, useReducedMotion } from 'motion/react';
 import {
   AlertCircle, ArrowLeft, CheckCircle2, Eye, EyeOff, KeyRound, Loader2,
   Lock, Mail, MapPin, Phone, User, X,
@@ -11,8 +11,12 @@ import { isValidPhone } from '../lib/phone';
 
 export type AuthMode = 'login' | 'register' | 'forgot' | 'reset';
 
+const SMOOTH_OUT: [number, number, number, number] = [0.22, 1, 0.36, 1];
+const SMOOTH_EXIT: [number, number, number, number] = [0.4, 0, 1, 1];
+
 interface AuthScreenProps {
   mode: AuthMode;
+  reason?: 'default' | 'wishlist';
   linkEmail: string;
   onSwitchMode: (mode: AuthMode, options?: { clearForm?: boolean }) => void;
   onSubmit: (e: React.FormEvent) => void;
@@ -38,7 +42,8 @@ const PASSWORD_RULES = [
 const isValidEmail = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v.trim());
 
 export default function AuthScreen(props: AuthScreenProps) {
-  const { mode, onSwitchMode, onSubmit, onClose, isLoading, error } = props;
+  const { mode, reason = 'default', onSwitchMode, onSubmit, onClose, isLoading, error } = props;
+  const reduceMotion = useReducedMotion();
   const [resending, setResending] = useState(false);
   const [verificationNotice, setVerificationNotice] = useState<{ email: string; message: string }>();
 
@@ -76,21 +81,34 @@ export default function AuthScreen(props: AuthScreenProps) {
   const touch = (field: string) => setTouched((t) => ({ ...t, [field]: true }));
   const isTab = mode === 'login' || mode === 'register';
 
-  const heading = props.linkEmail ? {title: 'Hubungkan akun Google', sub: 'Masukkan password akun toko ' + props.linkEmail + ' untuk memakai wishlist dan pesanan yang sama.'} : {
-    login: { title: 'Selamat datang kembali', sub: 'Masuk untuk melihat wishlist dan riwayat pesanan.' },
-    register: { title: 'Buat akun gratis', sub: 'Daftar sekali untuk dapat diskon member tiap belanja.' },
-    forgot: { title: 'Lupa password?', sub: 'Masukkan email akunmu, kami kirim link untuk reset.' },
-    reset: { title: 'Buat password baru', sub: 'Masukkan token dari email dan password barumu.' },
-  }[mode];
+  const heading = props.linkEmail
+    ? { title: 'Hubungkan akun Google', sub: 'Masukkan password akun toko ' + props.linkEmail + ' untuk memakai wishlist dan pesanan yang sama.' }
+    : reason === 'wishlist' && mode === 'login'
+      ? { title: 'Simpan wishlist-mu', sub: 'Masuk dulu supaya produk incaranmu tersimpan di akun dan mudah dibuka lagi.' }
+      : reason === 'wishlist' && mode === 'register'
+        ? { title: 'Daftar untuk simpan wishlist', sub: 'Buat akun sekali untuk menyimpan wishlist dan dapat diskon member tiap belanja.' }
+        : {
+            login: { title: 'Selamat datang kembali', sub: 'Masuk untuk melihat wishlist dan riwayat pesanan.' },
+            register: { title: 'Buat akun gratis', sub: 'Daftar sekali untuk dapat diskon member tiap belanja.' },
+            forgot: { title: 'Lupa password?', sub: 'Masukkan email akunmu, kami kirim link untuk reset.' },
+            reset: { title: 'Buat password baru', sub: 'Masukkan token dari email dan password barumu.' },
+          }[mode];
 
   return (
     <MotionConfig reducedMotion="user">
-      <div
+      <motion.div
         role="dialog"
         aria-modal="true"
         data-lenis-prevent
         aria-label={heading.title}
-        className="fixed inset-0 z-[60] w-full overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch] bg-slate-50 font-sans text-slate-800"
+        initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 24 }}
+        animate={reduceMotion
+          ? { opacity: 1, transition: { duration: 0.1 } }
+          : { opacity: 1, y: 0, transition: { duration: 0.28, ease: SMOOTH_OUT } }}
+        exit={reduceMotion
+          ? { opacity: 0, transition: { duration: 0.1 } }
+          : { opacity: 0, y: 18, transition: { duration: 0.2, ease: SMOOTH_EXIT } }}
+        className="fixed inset-0 z-[60] w-full overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch] bg-paper font-sans text-slate-800 will-change-[transform,opacity]"
       >
         <div className="min-h-full bg-paper">
           <header className="flex items-center justify-between gap-4 border-b border-white/10 bg-ink px-4 pt-safe text-white sm:px-8">
@@ -106,7 +124,16 @@ export default function AuthScreen(props: AuthScreenProps) {
           <div className="flex justify-center px-4 py-6 sm:py-12">
             <motion.div
               layout
-              className="w-full max-w-md bg-white border border-slate-200 rounded-xl p-5 sm:p-8"
+              initial={reduceMotion ? false : { opacity: 0, y: 18, scale: 0.985 }}
+              animate={{
+                opacity: 1,
+                y: 0,
+                scale: 1,
+                transition: reduceMotion
+                  ? { duration: 0.1 }
+                  : { duration: 0.28, delay: 0.05, ease: SMOOTH_OUT },
+              }}
+              className="w-full max-w-md bg-white border border-slate-200 rounded-xl p-5 sm:p-8 shadow-sm"
             >
               {/* Tab Masuk / Daftar */}
               {props.linkEmail ? null : isTab ? (
@@ -233,7 +260,7 @@ export default function AuthScreen(props: AuthScreenProps) {
             </motion.div>
           </div>
         </div>
-      </div>
+      </motion.div>
     </MotionConfig>
   );
 }

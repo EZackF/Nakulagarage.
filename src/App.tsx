@@ -11,6 +11,7 @@ import ProductCatalog from './components/ProductCatalog';
 import CategoryPanel from './components/CategoryPanel';
 import BrandMenu from './components/BrandMenu';
 import SearchBar from './components/SearchBar';
+import AuthScreen from './components/AuthScreen';
 import { calculateSubtotal, getUnitPrice, MEMBER_DISCOUNT_RATE } from './lib/pricing';
 import PaymentStatus from './components/PaymentStatus';
 import { betterAuthClient } from './lib/better-auth-client';
@@ -21,7 +22,6 @@ import type { CourierLabel, ShippingOption } from './lib/shipping';
 const AdminDashboard = lazy(() => import('./components/AdminDashboard'));
 const OrderHistory = lazy(() => import('./components/OrderHistory'));
 const UserProfile = lazy(() => import('./components/UserProfile'));
-const AuthScreen = lazy(() => import('./components/AuthScreen'));
 const SHIPPING_CONFIRMATION = 'Setelah admin mengonfirmasi ongkir, buka Pesanan untuk membayar dengan QRIS Midtrans.';
 const WHATSAPP_ICON_PATH = 'M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.297-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z';
 
@@ -30,11 +30,14 @@ export default function App() {
   const reduceMotion = useReducedMotion();
   // DIPERBARUI: Menambahkan tab 'wishlist' ke daftar tipe tab yang valid
   const [activeTab, updateActiveTab] = useState<'catalog' | 'cart' | 'admin' | 'history' | 'profile' | 'wishlist' | 'auth'>('catalog');
+  const [lastVisibleTab, setLastVisibleTab] = useState<'catalog' | 'cart' | 'admin' | 'history' | 'profile' | 'wishlist'>('catalog');
+  const [authReason, setAuthReason] = useState<'default' | 'wishlist'>('default');
   const [activeProductId, setActiveProductId] = useState<string | null>(() => document.getElementById('root')?.dataset.product || null);
   const setActiveTab = (tab: typeof activeTab) => {
     const onProductPage = !!activeProductId || !!document.getElementById('root')?.dataset.product;
     const update = () => {
-      if (onProductPage) {
+      if (tab !== 'auth') setLastVisibleTab(tab);
+      if (onProductPage && tab !== 'auth') {
         setActiveProductId(null);
         leaveProduct();
         const root = document.getElementById('root');
@@ -45,6 +48,10 @@ export default function App() {
       }
       updateActiveTab(tab);
     };
+    if (tab === 'auth' || activeTab === 'auth') {
+      update();
+      return;
+    }
     const surface = onProductPage
       ? document.querySelector<HTMLElement>('.product-detail-motion')
       : activeTab === 'cart' && tab !== 'cart'
@@ -975,8 +982,18 @@ export default function App() {
     }
   };
 
+  const displayTab = activeTab === 'auth' ? lastVisibleTab : activeTab;
+
+  const openAuth = (reason: 'default' | 'wishlist' = 'default', mode: 'login' | 'register' | 'forgot' | 'reset' = 'login') => {
+    setShowCatPanel(false);
+    setAuthReason(reason);
+    switchAuthMode(mode, { clearForm: true });
+    setActiveTab('auth');
+  };
+
   const closeAuth = () => {
-    setActiveTab('catalog');
+    setAuthReason('default');
+    setActiveTab(lastVisibleTab);
     switchAuthMode('login', { clearForm: true });
   };
 
@@ -987,7 +1004,9 @@ export default function App() {
     setCurrentUser(data.user);
     refreshCustomerSession();
     resetAuthForm();
-    setActiveTab('catalog');
+    const targetTab = authReason === 'wishlist' ? 'wishlist' : lastVisibleTab;
+    setAuthReason('default');
+    setActiveTab(targetTab);
     triggerToast(`Selamat datang, ${data.user?.name?.split(' ')[0] ?? 'member'}!`, 'success');
   };
   const handleUserAuthSubmit = async (e: React.FormEvent) => {
@@ -1246,28 +1265,26 @@ export default function App() {
           </div>
 
           {/* Kolom Pencarian Global di Header (desktop; di HP pakai kolom cari di katalog) */}
-          {activeTab !== 'auth' && (
-            <SearchBar
-              variant="header"
-              value={searchTermGlobal}
-              onChange={(nextValue) => {
-                if (activeTab !== 'catalog') setActiveTab('catalog');
-                setActiveProductId(null);
-                leaveProduct();
-                setSearchTermGlobal(nextValue);
-              }}
-              onSubmitQuery={(nextValue) => {
-                if (activeTab !== 'catalog') setActiveTab('catalog');
-                setActiveProductId(null);
-                leaveProduct();
-                setSearchTermGlobal(nextValue);
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              onSelectProduct={(p) => openProductDetail({ id: p.id, slug: p.slug ?? undefined, name: p.name })}
-              ariaLabel="Cari dari header"
-              className="flex-1 max-w-2xl hidden md:block"
-            />
-          )}
+          <SearchBar
+            variant="header"
+            value={searchTermGlobal}
+            onChange={(nextValue) => {
+              if (activeTab !== 'catalog') setActiveTab('catalog');
+              setActiveProductId(null);
+              leaveProduct();
+              setSearchTermGlobal(nextValue);
+            }}
+            onSubmitQuery={(nextValue) => {
+              if (activeTab !== 'catalog') setActiveTab('catalog');
+              setActiveProductId(null);
+              leaveProduct();
+              setSearchTermGlobal(nextValue);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onSelectProduct={(p) => openProductDetail({ id: p.id, slug: p.slug ?? undefined, name: p.name })}
+            ariaLabel="Cari dari header"
+            className="flex-1 max-w-2xl hidden md:block"
+          />
 
           {/* Controls Keranjang Belanja, Profil Customer, & Status */}
           <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
@@ -1328,8 +1345,7 @@ export default function App() {
               type="button"
               onClick={() => {
                 if (!currentUser) {
-                  switchAuthMode('login', { clearForm: true });
-                  setActiveTab('auth');
+                  openAuth('wishlist');
                 } else {
                   setActiveTab(activeTab === 'wishlist' ? 'catalog' : 'wishlist');
                 }
@@ -1389,7 +1405,7 @@ export default function App() {
             ) : (
               <button
                 type="button"
-                onClick={() => { switchAuthMode('login', { clearForm: true }); setActiveTab('auth'); }}
+                onClick={() => openAuth('default')}
                 aria-label="Masuk"
                 className="button-feedback hidden md:inline-flex h-10 items-center gap-1.5 px-3.5 rounded-lg bg-white hover:bg-[#f7f6f2] text-ink shadow-xs cursor-pointer text-[13px] font-semibold"
               >
@@ -1416,7 +1432,7 @@ export default function App() {
         </div>
 
         {/* ROW 2: Menu merek & model mobil (di HP sembunyi saat scroll turun & saat buka detail produk) */}
-        {activeTab === 'catalog' && (
+        {displayTab === 'catalog' && (
           <div
             className={
               detailId
@@ -1439,16 +1455,16 @@ export default function App() {
       </header>
 
       {/* MAIN CONTAINER LAYOUT */}
-      <main id="main-content" tabIndex={-1} className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 py-5 sm:py-8">
+      <main id="main-content" tabIndex={-1} inert={activeTab === 'auth' || undefined} className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 py-5 sm:py-8">
         
         <Suspense fallback={<p role="status" className="py-12 text-center text-sm text-slate-500">Memuat halaman...</p>}>
         {/* Loading overlay */}
-        {activeTab === 'auth' ? null : (activeTab === 'catalog' || activeTab === 'wishlist') && (isLoading || (loadedTab !== activeTab && !catalogError)) ? (
+        {(displayTab === 'catalog' || displayTab === 'wishlist') && (isLoading || (loadedTab !== displayTab && !catalogError)) ? (
           <div className="flex flex-col items-center justify-center py-24 gap-4 font-mono">
             <div className="w-10 h-10 border-4 border-brand border-t-transparent rounded-full animate-spin" />
             <p className="text-sm text-slate-600" role="status">Memuat katalog…</p>
           </div>
-        ) : (activeTab === 'catalog' || activeTab === 'wishlist') && catalogError ? (
+        ) : (displayTab === 'catalog' || displayTab === 'wishlist') && catalogError ? (
           <div className="mx-auto flex max-w-md flex-col items-center gap-3 rounded-xl border border-slate-200 bg-white p-8 text-center">
             <div role="alert">
               <h1 className="text-lg font-bold text-slate-900">Katalog gagal dimuat</h1>
@@ -1462,7 +1478,7 @@ export default function App() {
           <div className="flex flex-col gap-6 sm:gap-8">
             
             {/* TAB RENDERING VIEW */}
-            {activeTab === 'catalog' && (
+            {displayTab === 'catalog' && (
               <ProductCatalog 
                 products={products} specialDeals={deals} counts={counts} pageUrl={pageUrl}
                 onPage={page => setPagination({ key: filterKey, page })}
@@ -1494,7 +1510,7 @@ export default function App() {
             )}
 
             {/* Wishlist Tab: Show only liked products */}
-            {activeTab === 'wishlist' && isMember && (
+            {displayTab === 'wishlist' && isMember && (
               <ProductCatalog
                 products={products} counts={counts} onPage={page => setPagination({ key: filterKey, page })}
                 onAddToCart={handleAddToCart}
@@ -1525,12 +1541,12 @@ export default function App() {
             )}
 
             {/* Render Komponen Riwayat Pesanan Saya */}
-            {activeTab === 'history' && (
+            {displayTab === 'history' && (
               <OrderHistory key={guestOrderToken ? 'guest-link' : 'history'} isMember={isMember} defaultEmail={customerEmail} guestOrderToken={guestOrderToken} />
             )}
 
             {/* Render Komponen Edit Profil & Alamat */}
-            {activeTab === 'profile' && currentUser && (
+            {displayTab === 'profile' && currentUser && (
               <UserProfile 
                 currentUser={currentUser} 
                 onProfileUpdate={setCurrentUser} 
@@ -1552,7 +1568,7 @@ export default function App() {
             )}
 
             {/* AMAN: Enkapsulasi perenderan Admin Dashboard secara ketat di sisi client */}
-            {activeTab === 'admin' && (
+            {displayTab === 'admin' && (
               role === 'admin' ? (
                 <AdminDashboard
                   products={products}
@@ -1573,7 +1589,7 @@ export default function App() {
               )
             )}
 
-            {activeTab === 'cart' && (
+            {displayTab === 'cart' && (
               <div className="cart-view-motion grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-8">
                 
                 {/* Left side: Shopping Cart List */}
@@ -1948,47 +1964,80 @@ export default function App() {
       </main>
 
       {/* Mobile Bottom Navigation Bar */}
-      {activeTab !== 'auth' && (
-        <nav
-          aria-label="Navigasi utama"
-          className="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 flex justify-around items-stretch z-40 pb-safe"
-        >
+      <nav
+        aria-label="Navigasi utama"
+        inert={activeTab === 'auth' || undefined}
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200/80 shadow-[0_-6px_24px_-8px_rgba(37,39,36,0.12)] px-1.5 pt-1 pb-[max(0.35rem,env(safe-area-inset-bottom))]"
+      >
+        <div className="flex justify-around items-stretch gap-0.5">
           {([
-            { key: 'catalog', label: 'Beranda', icon: Home, onClick: () => { setActiveTab('catalog'); window.scrollTo({ top: 0, behavior: 'smooth' }); }, show: true },
+            { key: 'catalog', label: 'Beranda', icon: Home, onClick: () => { setShowCatPanel(false); setActiveTab('catalog'); window.scrollTo({ top: 0, behavior: 'smooth' }); }, show: true },
             { key: 'category', label: 'Kategori', icon: Grid3x3, onClick: () => setShowCatPanel(open => !open), show: true },
-            { key: 'cart', label: 'Keranjang', icon: ShoppingCart, onClick: () => setActiveTab('cart'), show: true, badge: cartItemCount },
-            { key: 'wishlist', label: 'Wishlist', icon: Heart, onClick: () => { if (currentUser) setActiveTab('wishlist'); else { switchAuthMode('login', { clearForm: true }); setActiveTab('auth'); } }, show: true },
-            { key: 'history', label: 'Pesanan', icon: ClipboardList, onClick: openOrderHistory, show: true },
-            { key: 'admin', label: 'Admin', icon: LayoutDashboard, onClick: () => setActiveTab('admin'), show: role === 'admin' },
-            { key: currentUser ? 'profile' : 'auth', label: currentUser ? 'Akun' : 'Masuk', icon: UserIcon, onClick: () => { if (currentUser) setActiveTab('profile'); else { switchAuthMode('login', { clearForm: true }); setActiveTab('auth'); } }, show: true },
-          ] as Array<{ key: string; label: string; icon: React.ComponentType<{ className?: string }>; onClick: () => void; show: boolean; badge?: number }>)
+            { key: 'cart', label: 'Keranjang', icon: ShoppingCart, onClick: () => { setShowCatPanel(false); setActiveTab('cart'); }, show: true, badge: cartItemCount },
+            { key: 'wishlist', label: 'Wishlist', icon: Heart, onClick: () => { if (currentUser) { setShowCatPanel(false); setActiveTab('wishlist'); } else { openAuth('wishlist'); } }, show: true, badge: currentUser ? wishlistIds.length : 0 },
+            { key: 'history', label: 'Pesanan', icon: ClipboardList, onClick: () => { setShowCatPanel(false); openOrderHistory(); }, show: true },
+            { key: 'admin', label: 'Admin', icon: LayoutDashboard, onClick: () => { setShowCatPanel(false); setActiveTab('admin'); }, show: role === 'admin' },
+            { key: currentUser ? 'profile' : 'auth', label: currentUser ? 'Akun' : 'Masuk', icon: UserIcon, onClick: () => { if (currentUser) { setShowCatPanel(false); setActiveTab('profile'); } else { openAuth('default'); } }, show: true },
+          ] as Array<{ key: string; label: string; icon: React.ComponentType<{ className?: string; strokeWidth?: number }>; onClick: () => void; show: boolean; badge?: number }>)
             .filter((item) => item.show)
             .map(({ key, label, icon: Icon, onClick, badge }) => {
-              const active = key === 'category' ? showCatPanel : activeTab === key && !showCatPanel;
+              const active = key === 'category' ? showCatPanel : displayTab === key && !showCatPanel;
               return (
-                <button
+                <motion.button
                   key={key}
+                  type="button"
                   data-category-trigger={key === 'category' ? 'true' : undefined}
                   onClick={onClick}
                   aria-current={active ? 'page' : undefined}
-                  className={`mobile-nav-item relative flex-1 flex flex-col items-center justify-center gap-0.5 py-2 px-0.5 min-h-[56px] cursor-pointer ${
-                    active ? 'text-brand font-bold' : 'text-slate-500 active:text-slate-800'
-                  }`}
+                  whileTap={reduceMotion ? undefined : { scale: 0.92 }}
+                  transition={{ type: 'spring', stiffness: 520, damping: 32 }}
+                  className="relative flex-1 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 min-h-[54px] rounded-xl cursor-pointer select-none touch-manipulation"
                 >
-                  <span className="relative">
-                    <Icon className={`w-5 h-5 ${active && key === 'wishlist' ? 'fill-current' : ''}`} />
+                  {active && (
+                    <motion.span
+                      layoutId="mobile-nav-pill"
+                      aria-hidden="true"
+                      className="absolute inset-x-0.5 inset-y-0.5 rounded-xl bg-brand-tint"
+                      transition={reduceMotion ? { duration: 0.1 } : { type: 'spring', stiffness: 480, damping: 34, mass: 0.7 }}
+                    />
+                  )}
+                  {active && (
+                    <motion.span
+                      layoutId="mobile-nav-indicator"
+                      aria-hidden="true"
+                      className="absolute -top-1 left-1/2 -translate-x-1/2 h-[2.5px] w-6 rounded-full bg-brand"
+                      transition={reduceMotion ? { duration: 0.1 } : { type: 'spring', stiffness: 480, damping: 34, mass: 0.7 }}
+                    />
+                  )}
+                  <motion.span
+                    className={`relative z-10 flex items-center justify-center transition-colors duration-200 ${active ? 'text-brand' : 'text-slate-500'}`}
+                    animate={reduceMotion ? undefined : { scale: active ? 1.08 : 1, y: active ? -1 : 0 }}
+                    transition={{ type: 'spring', stiffness: 500, damping: 30 }}
+                  >
+                    <Icon
+                      className={`w-[20px] h-[20px] ${active && key === 'wishlist' ? 'fill-current' : ''}`}
+                      strokeWidth={active ? 2.2 : 1.8}
+                    />
                     {!!badge && (
-                      <span key={badge} className="cart-count-change absolute -top-1.5 -right-2.5 min-w-4 h-4 px-1 bg-brand text-white font-mono font-bold text-[9px] rounded-full flex items-center justify-center">
-                        {badge}
-                      </span>
+                      <motion.span
+                        key={badge}
+                        initial={reduceMotion ? false : { scale: 0.7 }}
+                        animate={{ scale: 1 }}
+                        transition={{ type: 'spring', stiffness: 520, damping: 24 }}
+                        className="absolute -top-1.5 -right-2.5 min-w-[17px] h-[17px] px-1 bg-brand text-white font-sans font-bold text-[9px] leading-none rounded-full flex items-center justify-center ring-2 ring-white"
+                      >
+                        {badge > 99 ? '99+' : badge}
+                      </motion.span>
                     )}
+                  </motion.span>
+                  <span className={`relative z-10 text-[10px] sm:text-[11px] leading-tight transition-colors duration-200 ${active ? 'font-bold text-brand' : 'font-medium text-slate-500'}`}>
+                    {label}
                   </span>
-                  <span className="text-[10px] sm:text-[11px] font-medium leading-tight">{label}</span>
-                </button>
+                </motion.button>
               );
             })}
-        </nav>
-      )}
+        </div>
+      </nav>
 
       {/* CategoryPanel mounted inside header Row 1 (mega-dropdown on desktop, bottom sheet on mobile) */}
 
@@ -2078,7 +2127,7 @@ export default function App() {
       </AnimatePresence>
 
       {/* FOOTER */}
-      <footer className={`bg-white border-t border-slate-200 py-8 mt-auto font-mono text-xs ${activeTab === 'auth' ? 'hidden' : ''}`}>
+      <footer inert={activeTab === 'auth' || undefined} className="bg-white border-t border-slate-200 py-8 mt-auto font-mono text-xs">
         <div className="w-full mx-auto px-4 sm:px-6 md:pr-44 lg:pl-8 xl:pl-16 2xl:pl-24 flex flex-col md:flex-row justify-between items-center gap-4 text-slate-500 text-center md:text-left">
           <div>
             <p className="font-bold text-slate-900 uppercase font-sans">NakulaGarage</p>
@@ -2183,26 +2232,28 @@ export default function App() {
         </div>
       )}
 
-      {/* AUTH TAB */}
-      {activeTab === 'auth' && (
-        <Suspense fallback={<p role="status" className="py-12 text-center text-sm text-slate-500">Memuat halaman...</p>}>
-        <AuthScreen
-          linkEmail={linkEmail}
-          mode={authMode}
-          onSwitchMode={switchAuthMode}
-          onSubmit={handleUserAuthSubmit}
-          onClose={closeAuth}
-          isLoading={isAuthLoading}
-          error={authError}
-          email={authEmail} setEmail={setAuthEmail}
-          password={authPassword} setPassword={setAuthPassword}
-          name={authName} setName={setAuthName}
-          phone={authPhone} setPhone={setAuthPhone}
-          address={authAddress} setAddress={setAuthAddress}
-          token={authToken} setToken={setAuthToken}
-        />
-        </Suspense>
-      )}
+      {/* AUTH TAB (smooth enter/exit overlay without blanking page behind it) */}
+      <AnimatePresence>
+        {activeTab === 'auth' && (
+          <AuthScreen
+            key="auth-screen"
+            reason={authReason}
+            linkEmail={linkEmail}
+            mode={authMode}
+            onSwitchMode={switchAuthMode}
+            onSubmit={handleUserAuthSubmit}
+            onClose={closeAuth}
+            isLoading={isAuthLoading}
+            error={authError}
+            email={authEmail} setEmail={setAuthEmail}
+            password={authPassword} setPassword={setAuthPassword}
+            name={authName} setName={setAuthName}
+            phone={authPhone} setPhone={setAuthPhone}
+            address={authAddress} setAddress={setAuthAddress}
+            token={authToken} setToken={setAuthToken}
+          />
+        )}
+      </AnimatePresence>
 
       {/* CHECKOUT SUCCESS MODAL */}
       {showCheckoutSuccess && activeInvoice && (
