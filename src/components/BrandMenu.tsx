@@ -39,17 +39,17 @@ export default function BrandMenu({
 
   return (
     <div ref={wrapperRef} className="bookmark-bar relative">
-      <div className="w-full max-w-[1600px] mx-auto px-2 sm:px-6 lg:px-8 xl:px-12 py-2 flex items-center gap-1.5">
+      <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 py-1.5 flex items-center gap-1.5">
         <button
           onClick={() => { setOpenBrand(null); onSelectAll(); }}
-          className={`button-feedback px-3 min-h-9 rounded-md text-xs font-semibold shrink-0 cursor-pointer ${
-            isAllActive ? 'bg-white text-brand-hover shadow-sm' : 'text-white/80 hover:text-white hover:bg-white/10'
+          className={`button-feedback px-3 min-h-8 rounded-md text-xs font-semibold shrink-0 cursor-pointer ${
+            isAllActive ? 'bg-white text-ink shadow-xs' : 'text-white/80 hover:text-white hover:bg-white/10'
           }`}
         >
           Semua part
         </button>
 
-        <div className="h-4 w-px bg-white/20 mx-1 shrink-0" />
+        <div className="h-4 w-px bg-white/20 mx-0.5 shrink-0" />
 
         <button
           onClick={() => scroll(-1)}
@@ -59,21 +59,24 @@ export default function BrandMenu({
           <ChevronLeft className="w-4 h-4" />
         </button>
 
-        <div ref={scrollerRef} className="flex gap-1 overflow-x-auto scrollbar-none scroll-smooth flex-1 min-w-0 snap-x">
-          {CAR_BRANDS.map(({ brand }) => {
-            const active = openBrand === brand || selectedBrand === brand;
-            return (
-              <button
-                key={brand}
-                onClick={() => setOpenBrand(openBrand === brand ? null : brand)}
-                aria-expanded={openBrand === brand}
-                className={`brand-pill shrink-0 snap-start ${active ? 'active' : 'inactive'}`}
-              >
-                {brand}
-                <ChevronDown className={`w-3 h-3 opacity-60 transition-transform duration-200 ${openBrand === brand ? 'rotate-180' : ''}`} />
-              </button>
-            );
-          })}
+        <div className="relative flex-1 min-w-0">
+          <div ref={scrollerRef} className="flex gap-1 overflow-x-auto scrollbar-none scroll-smooth snap-x pr-6">
+            {CAR_BRANDS.map(({ brand }) => {
+              const active = openBrand === brand || selectedBrand === brand;
+              return (
+                <button
+                  key={brand}
+                  onClick={() => setOpenBrand(openBrand === brand ? null : brand)}
+                  aria-expanded={openBrand === brand}
+                  className={`brand-pill shrink-0 snap-start ${active ? 'active' : 'inactive'}`}
+                >
+                  {brand}
+                  <ChevronDown className={`w-3 h-3 opacity-60 transition-transform duration-200 ${openBrand === brand ? 'rotate-180' : ''}`} />
+                </button>
+              );
+            })}
+          </div>
+          <div className="pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-[#30322e] to-transparent" aria-hidden="true" />
         </div>
 
         <button
@@ -85,10 +88,11 @@ export default function BrandMenu({
         </button>
       </div>
 
-      {/* Panel model: lebar penuh di bawah bar, tidak ikut terpotong oleh area scroll */}
+      {/* Panel model: sejajar container max-w-7xl, tidak ikut terpotong oleh area scroll */}
       {openData && (
-        <div className="absolute left-0 right-0 top-full z-50 px-2 sm:px-6 lg:px-8 xl:px-12 animate-scale-in">
-          <div className="dropdown-glass !bg-white max-w-[1600px] mx-auto rounded-b-2xl sm:rounded-2xl sm:mt-1 p-3 sm:p-4 text-slate-800">
+        <div className="absolute left-0 right-0 top-full z-50 animate-scale-in">
+          <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-10">
+            <div className="dropdown-glass !bg-white rounded-b-2xl sm:rounded-2xl sm:mt-1 p-3 sm:p-4 text-slate-800">
             <div className="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-slate-100">
               <div className="min-w-0">
                 <p className="text-sm font-extrabold uppercase tracking-wide truncate">{openData.brand}</p>
@@ -129,6 +133,7 @@ export default function BrandMenu({
                   </button>
                 );
               })}
+            </div>
             </div>
           </div>
         </div>

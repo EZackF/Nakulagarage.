@@ -1217,24 +1217,47 @@ export default function App() {
       )}
 
       <header className="bg-ink text-white sticky top-0 z-50 border-b border-black/10 pt-safe">
-        <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 py-2.5 sm:py-3.5 flex items-center justify-between gap-2 sm:gap-4">
+        <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 py-2.5 sm:py-3 flex items-center justify-between gap-2.5 sm:gap-3 lg:gap-4">
           
-          <button type="button" className="flex min-w-0 items-center gap-2.5 text-left cursor-pointer" onClick={() => { setActiveTab('catalog'); resetCatalogFilters(); }}>
-            <img src={logoMark} alt="" width={36} height={36} className="size-9 shrink-0 rounded-md bg-[#faf8ec] object-cover" />
-            <span className="truncate text-base font-bold tracking-tight sm:text-lg">NakulaGarage</span>
-          </button>
+          <div className="flex items-center gap-2 lg:gap-3 shrink-0 min-w-0">
+            <button type="button" className="flex min-w-0 items-center gap-2.5 text-left cursor-pointer" onClick={() => { setActiveTab('catalog'); resetCatalogFilters(); }}>
+              <img src={logoMark} alt="" width={36} height={36} className="size-9 shrink-0 rounded-md bg-[#faf8ec] object-cover" />
+              <span className="truncate text-base font-bold tracking-tight sm:text-lg">NakulaGarage</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowCatPanel(true)}
+              aria-pressed={showCatPanel || selectedCategoryGlobal !== 'Semua'}
+              aria-label="Kategori suku cadang"
+              title="Kategori suku cadang"
+              className={`button-feedback hidden md:inline-flex h-10 items-center gap-1.5 px-2.5 lg:px-3 rounded-lg text-[13px] font-medium cursor-pointer ${
+                selectedCategoryGlobal !== 'Semua'
+                  ? 'bg-brand text-white font-semibold'
+                  : 'text-white/85 hover:text-white hover:bg-white/10'
+              }`}
+            >
+              <Grid3x3 className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span className="hidden lg:inline">Kategori</span>
+            </button>
+          </div>
 
           {/* Kolom Pencarian Global di Header (desktop; di HP pakai kolom cari di katalog) */}
-          {activeTab === 'catalog' && (
-            <div className="relative flex-1 max-w-md mx-4 hidden md:block animate-in fade-in duration-300">
-              <Search className="absolute left-3.5 top-3 w-4 h-4 text-slate-400 pointer-events-none" />
+          {activeTab !== 'auth' && (
+            <div className="relative flex-1 max-w-2xl hidden md:block">
+              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" aria-hidden="true" />
               <input
                 type="search"
                 value={searchTermGlobal}
-                onChange={(e) => { setActiveProductId(null); leaveProduct(); setSearchTermGlobal(e.target.value); }}
+                onChange={(e) => {
+                  if (activeTab !== 'catalog') setActiveTab('catalog');
+                  setActiveProductId(null);
+                  leaveProduct();
+                  setSearchTermGlobal(e.target.value);
+                }}
                 placeholder="Cari suku cadang atau kode OEM"
                 aria-label="Cari dari header"
-                className="search-input pr-9"
+                className={searchTermGlobal ? 'search-input pr-9' : 'search-input'}
               />
               {searchTermGlobal && (
                 <button
@@ -1250,7 +1273,7 @@ export default function App() {
           )}
 
           {/* Controls Keranjang Belanja, Profil Customer, & Status */}
-          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             {role === 'admin' && (
               <span className="md:hidden text-[9px] bg-slate-900 text-white font-mono font-bold px-2 py-1 rounded-md border border-white/20">ADMIN</span>
             )}
@@ -1267,82 +1290,45 @@ export default function App() {
               <span>Chat</span>
             </a>
             
-            {/* Tombol kembali ke katalog (desktop; di HP ada di navigasi bawah) */}
+            {/* Tombol kembali ke katalog (desktop lebar; di tablet/HP lewat logo atau navigasi bawah) */}
             {activeTab !== 'catalog' && (
               <button
+                type="button"
                 onClick={() => { setActiveTab('catalog'); resetCatalogFilters(); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
-                className="button-feedback hidden md:inline-flex h-10 items-center px-3.5 rounded-lg text-xs font-mono font-bold uppercase cursor-pointer bg-white/10 hover:bg-white/20 border border-white/25 text-white animate-in fade-in duration-200"
+                className="button-feedback hidden xl:inline-flex h-10 items-center px-2.5 rounded-lg text-[13px] font-medium cursor-pointer text-white/80 hover:text-white hover:bg-white/10"
               >
-                ← Katalog Parts
+                ← Katalog
               </button>
             )}
 
             {/* Tombol ke Backoffice admin (desktop; di HP ada di navigasi bawah) */}
             {role === 'admin' && activeTab === 'catalog' && (
               <button
+                type="button"
                 onClick={() => setActiveTab('admin')}
-                className="button-feedback hidden md:inline-flex h-10 items-center px-3.5 rounded-lg text-xs font-mono font-bold uppercase cursor-pointer bg-brand hover:bg-brand-hover text-white shadow-sm animate-in fade-in duration-200"
+                className="button-feedback hidden md:inline-flex h-10 items-center px-3 rounded-lg text-[13px] font-semibold cursor-pointer bg-brand hover:bg-brand-hover text-white shadow-xs"
                 title="Kembali ke Backoffice Admin"
               >
-                Backoffice →
+                Backoffice
               </button>
             )}
 
+            {/* Tombol Pesanan / Riwayat Pembelian (desktop; di HP ada di navigasi bawah) */}
             <button
               type="button"
-              onClick={() => setShowCatPanel(true)}
-              aria-pressed={showCatPanel || selectedCategoryGlobal !== 'Semua'}
-              className={`button-feedback hidden md:inline-flex h-10 items-center gap-1.5 px-3.5 rounded-lg text-xs font-mono font-bold uppercase cursor-pointer border ${
-                selectedCategoryGlobal !== 'Semua'
-                  ? 'bg-brand border-brand text-white'
-                  : 'bg-white/10 hover:bg-white/20 border-white/25 text-white'
+              onClick={openOrderHistory}
+              className={`button-feedback hidden md:inline-flex h-10 items-center px-2.5 lg:px-3 rounded-lg text-[13px] font-medium cursor-pointer ${
+                activeTab === 'history'
+                  ? 'bg-white/15 text-white font-semibold'
+                  : 'text-white/85 hover:text-white hover:bg-white/10'
               }`}
             >
-              <Grid3x3 className="w-4 h-4" aria-hidden="true" /> Kategori
+              {currentUser ? 'Riwayat' : 'Pesanan'}
             </button>
-
-            {!currentUser && <button onClick={openOrderHistory} className="button-feedback hidden md:inline-flex h-10 items-center px-2.5 rounded-lg text-xs font-bold text-white/90 hover:text-white hover:bg-white/10 cursor-pointer">Pesanan</button>}
-            {/* Kontrol Tombol Login / Info Akun Customer */}
-            {currentUser ? (
-              <div className="flex items-center gap-1.5 sm:gap-2">
-                {/* Tombol Riwayat Pembelian (desktop; di HP ada di navigasi bawah) */}
-                <button
-                  onClick={openOrderHistory}
-                  className={`button-feedback hidden md:inline-flex h-10 items-center px-3.5 rounded-lg text-xs font-mono font-bold uppercase cursor-pointer ${
-                    activeTab === 'history' 
-                      ? 'bg-white text-brand-hover shadow-md font-extrabold'
-                      : 'bg-white/10 hover:bg-white/20 border border-white/25 text-white'
-                  }`}
-                >
-                  Riwayat
-                </button>
-
-                {/* Nama Pengguna Interaktif (Clickable) */}
-                <button
-                  onClick={() => setActiveTab('profile')}
-                  title="Klik untuk ubah profil & alamat pengiriman Anda"
-                  className={`button-feedback hidden md:inline-flex h-10 items-center text-xs font-mono font-bold px-3.5 rounded-lg border cursor-pointer ${
-                    activeTab === 'profile'
-                      ? 'bg-white text-brand-hover border-white/20 shadow-md font-extrabold'
-                      : 'bg-slate-950/40 hover:bg-slate-950/60 text-white border-white/10'
-                  }`}
-                >
-                  Hi, {currentUser.name.split(' ')[0]}
-                </button>
-
-              </div>
-            ) : (
-              <button
-                onClick={() => { switchAuthMode('login', { clearForm: true }); setActiveTab('auth'); }}
-                aria-label="Masuk"
-                className="button-feedback hidden md:inline-flex h-10 items-center gap-1.5 px-3.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/25 text-white shadow-xs cursor-pointer text-xs font-mono font-bold"
-              >
-                <UserIcon className="w-4 h-4 text-white" /> <span>Masuk</span>
-              </button>
-            )}
 
             {/* Wishlist Button (desktop; di HP ada di navigasi bawah) */}
             <button
+              type="button"
               onClick={() => {
                 if (!currentUser) {
                   switchAuthMode('login', { clearForm: true });
@@ -1351,27 +1337,69 @@ export default function App() {
                   setActiveTab(activeTab === 'wishlist' ? 'catalog' : 'wishlist');
                 }
               }}
-              className={`button-feedback relative hidden md:grid size-10 place-items-center rounded-lg cursor-pointer ${activeTab === 'wishlist'
-                ? 'bg-brand text-white shadow-sm'
-                : 'bg-white/10 hover:bg-white/20 border border-white/25 text-white'}`}
+              className={`button-feedback relative hidden md:grid size-10 place-items-center rounded-lg cursor-pointer ${
+                activeTab === 'wishlist'
+                  ? 'bg-white/15 text-white'
+                  : 'text-white/85 hover:text-white hover:bg-white/10'
+              }`}
               title="Lihat produk yang disukai"
               aria-label="Wishlist"
             >
-              <Heart className={`w-4.5 h-4.5 ${activeTab === 'wishlist' ? 'fill-white' : 'text-white'}`} />
-            </button>
-
-            <button
-              onClick={() => setActiveTab('cart')}
-              aria-label="Keranjang belanja"
-              className="button-feedback relative hidden md:grid size-10 place-items-center rounded-lg bg-white/10 hover:bg-white/20 border border-white/25 text-white shadow-sm cursor-pointer"
-            >
-              <ShoppingCart className="w-4.5 h-4.5 text-white" />
-              {cartItemCount > 0 && (
-                <span key={cartItemCount} className="cart-count-change absolute -top-1.5 -right-1.5 min-w-5 h-5 px-1 bg-slate-900 text-white font-mono font-bold text-[10px] rounded-full flex items-center justify-center border-2 border-brand-hover">
-                  {cartItemCount}
+              <Heart className={`w-[18px] h-[18px] ${activeTab === 'wishlist' ? 'fill-white text-white' : ''}`} />
+              {wishlistIds.length > 0 && (
+                <span className="absolute top-1 right-1 min-w-[18px] h-[18px] px-1 bg-brand text-white font-sans font-bold text-[10px] leading-none rounded-full flex items-center justify-center ring-2 ring-ink">
+                  {wishlistIds.length > 99 ? '99+' : wishlistIds.length}
                 </span>
               )}
             </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('cart')}
+              aria-label="Keranjang belanja"
+              title="Keranjang belanja"
+              className={`button-feedback relative hidden md:grid size-10 place-items-center rounded-lg cursor-pointer ${
+                activeTab === 'cart'
+                  ? 'bg-white/15 text-white'
+                  : 'text-white/85 hover:text-white hover:bg-white/10'
+              }`}
+            >
+              <ShoppingCart className="w-[18px] h-[18px]" />
+              {cartItemCount > 0 && (
+                <span key={cartItemCount} className="cart-count-change absolute top-1 right-1 min-w-[18px] h-[18px] px-1 bg-brand text-white font-sans font-bold text-[10px] leading-none rounded-full flex items-center justify-center ring-2 ring-ink">
+                  {cartItemCount > 99 ? '99+' : cartItemCount}
+                </span>
+              )}
+            </button>
+
+            <div className="hidden lg:block h-5 w-px bg-white/15 mx-1" aria-hidden="true" />
+
+            {/* Kontrol Tombol Login / Info Akun Customer */}
+            {currentUser ? (
+              <button
+                type="button"
+                onClick={() => setActiveTab('profile')}
+                title="Klik untuk ubah profil & alamat pengiriman Anda"
+                className={`button-feedback hidden md:inline-flex h-10 items-center gap-1.5 text-[13px] font-semibold px-3.5 rounded-lg cursor-pointer ${
+                  activeTab === 'profile'
+                    ? 'bg-white text-ink shadow-xs'
+                    : 'bg-white/12 hover:bg-white/20 text-white border border-white/15'
+                }`}
+              >
+                <UserIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span className="max-w-24 truncate">Hi, {currentUser.name.split(' ')[0]}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => { switchAuthMode('login', { clearForm: true }); setActiveTab('auth'); }}
+                aria-label="Masuk"
+                className="button-feedback hidden md:inline-flex h-10 items-center gap-1.5 px-3.5 rounded-lg bg-white hover:bg-[#f7f6f2] text-ink shadow-xs cursor-pointer text-[13px] font-semibold"
+              >
+                <UserIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>Masuk</span>
+              </button>
+            )}
           </div>
         </div>
 
