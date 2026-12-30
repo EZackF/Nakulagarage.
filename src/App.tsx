@@ -1,6 +1,7 @@
 import { catalogCategory, catalogUrl } from './lib/catalog-url';
 import { leaveProduct } from './lib/leave-product';
 import { productPath } from './lib/product-url';
+import { toStorefrontImageUrl } from './lib/media-url';
 import React, { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { ShoppingCart, LayoutDashboard, MessageSquare, Heart, Trash2, Plus, Minus, MapPin, ChevronRight, CheckCircle, Phone, Mail, Lock, ShieldAlert, Search, User as UserIcon, LogOut, Grid3x3, Home, ClipboardList, X } from 'lucide-react';
@@ -1481,7 +1482,7 @@ export default function App() {
                           >
                             <div className="flex items-center gap-3 min-w-0 w-full sm:w-auto">
                               <img
-                                src={item.product.image}
+                                src={toStorefrontImageUrl(item.product.image)}
                                 alt={item.product.name}
                                 className="w-14 h-14 object-cover rounded-lg shrink-0 border border-slate-200"
                                 referrerPolicy="no-referrer"

@@ -1,6 +1,7 @@
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { findBrand } from './src/data/carBrands.js';
 import { matchesCategory } from './src/lib/categoryFilter.js';
+import { toStorefrontImageUrl } from './src/lib/media-url.js';
 
 const PAGE_SIZE = 24;
 export type CatalogSort = 'newest' | 'price_asc' | 'price_desc' | 'discount_desc';
@@ -77,6 +78,14 @@ export async function catalogPage(db: PrismaClient, filters: Filters) {
   return { items: items.map(formatProduct), total, pages, page };
 }
 
-export function formatProduct<T extends {images: string}>(p: T) {
-  return { ...p, images: p.images ? JSON.parse(p.images) : [] };
+export function formatProduct<T extends { image?: string; images: string }>(p: T) {
+  const parsed: unknown = p.images ? JSON.parse(p.images) : [];
+  const images = Array.isArray(parsed)
+    ? parsed.map(item => (typeof item === 'string' ? toStorefrontImageUrl(item) : item))
+    : [];
+  return {
+    ...p,
+    ...(typeof p.image === 'string' && { image: toStorefrontImageUrl(p.image) }),
+    images,
+  };
 }

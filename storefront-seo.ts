@@ -5,6 +5,7 @@ import type { PrismaClient } from '@prisma/client';
 import { readFile } from 'node:fs/promises';
 import { getUnitPrice } from './src/lib/pricing.js';
 import { productPath } from './src/lib/product-url.js';
+import { toStorefrontImageUrl } from './src/lib/media-url.js';
 import { SPAREPART_CATEGORIES } from './src/data/categories.js';
 import { resolveCategoryId } from './src/lib/categoryFilter.js';
 import { CAR_BRANDS } from './src/data/carBrands.js';
@@ -82,7 +83,7 @@ export function installStorefrontSeo(app: Express, prisma: PrismaClient, escape:
 
   app.get('/robots.txt', (_req, res) => {
     res.set('Cache-Control', 'public, max-age=3600, s-maxage=3600');
-    res.type('text').send(['User-agent: *', 'Allow: /', 'Disallow: /api/', 'Disallow: /admin', 'Disallow: /auth', 'Disallow: /cart', 'Sitemap: ' + origin + '/sitemap.xml', ''].join('\n'));
+    res.type('text').send(['User-agent: *', 'Allow: /', 'Allow: /api/media/', 'Disallow: /api/', 'Disallow: /admin', 'Disallow: /auth', 'Disallow: /cart', 'Sitemap: ' + origin + '/sitemap.xml', ''].join('\n'));
   });
 
   app.get('/llms.txt', (_req, res) => {
@@ -225,7 +226,8 @@ export function installStorefrontSeo(app: Express, prisma: PrismaClient, escape:
       const price = getUnitPrice(p, false);
       const description = p.description.trim() || [p.name, p.partNumber, p.compatibility].filter(Boolean).join(' · ');
       const title = p.name + ' | NakulaGarage';
-      const imageUrl = p.image && URL.canParse(p.image, origin) ? new URL(p.image, origin) : null;
+      const storefrontImage = p.image ? toStorefrontImageUrl(p.image) : '';
+      const imageUrl = storefrontImage && URL.canParse(storefrontImage, origin) ? new URL(storefrontImage, origin) : null;
       const image = imageUrl && ['http:', 'https:'].includes(imageUrl.protocol) ? imageUrl.href : undefined;
       const brandName = inferVehicleBrand(`${p.name} ${p.compatibility}`);
       const categoryId = resolveCategoryId(p.category);

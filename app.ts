@@ -3,7 +3,8 @@ import { customerLogin, clearCustomerCookie, sessionHash } from './customer-sess
 import { betterAuthPilot, handleBetterAuth, prisma, socialProviders } from './better-auth-pilot.js';
 import { fromNodeHeaders } from 'better-auth/node';
 import { catalogPage, clearCategoryCache, formatProduct, type CatalogSort } from './catalog-page.js';
-import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
+import { S3Client, PutObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3';
+import { SAFE_MEDIA_FILENAME, toStorefrontImageUrl } from './src/lib/media-url.js';
 import crypto from 'crypto'; // Untuk membuat nama file unik
 import { isIP } from 'node:net';
 import express from 'express';
@@ -69,7 +70,16 @@ const globalLimiter = rateLimit({
   windowMs: 60 * 1000, // 1 menit
   max: 100, // Maksimal 100 request per menit per IP
   keyGenerator: clientIp,
+  skip: (req) => req.method === 'GET' && req.path.startsWith('/media/'),
   message: { error: 'Terlalu banyak permintaan dari IP ini. Silakan coba lagi nanti.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+const mediaLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 300,
+  keyGenerator: clientIp,
   standardHeaders: true,
   legacyHeaders: false,
 });
@@ -142,6 +152,52 @@ const r2Client = new S3Client({
 });
 
 const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+const EXT_TO_IMAGE_MIME: Record<string, string> = {
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+};
+
+// Same-origin media proxy for Cloudflare R2 product photos (avoids Indonesian ISP DNS blocks on *.r2.dev).
+app.get('/api/media/products/:filename', mediaLimiter, async (req, res) => {
+  const filename = typeof req.params.filename === 'string' ? req.params.filename : '';
+  if (!SAFE_MEDIA_FILENAME.test(filename)) {
+    return res.sendStatus(400);
+  }
+  if (!process.env.R2_ACCOUNT_ID || !process.env.R2_ACCESS_KEY_ID || !process.env.R2_SECRET_ACCESS_KEY || !process.env.R2_BUCKET_NAME) {
+    return res.sendStatus(503);
+  }
+  try {
+    const obj = await r2Client.send(new GetObjectCommand({
+      Bucket: process.env.R2_BUCKET_NAME,
+      Key: `products/${filename}`,
+    }));
+    if (!obj.Body) return res.sendStatus(404);
+    const bytes = await obj.Body.transformToByteArray();
+    const ext = path.extname(filename).toLowerCase();
+    const contentType = obj.ContentType && ALLOWED_IMAGE_TYPES.includes(obj.ContentType)
+      ? obj.ContentType
+      : (EXT_TO_IMAGE_MIME[ext] || 'application/octet-stream');
+    res.set({
+      'Content-Type': contentType,
+      'Content-Length': String(bytes.byteLength),
+      'X-Content-Type-Options': 'nosniff',
+      'Cross-Origin-Resource-Policy': 'cross-origin',
+      'Cache-Control': 'public, max-age=31536000, s-maxage=31536000, immutable',
+      ...(obj.ETag ? { ETag: obj.ETag } : {}),
+    });
+    return res.send(Buffer.from(bytes));
+  } catch (error: any) {
+    const status = error?.$metadata?.httpStatusCode;
+    if (error?.name === 'NoSuchKey' || error?.name === 'NotFound' || status === 404) {
+      return res.sendStatus(404);
+    }
+    console.error('Error proxying R2 media:', error?.message || error);
+    return res.sendStatus(502);
+  }
+});
 
 const upload = multer({
   storage: multer.memoryStorage(), // File disimpan sementara di RAM, langsung diteruskan ke R2
@@ -313,12 +369,13 @@ app.post('/api/upload', authenticateAdmin, upload.single('file'), async (req, re
       return res.status(400).json({ error: 'Isi file bukan gambar JPG, PNG, WEBP, atau GIF yang valid.' });
     }
 
-    if (!process.env.R2_ACCOUNT_ID || !process.env.R2_ACCESS_KEY_ID || !process.env.R2_SECRET_ACCESS_KEY || !process.env.R2_BUCKET_NAME || !process.env.R2_PUBLIC_URL) {
+    if (!process.env.R2_ACCOUNT_ID || !process.env.R2_ACCESS_KEY_ID || !process.env.R2_SECRET_ACCESS_KEY || !process.env.R2_BUCKET_NAME) {
       return res.status(503).json({ error: 'Penyimpanan gambar cloud belum dikonfigurasi.' });
     }
 
     // Nama file dan ekstensi diturunkan ketat dari magic bytes, bukan file.originalname.
-    const uniqueName = `products/${Date.now()}-${crypto.randomBytes(8).toString('hex')}${detected.ext}`;
+    const fileName = `${Date.now()}-${crypto.randomBytes(8).toString('hex')}${detected.ext}`;
+    const uniqueName = `products/${fileName}`;
 
     await r2Client.send(new PutObjectCommand({
       Bucket: process.env.R2_BUCKET_NAME,
@@ -327,7 +384,9 @@ app.post('/api/upload', authenticateAdmin, upload.single('file'), async (req, re
       ContentType: detected.mime,
     }));
 
-    const publicUrl = `${process.env.R2_PUBLIC_URL.replace(/\/$/, '')}/${uniqueName}`;
+    const configuredBase = process.env.R2_PUBLIC_URL?.trim().replace(/\/$/, '') || '';
+    const rawUrl = configuredBase ? `${configuredBase}/${uniqueName}` : `/api/media/products/${fileName}`;
+    const publicUrl = toStorefrontImageUrl(rawUrl);
 
     res.status(201).json({ url: publicUrl });
   } catch (error: any) {
@@ -691,10 +750,7 @@ app.get('/api/products', async (req, res) => {
     await expirePublicReservations();
     const products = await prisma.product.findMany({ orderBy: { createdAt: 'desc' } });
 
-    const formatted = products.map(p => ({
-      ...p,
-      images: p.images ? JSON.parse(p.images) : []
-    }));
+    const formatted = products.map(formatProduct);
 
     res.json(formatted);
   } catch (error) {
@@ -798,10 +854,7 @@ app.post('/api/products', authenticateAdmin, async (req, res) => {
       }
     });
     clearCategoryCache();
-    res.status(201).json({
-      ...newProduct,
-      images: imageList
-    });
+    res.status(201).json(formatProduct(newProduct));
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
       return res.status(409).json({ error: 'Part number sudah digunakan oleh produk lain.' });
@@ -884,10 +937,7 @@ app.put('/api/products/:id', authenticateAdmin, async (req, res) => {
       }
     });
     clearCategoryCache();
-    res.json({
-      ...updatedProduct,
-      images: updatedProduct.images ? JSON.parse(updatedProduct.images) : undefined
-    });
+    res.json(formatProduct(updatedProduct));
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
       return res.status(409).json({ error: 'Stok berubah. Muat ulang produk sebelum menyimpan.' });

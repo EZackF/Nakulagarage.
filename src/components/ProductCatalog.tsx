@@ -208,8 +208,8 @@ export default function ProductCatalog({
       whileHover={{ y: -3, boxShadow: '0 8px 22px rgb(37 39 36 / 10%)' }}
       transition={{ duration: 0.2, ease: 'easeOut', delay: Math.min(index, 10) * 0.02 }}
     >
-        <div className="product-image-zoom aspect-[4/3] bg-slate-50 relative">
-          <img src={p.image} alt={p.name} loading="lazy" decoding="async" className="w-full h-full object-cover"
+        <div className="product-image-zoom w-full shrink-0 aspect-[4/3] bg-slate-50 relative">
+          <img src={p.image} alt={p.name} loading={index < 4 ? 'eager' : 'lazy'} decoding="async" className="absolute inset-0 w-full h-full object-cover"
             onError={(e) => { e.currentTarget.src = FALLBACK_IMG; e.currentTarget.onerror = null; }} />
           <div className="absolute top-2 left-2 z-10"><ConditionBadge condition={p.condition} /></div>
           {p.discountPercent > 0 && <span className="absolute top-2 right-2 z-10 badge-discount">-{p.discountPercent}%</span>}
@@ -270,8 +270,8 @@ export default function ProductCatalog({
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 lg:gap-12">
             <div className="flex flex-col gap-3">
-              <div className="aspect-square bg-slate-50 border border-slate-200 rounded-2xl overflow-hidden relative">
-                <img key={activeImageIdx} src={allImages[activeImageIdx]} alt={dp.name} className="photo-change w-full h-full object-cover"
+              <div className="w-full aspect-square bg-slate-50 border border-slate-200 rounded-2xl overflow-hidden relative">
+                <img key={activeImageIdx} src={allImages[activeImageIdx]} alt={dp.name} className="photo-change absolute inset-0 w-full h-full object-cover"
                   onError={(e) => { e.currentTarget.src = FALLBACK_IMG; e.currentTarget.onerror = null; }} />
                 {dp.stock <= 0 && (
                   <div className="absolute inset-0 bg-slate-900/50 flex items-center justify-center">
@@ -399,8 +399,8 @@ export default function ProductCatalog({
                 {relatedProducts.map((rp) => (
                   <div key={rp.id} onClick={() => handleOpenDetail(rp)}
                     className="product-choice w-40 shrink-0 snap-start border border-slate-200 rounded-xl overflow-hidden hover:border-red-200 transition cursor-pointer group bg-white shadow-sm">
-                    <div className="aspect-square bg-slate-50 relative overflow-hidden">
-                      <img src={rp.image} alt={rp.name} loading="lazy" decoding="async" className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
+                    <div className="w-full shrink-0 aspect-square bg-slate-50 relative overflow-hidden">
+                      <img src={rp.image} alt={rp.name} loading="lazy" decoding="async" className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition duration-300"
                         onError={(e) => { e.currentTarget.src = FALLBACK_IMG; e.currentTarget.onerror = null; }} />
                       {rp.discountPercent > 0 && (
                         <span className="absolute top-2 left-2 rounded-md bg-brand px-1.5 py-0.5 text-[9px] font-extrabold text-white">
@@ -644,8 +644,8 @@ export default function ProductCatalog({
             {specialDeals.map((p) => (
               <div key={p.id} onClick={() => handleOpenDetail(p)}
                 className="product-choice min-w-[140px] max-w-[140px] sm:min-w-[150px] sm:max-w-[150px] bg-white border border-red-100 rounded-xl overflow-hidden cursor-pointer group shrink-0 snap-start">
-                <div className="aspect-square bg-slate-50 relative">
-                  <img src={p.image} alt={p.name} loading="lazy" decoding="async" className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
+                <div className="w-full shrink-0 aspect-square bg-slate-50 relative overflow-hidden">
+                  <img src={p.image} alt={p.name} loading="lazy" decoding="async" className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition duration-300"
                     onError={(e) => { e.currentTarget.src = FALLBACK_IMG; e.currentTarget.onerror = null; }} />
                   <span className="absolute top-1.5 left-1.5 badge-discount">-{p.discountPercent}%</span>
                 </div>

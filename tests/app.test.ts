@@ -1032,4 +1032,24 @@ describe('P2 catalog filter, reviews, part requests, and transactional emails', 
       delete process.env.RESEND_API_KEY;
     }
   });
+
+  it('rewrites r2.dev product URLs to /api/media/products and rejects unsafe media filenames', async () => {
+    const r2Url = 'https://pub-2097121287aa4b9e97540cddbfc6d47e.r2.dev/products/1785050185390-e51901b233affb72.jpg';
+    db.product.findMany.mockResolvedValueOnce([{
+      id: 'p-r2', slug: 'cover-ke70', name: 'Cover KE70', price: 250000, description: 'Cover',
+      image: r2Url, images: JSON.stringify([r2Url]), category: 'Interior', partNumber: 'KE70-COV',
+      compatibility: 'Toyota Corolla', fitmentYears: null, fitmentVariant: null, stock: 2,
+      weight: 500, length: 0, width: 0, height: 0, condition: 'New', discountPercent: 0, isFeatured: false,
+      createdAt: new Date('2026-12-30T00:00:00Z'), updatedAt: new Date('2026-12-30T00:00:00Z'),
+    }]);
+    const list = await request(app).get('/api/products').expect(200);
+    expect(list.body[0].image).toBe('/api/media/products/1785050185390-e51901b233affb72.jpg');
+    expect(list.body[0].images).toEqual(['/api/media/products/1785050185390-e51901b233affb72.jpg']);
+
+    await request(app).get('/api/media/products/not-an-image.svg').expect(400);
+    await request(app).get('/api/media/products/foo..bar.jpg').expect(400);
+
+    const robots = await request(app).get('/robots.txt').expect(200);
+    expect(robots.text).toContain('Allow: /api/media/');
+  });
 });
