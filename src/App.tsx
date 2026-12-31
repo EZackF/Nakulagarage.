@@ -270,9 +270,11 @@ export default function App() {
       setBrandBarHidden(false);
       return;
     }
+    const mobileQuery = window.matchMedia('(max-width: 767px)');
     let anchorY = Math.max(0, window.scrollY);
     let lastToggleAt = 0;
     const onScroll = () => {
+      if (!mobileQuery.matches) return;
       const y = Math.max(0, window.scrollY);
       if (y < 64) {
         setBrandBarHidden(false);
@@ -296,8 +298,17 @@ export default function App() {
         lastToggleAt = now;
       }
     };
+    const onViewportChange = (e: MediaQueryListEvent) => {
+      if (!e.matches) setBrandBarHidden(false);
+      anchorY = Math.max(0, window.scrollY);
+    };
+    if (!mobileQuery.matches) setBrandBarHidden(false);
     window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
+    mobileQuery.addEventListener('change', onViewportChange);
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      mobileQuery.removeEventListener('change', onViewportChange);
+    };
   }, [activeTab]);
   
   // State Input Form Auth

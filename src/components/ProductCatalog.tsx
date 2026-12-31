@@ -85,6 +85,120 @@ const HERO_SPEC_ROTATION = [
   { group: 'Bodi, Lampu & Pelumas', detail: 'Lampu depan, grille, karet pintu, oli mesin, dan coolant.' },
 ] as const;
 
+function ConditionBadge({ condition }: { condition: string }) {
+  const styles: Record<string, string> = { New: 'badge-new', Used: 'badge-used', NOS: 'badge-nos' };
+  const labels: Record<string, string> = { New: 'Baru', Used: 'Bekas', NOS: 'NOS' };
+  return <span className={styles[condition] || 'badge-new'}>{labels[condition] || condition}</span>;
+}
+
+function StockDot({ stock }: { stock: number }) {
+  const cls = stock > 10 ? 'stock-dot-high' : stock > 0 ? 'stock-dot-medium' : 'stock-dot-low';
+  return <span className={`stock-dot ${cls}`} />;
+}
+
+function HeroStockRotator({ reduceMotion }: { reduceMotion: boolean }) {
+  const [heroSlide, setHeroSlide] = useState(0);
+
+  useEffect(() => {
+    if (reduceMotion) return;
+    const timer = window.setInterval(() => {
+      setHeroSlide((prev) => (prev + 1) % HERO_SPEC_ROTATION.length);
+    }, 3400);
+    return () => window.clearInterval(timer);
+  }, [reduceMotion]);
+
+  return (
+    <div className="mt-3 min-h-[4.25rem]">
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div
+          key={heroSlide}
+          initial={reduceMotion ? false : { opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={reduceMotion ? undefined : { opacity: 0, y: -6 }}
+          transition={{ duration: 0.26, ease: 'easeOut' }}
+        >
+          <p className="text-base font-bold tracking-tight text-white sm:text-lg">
+            {HERO_SPEC_ROTATION[heroSlide].group}
+          </p>
+          <p className="mt-1 text-xs leading-relaxed text-white/70 sm:text-[13px]">
+            {HERO_SPEC_ROTATION[heroSlide].detail}
+          </p>
+        </motion.div>
+      </AnimatePresence>
+    </div>
+  );
+}
+
+interface ProductCardProps {
+  product: Product;
+  index: number;
+  isFav: boolean;
+  reduceMotion: boolean;
+  onOpenDetail: (p: Product) => void;
+  onProductLinkClick: (p: Product, e: React.MouseEvent) => void;
+  onToggleFavorite: (id: string, e: React.MouseEvent) => void;
+  onAddToCart: (product: Product, quantity?: number) => void;
+}
+
+const ProductCard = React.memo(function ProductCard({
+  product: p,
+  index,
+  isFav,
+  reduceMotion,
+  onOpenDetail,
+  onProductLinkClick,
+  onToggleFavorite,
+  onAddToCart,
+}: ProductCardProps) {
+  return (
+    <motion.div
+      onClick={() => onOpenDetail(p)}
+      className="product-choice card-hover flex flex-col overflow-hidden cursor-pointer group relative"
+      initial={reduceMotion ? false : { opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      whileHover={reduceMotion ? undefined : { y: -3, boxShadow: '0 8px 22px rgb(37 39 36 / 10%)' }}
+      transition={{ duration: 0.2, ease: 'easeOut', delay: Math.min(index, 10) * 0.02 }}
+    >
+      <div className="product-image-zoom w-full shrink-0 aspect-[4/3] bg-slate-50 relative">
+        <img src={p.image} alt={p.name} loading={index < 4 ? 'eager' : 'lazy'} decoding="async" className="absolute inset-0 w-full h-full object-cover"
+          onError={(e) => { e.currentTarget.src = FALLBACK_IMG; e.currentTarget.onerror = null; }} />
+        <div className="absolute top-2 left-2 z-10"><ConditionBadge condition={p.condition} /></div>
+        {p.discountPercent > 0 && <span className="absolute top-2 right-2 z-10 badge-discount">-{p.discountPercent}%</span>}
+        <button onClick={(e) => onToggleFavorite(p.id, e)}
+          aria-label={isFav ? 'Hapus dari wishlist' : 'Tambah ke wishlist'}
+          className="button-feedback reveal-on-hover absolute bottom-2 right-2 z-10 p-2 sm:p-1.5 rounded-full bg-white/90 backdrop-blur-sm border border-slate-200 hover:bg-white hover:text-brand cursor-pointer">
+          <Heart className={`w-3.5 h-3.5 ${isFav ? 'fill-brand text-brand' : 'text-slate-500'}`} />
+        </button>
+        {p.stock <= 0 && (
+          <div className="absolute inset-0 bg-slate-900/40 flex items-center justify-center">
+            <span className="bg-white text-slate-800 text-[10px] font-bold px-3 py-1 rounded-full shadow-sm">HABIS</span>
+          </div>
+        )}
+      </div>
+      <div className="flex flex-col gap-1.5 p-3 flex-1">
+        <span className="text-[11px] text-slate-600 font-mono truncate">{p.partNumber}</span>
+        <h3 className="font-bold text-slate-900 text-sm leading-snug line-clamp-2 group-hover:text-brand transition-colors"><a href={productPath(p)} onClick={e => onProductLinkClick(p, e)}>{p.name}</a></h3>
+        {p.compatibility && <p className="text-[10px] text-slate-500 truncate">{p.compatibility}</p>}
+        <div className="mt-auto pt-2 border-t border-slate-100">
+          {p.discountPercent > 0 ? (
+            <div className="flex items-baseline gap-1.5 flex-wrap">
+              <span className="price-current text-sm">Rp {getUnitPrice(p, false).toLocaleString('id-ID')}</span>
+              <span className="price-original">Rp {(p.price ?? 0).toLocaleString('id-ID')}</span>
+            </div>
+          ) : (
+            <span className="price-current text-sm">Rp {(p.price ?? 0).toLocaleString('id-ID')}</span>
+          )}
+        </div>
+        <button onClick={(e) => { e.stopPropagation(); if (p.stock > 0) onAddToCart(p, 1); }}
+          disabled={p.stock <= 0}
+          className="btn-primary w-full min-h-10 px-2 text-xs mt-1 disabled:bg-slate-100 disabled:hover:bg-slate-100 disabled:text-slate-400 disabled:border disabled:border-slate-200 disabled:shadow-none disabled:cursor-not-allowed">
+          {p.stock <= 0 ? 'Stok Habis' : '+ Keranjang'}
+        </button>
+      </div>
+    </motion.div>
+  );
+});
+
 export default function ProductCatalog({
   products, counts, specialDeals = [], pageUrl, onPage, onAddToCart, onBuyNow,
   searchTerm, setSearchTerm,
@@ -108,19 +222,11 @@ export default function ProductCatalog({
   setCatalogSort,
   activeProductId = null,
 }: ProductCatalogProps) {
-  const reduceMotion = useReducedMotion();
+  const reduceMotion = Boolean(useReducedMotion());
   const detailId = activeProductId || document.getElementById('root')?.dataset.product;
   const detailProduct = detailId ? products.find(p => p.id === detailId || p.slug === detailId) : undefined;
-  const [heroSlide, setHeroSlide] = useState(0);
   const [activeImageIdx, setActiveImageIdx] = useState(0);
   const [purchaseQty, setPurchaseQty] = useState(1);
-  useEffect(() => {
-    if (reduceMotion || isWishlistView || detailProduct) return;
-    const timer = window.setInterval(() => {
-      setHeroSlide((prev) => (prev + 1) % HERO_SPEC_ROTATION.length);
-    }, 3400);
-    return () => window.clearInterval(timer);
-  }, [reduceMotion, isWishlistView, detailProduct]);
   // Reset galeri & jumlah serta sinkronkan judul dokumen saat pindah produk detail secara SPA / popstate
   useEffect(() => {
     setActiveImageIdx(0);
@@ -182,68 +288,6 @@ export default function ProductCatalog({
     const others = products.filter(p => !sameCategory(p) && p.id !== detailProduct.id);
     const combined = [...sameCat, ...others];
     return combined.slice(0, 8);
-  };
-
-  const ConditionBadge = ({ condition }: { condition: string }) => {
-    const styles: Record<string, string> = { New: 'badge-new', Used: 'badge-used', NOS: 'badge-nos' };
-    const labels: Record<string, string> = { New: 'Baru', Used: 'Bekas', NOS: 'NOS' };
-    return <span className={styles[condition] || 'badge-new'}>{labels[condition] || condition}</span>;
-  };
-
-  const StockDot = ({ stock }: { stock: number }) => {
-    const cls = stock > 10 ? 'stock-dot-high' : stock > 0 ? 'stock-dot-medium' : 'stock-dot-low';
-    return <span className={`stock-dot ${cls}`} />;
-  };
-
-  const ProductCard = ({ product: p, index }: { product: Product; index: number }) => {
-    const isFav = wishlistIds.includes(p.id);
-    return (
-    <motion.div
-      onClick={() => handleOpenDetail(p)}
-      className="product-choice card-hover flex flex-col overflow-hidden cursor-pointer group relative"
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      whileHover={{ y: -3, boxShadow: '0 8px 22px rgb(37 39 36 / 10%)' }}
-      transition={{ duration: 0.2, ease: 'easeOut', delay: Math.min(index, 10) * 0.02 }}
-    >
-        <div className="product-image-zoom w-full shrink-0 aspect-[4/3] bg-slate-50 relative">
-          <img src={p.image} alt={p.name} loading={index < 4 ? 'eager' : 'lazy'} decoding="async" className="absolute inset-0 w-full h-full object-cover"
-            onError={(e) => { e.currentTarget.src = FALLBACK_IMG; e.currentTarget.onerror = null; }} />
-          <div className="absolute top-2 left-2 z-10"><ConditionBadge condition={p.condition} /></div>
-          {p.discountPercent > 0 && <span className="absolute top-2 right-2 z-10 badge-discount">-{p.discountPercent}%</span>}
-          <button onClick={(e) => toggleFavorite(p.id, e)}
-            aria-label={isFav ? 'Hapus dari wishlist' : 'Tambah ke wishlist'}
-            className="button-feedback reveal-on-hover absolute bottom-2 right-2 z-10 p-2 sm:p-1.5 rounded-full bg-white/90 backdrop-blur-sm border border-slate-200 hover:bg-white hover:text-brand cursor-pointer">
-            <Heart className={`w-3.5 h-3.5 ${isFav ? 'fill-brand text-brand' : 'text-slate-500'}`} />
-          </button>
-          {p.stock <= 0 && (
-            <div className="absolute inset-0 bg-slate-900/40 flex items-center justify-center">
-              <span className="bg-white text-slate-800 text-[10px] font-bold px-3 py-1 rounded-full shadow-sm">HABIS</span>
-            </div>
-          )}
-        </div>
-        <div className="flex flex-col gap-1.5 p-3 flex-1">
-          <span className="text-[11px] text-slate-600 font-mono truncate">{p.partNumber}</span>
-          <h3 className="font-bold text-slate-900 text-sm leading-snug line-clamp-2 group-hover:text-brand transition-colors"><a href={productPath(p)} onClick={e => onProductLinkClick(p, e)}>{p.name}</a></h3>
-          {p.compatibility && <p className="text-[10px] text-slate-500 truncate">{p.compatibility}</p>}
-          <div className="mt-auto pt-2 border-t border-slate-100">
-            {p.discountPercent > 0 ? (
-              <div className="flex items-baseline gap-1.5 flex-wrap">
-                <span className="price-current text-sm">Rp {getUnitPrice(p, false).toLocaleString('id-ID')}</span>
-                <span className="price-original">Rp {(p.price ?? 0).toLocaleString('id-ID')}</span>
-              </div>
-            ) : (
-              <span className="price-current text-sm">Rp {(p.price ?? 0).toLocaleString('id-ID')}</span>
-            )}
-          </div>
-          <button onClick={(e) => { e.stopPropagation(); if (p.stock > 0) onAddToCart(p, 1); }}
-            disabled={p.stock <= 0}
-            className="btn-primary w-full min-h-10 px-2 text-xs mt-1 disabled:bg-slate-100 disabled:hover:bg-slate-100 disabled:text-slate-400 disabled:border disabled:border-slate-200 disabled:shadow-none disabled:cursor-not-allowed">
-            {p.stock <= 0 ? 'Stok Habis' : '+ Keranjang'}
-          </button>
-        </div>
-      </motion.div>
-    );
   };
 
   // ======== DETAIL VIEW ========
@@ -507,24 +551,7 @@ export default function ProductCatalog({
               <p className="text-[10px] font-mono uppercase tracking-[0.18em] text-white/55">
                 Stok yang kami jual
               </p>
-              <div className="mt-3 min-h-[4.25rem]">
-                <AnimatePresence mode="wait" initial={false}>
-                  <motion.div
-                    key={heroSlide}
-                    initial={reduceMotion ? false : { opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={reduceMotion ? undefined : { opacity: 0, y: -6 }}
-                    transition={{ duration: 0.26, ease: 'easeOut' }}
-                  >
-                    <p className="text-base font-bold tracking-tight text-white sm:text-lg">
-                      {HERO_SPEC_ROTATION[heroSlide].group}
-                    </p>
-                    <p className="mt-1 text-xs leading-relaxed text-white/70 sm:text-[13px]">
-                      {HERO_SPEC_ROTATION[heroSlide].detail}
-                    </p>
-                  </motion.div>
-                </AnimatePresence>
-              </div>
+              <HeroStockRotator reduceMotion={reduceMotion} />
             </div>
 
             <div className="border-t border-white/12 pt-4">
@@ -747,7 +774,19 @@ export default function ProductCatalog({
             )}
           </div>
         ) : (
-          products.map((p, index) => <ProductCard key={p.id} product={p} index={index} />)
+          products.map((p, index) => (
+            <ProductCard
+              key={p.id}
+              product={p}
+              index={index}
+              isFav={wishlistIds.includes(p.id)}
+              reduceMotion={reduceMotion}
+              onOpenDetail={handleOpenDetail}
+              onProductLinkClick={onProductLinkClick}
+              onToggleFavorite={toggleFavorite}
+              onAddToCart={onAddToCart}
+            />
+          ))
         )}
       </div>
       {counts.pages > 1 && (
