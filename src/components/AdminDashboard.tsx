@@ -1132,7 +1132,7 @@ export default function AdminDashboard({
               <span className="hidden sm:inline text-[11px] text-slate-400 font-mono italic">Pencet ikon ubah/hapus di kanan untuk mengelola item</span>
             </div>
             
-            <div data-lenis-prevent className="sm:overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch] sm:max-h-[600px] sm:pr-2">
+            <div className="sm:overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch] sm:max-h-[600px] sm:pr-2">
               <div className="flex flex-col gap-3">
                 {filteredProducts.length === 0 ? (
                   <p className="text-xs text-slate-400 italic py-12 text-center font-mono">Tidak ada suku cadang yang cocok dengan filter.</p>
@@ -1230,7 +1230,7 @@ export default function AdminDashboard({
                 </div>
 
                 {/* Modal Content Form */}
-                <form onSubmit={handleProductSubmit} data-lenis-prevent className="min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch] p-4 sm:p-8">
+                <form onSubmit={handleProductSubmit} className="min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch] p-4 sm:p-8">
                   <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8">
                     
                     {/* Left Column: Multi-Photo Finder Uploader (5 Cols) */}
@@ -1672,7 +1672,7 @@ export default function AdminDashboard({
             </div>
 
             {/* Modal Content */}
-            <div data-lenis-prevent className="min-h-0 overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch] p-4 sm:p-6 space-y-5 text-xs leading-relaxed">
+            <div className="min-h-0 overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch] p-4 sm:p-6 space-y-5 text-xs leading-relaxed">
               
               {/* Seksi 1: Data Identitas Pelanggan */}
               <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">

@@ -99,7 +99,6 @@ export default function AuthScreen(props: AuthScreenProps) {
       <motion.div
         role="dialog"
         aria-modal="true"
-        data-lenis-prevent
         aria-label={heading.title}
         initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 24 }}
         animate={reduceMotion

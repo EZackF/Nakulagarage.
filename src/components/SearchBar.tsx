@@ -359,7 +359,6 @@ export default function SearchBar({
             }`}
           >
             <div
-              data-lenis-prevent
               className="max-h-[min(68dvh,460px)] overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch]"
             >
               {/* ZERO STATE: Pencarian terakhir + Pencarian populer */}

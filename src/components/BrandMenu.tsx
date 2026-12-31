@@ -118,7 +118,7 @@ export default function BrandMenu({
                 </button>
               </div>
             </div>
-            <div data-lenis-prevent className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-1 max-h-[55dvh] overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch]">
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-1 max-h-[55dvh] overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch]">
               {openData.models.map((m) => {
                 const active = selectedBrand === openData.brand && selectedModel === m.name;
                 return (

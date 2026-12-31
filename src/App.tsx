@@ -1821,7 +1821,7 @@ export default function App() {
                           )}
                           {/* Autocomplete dropdown */}
                           {!destinationCity && citySearchResults.length > 0 && (
-                            <div data-lenis-prevent className="absolute top-full left-0 right-0 mt-1 bg-white border border-slate-200 rounded-lg shadow-lg z-40 max-h-48 overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch]">
+                            <div className="absolute top-full left-0 right-0 mt-1 bg-white border border-slate-200 rounded-lg shadow-lg z-40 max-h-48 overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch]">
                               {citySearchResults.map((city) => (
                                 <button
                                   key={city.city_id}
@@ -1856,7 +1856,7 @@ export default function App() {
                                 <span className="text-[10px] font-sans font-semibold text-brand">Kargo tersedia untuk part berat</span>
                               )}
                             </div>
-                            <div data-lenis-prevent className="flex flex-col gap-1.5 max-h-64 overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch] pr-0.5">
+                            <div className="flex flex-col gap-1.5 max-h-64 overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch] pr-0.5">
                               {shippingOptions.map((option) => {
                                 const isSelected = selectedShippingCourier === option.courier && selectedShippingService === option.service;
                                 return (
@@ -2269,7 +2269,7 @@ export default function App() {
       {/* CHECKOUT SUCCESS MODAL */}
       {showCheckoutSuccess && activeInvoice && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-          <div data-lenis-prevent className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 w-full max-w-lg max-h-[90dvh] overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch] font-mono relative shadow-2xl animate-in fade-in zoom-in-95 duration-300">
+          <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 w-full max-w-lg max-h-[90dvh] overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch] font-mono relative shadow-2xl animate-in fade-in zoom-in-95 duration-300">
             
             <div className="flex justify-between items-start gap-3 pb-4 border-b border-slate-200 mb-4">
               <div className="min-w-0">

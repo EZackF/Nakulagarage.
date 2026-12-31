@@ -21,7 +21,7 @@ export default defineConfig(({ mode }) => {
       rollupOptions: {
         output: {
           manualChunks: {
-            'vendor-motion': ['motion', 'lenis'],
+            'vendor-motion': ['motion'],
             'vendor-charts': ['recharts'],
           },
         },

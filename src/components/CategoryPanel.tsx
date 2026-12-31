@@ -151,7 +151,6 @@ export default function CategoryPanel({ isOpen, onClose, onSelect, selectedCateg
 
                 {/* Grid kategori */}
                 <div
-                  data-lenis-prevent
                   className="p-3 sm:p-4 max-md:min-h-0 max-md:flex-1 max-md:overflow-y-auto max-md:overscroll-contain max-md:touch-pan-y max-md:[-webkit-overflow-scrolling:touch]"
                 >
                   <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-1 sm:gap-2">

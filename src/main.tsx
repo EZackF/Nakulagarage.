@@ -1,10 +1,8 @@
-import { Component, StrictMode, useEffect, type ReactNode } from 'react';
+import { Component, StrictMode, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MotionConfig } from 'motion/react';
-import Lenis from 'lenis';
 import App from './App.tsx';
 import './index.css';
-import 'lenis/dist/lenis.css';
 
 class StorefrontErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean }> {
   state = { hasError: false };
@@ -27,12 +25,6 @@ class StorefrontErrorBoundary extends Component<{ children: ReactNode }, { hasEr
 }
 
 function StorefrontMotion() {
-  useEffect(() => {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const lenis = new Lenis({ autoRaf: true, smoothWheel: true });
-    return () => lenis.destroy();
-  }, []);
-
   return (
     <MotionConfig reducedMotion="user">
       <StorefrontErrorBoundary>

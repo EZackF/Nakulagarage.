@@ -166,7 +166,7 @@ const ProductCard = React.memo(function ProductCard({
         {p.discountPercent > 0 && <span className="absolute top-2 right-2 z-10 badge-discount">-{p.discountPercent}%</span>}
         <button onClick={(e) => onToggleFavorite(p.id, e)}
           aria-label={isFav ? 'Hapus dari wishlist' : 'Tambah ke wishlist'}
-          className="button-feedback reveal-on-hover absolute bottom-2 right-2 z-10 p-2 sm:p-1.5 rounded-full bg-white/90 backdrop-blur-sm border border-slate-200 hover:bg-white hover:text-brand cursor-pointer">
+          className="button-feedback reveal-on-hover absolute bottom-2 right-2 z-10 p-2 sm:p-1.5 rounded-full bg-white/95 border border-slate-200 hover:bg-white hover:text-brand cursor-pointer">
           <Heart className={`w-3.5 h-3.5 ${isFav ? 'fill-brand text-brand' : 'text-slate-500'}`} />
         </button>
         {p.stock <= 0 && (
