@@ -3,6 +3,7 @@ import { LayoutDashboard, ShoppingBag, PlusCircle, Trash2, Edit, DollarSign, Pac
 import { Product, Order, SalesMetrics, OrderStatus, PartRequest } from '../types';
 import { SPAREPART_CATEGORIES } from '../data/categories';
 import { toOfficialCategoryLabel } from '../lib/categoryFilter';
+import { MAX_RAW_IMAGE_BYTES, MAX_UPLOAD_IMAGE_BYTES, optimizeImageForUpload } from '../lib/image-optimize';
 import { formatPaymentDeadline } from '../lib/orders';
 import MidtransPaymentLink from './MidtransPaymentLink';
 import PaymentStatus from './PaymentStatus';
@@ -331,13 +332,13 @@ export default function AdminDashboard({
     if (!e.target.files) return;
     const files = Array.from(e.target.files) as File[];
 
-    // Batasi ukuran foto maksimal 5MB per file (harus sama/lebih kecil dari limit multer di backend)
-    const oversizedFiles = files.filter(file => file.size > 5 * 1024 * 1024);
+    // Batasi ukuran foto mentah maksimal 25MB sebelum dikompresi ke WebP di browser
+    const oversizedFiles = files.filter(file => file.size > MAX_RAW_IMAGE_BYTES);
     if (oversizedFiles.length > 0) {
-      showErrorNotice(`Batas ukuran maksimal per foto adalah 5MB (${oversizedFiles.length} foto dilewati).`);
+      showErrorNotice(`Ukuran foto mentah maksimal 25MB per file (${oversizedFiles.length} foto dilewati).`);
     }
 
-    const validFiles = files.filter(file => file.size <= 5 * 1024 * 1024);
+    const validFiles = files.filter(file => file.size <= MAX_RAW_IMAGE_BYTES);
     if (validFiles.length === 0) {
       e.target.value = '';
       return;
@@ -357,8 +358,17 @@ export default function AdminDashboard({
 
     setIsUploadingImages(true);
     try {
-      // Upload semua foto secara paralel, biar lebih cepat
-      const uploadedUrls = await Promise.all(filesToProcess.map(file => uploadImageFile(file)));
+      // Optimalkan (resize & konversi ke WebP) lalu unggah ke Cloudflare R2 secara paralel
+      const uploadedUrls = await Promise.all(
+        filesToProcess.map(async (file) => {
+          const optimized = await optimizeImageForUpload(file);
+          if (optimized.size > MAX_UPLOAD_IMAGE_BYTES) {
+            showErrorNotice(`Ukuran "${file.name}" setelah optimasi masih melebihi 5MB.`);
+            return null;
+          }
+          return uploadImageFile(optimized);
+        })
+      );
       const successfulUrls = uploadedUrls.filter((url): url is string => url !== null);
       setFormImages(prev => [...prev, ...successfulUrls].slice(0, 9));
     } finally {
@@ -1229,9 +1239,9 @@ export default function AdminDashboard({
                         <label className="text-slate-800 text-xs font-bold uppercase tracking-wider block mb-1">
                           Galeri Foto Produk ({formImages.length} / 9) <span className="text-brand">*</span>
                         </label>
-                        <p className="text-[11px] text-slate-500">Mendukung unggahan maksimal 9 foto. Foto pertama otomatis menjadi cover utama di katalog.</p>
+                        <p className="text-[11px] text-slate-500">Mendukung unggahan maksimal 9 foto (otomatis dioptimalkan ke WebP agar ringan). Foto pertama otomatis menjadi cover utama di katalog.</p>
                         {isUploadingImages && (
-                          <p className="text-[11px] text-brand font-semibold mt-1">Mengunggah foto ke cloud storage...</p>
+                          <p className="text-[11px] text-brand font-semibold mt-1">Mengoptimalkan (WebP) &amp; mengunggah foto ke cloud storage...</p>
                         )}
                       </div>
 
