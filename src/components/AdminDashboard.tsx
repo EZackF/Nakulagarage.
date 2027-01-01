@@ -1,10 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { LayoutDashboard, ShoppingBag, PlusCircle, Trash2, Edit, DollarSign, Package, CheckSquare, Layers, RefreshCcw, AlertTriangle, Save, X, Camera, MapPin, Phone, Mail, FileText, Bell, ShieldCheck, Search, TrendingUp, BarChart3, Activity, Download, Printer, ClipboardList, ChevronDown } from 'lucide-react';
+import { LayoutDashboard, ShoppingBag, PlusCircle, Trash2, Edit, DollarSign, Package, CheckSquare, Layers, RefreshCcw, AlertTriangle, Save, X, Camera, MapPin, Phone, Mail, FileText, Bell, ShieldCheck, Search, TrendingUp, BarChart3, Activity, Download, Printer, ClipboardList, ChevronDown, FileSpreadsheet } from 'lucide-react';
 import { Product, Order, SalesMetrics, OrderStatus, PartRequest } from '../types';
 import { SPAREPART_CATEGORIES } from '../data/categories';
 import { toOfficialCategoryLabel } from '../lib/categoryFilter';
+import { hasRealPartNumber } from '../lib/product-csv';
 import { MAX_RAW_IMAGE_BYTES, MAX_UPLOAD_IMAGE_BYTES, optimizeImageForUpload } from '../lib/image-optimize';
 import { formatPaymentDeadline } from '../lib/orders';
+import AdminCsvImportModal from './AdminCsvImportModal';
 import MidtransPaymentLink from './MidtransPaymentLink';
 import PaymentStatus from './PaymentStatus';
 import { LineChart, Line, BarChart, Bar, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts';
@@ -16,6 +18,9 @@ interface AdminDashboardProps {
   onUpdateProduct: (id: string, prodData: Partial<Product>) => Promise<Product | null>;
   onDeleteProduct: (id: string) => Promise<boolean>;
   onUpdateOrderStatus: (id: string, status: OrderStatus, loc?: string, desc?: string, trackingNumber?: string) => Promise<Order | null>;
+  onRefreshProducts?: () => void;
+  isLoadingProducts?: boolean;
+  productsLoadError?: boolean;
 }
 
 // Bunyi notifikasi ringan berbasis Web Audio API (tanpa URL eksternal sehingga lolos CSP)
@@ -78,7 +83,10 @@ export default function AdminDashboard({
   onAddProduct,
   onUpdateProduct,
   onDeleteProduct,
-  onUpdateOrderStatus
+  onUpdateOrderStatus,
+  onRefreshProducts,
+  isLoadingProducts = false,
+  productsLoadError = false,
 }: AdminDashboardProps) {
   const previousStock = React.useRef(0);
   const [activeTab, setActiveTab] = useState<'overview' | 'orders' | 'inventory' | 'requests'>('overview');
@@ -98,12 +106,14 @@ export default function AdminDashboard({
   // Product form states
   const [isEditing, setIsEditing] = useState<string | null>(null);
   const [isAddingNew, setIsAddingNew] = useState(false);
+  const [showCsvModal, setShowCsvModal] = useState(false);
   const [formName, setFormName] = useState('');
   const [formPrice, setFormPrice] = useState('');
   const [formDesc, setFormDesc] = useState('');
   const [formImages, setFormImages] = useState<string[]>([]);
   const [isUploadingImages, setIsUploadingImages] = useState(false);
   const [formCategory, setFormCategory] = useState(SPAREPART_CATEGORIES[0].label);
+  const [formSku, setFormSku] = useState('');
   const [formPartNumber, setFormPartNumber] = useState('');
   const [formCompatibility, setFormCompatibility] = useState('');
   const [formFitmentYears, setFormFitmentYears] = useState('');
@@ -244,11 +254,14 @@ export default function AdminDashboard({
   const safeOrderPage = Math.min(orderPage, orderPages);
   const pagedOrders = filteredOrders.slice((safeOrderPage - 1) * ORDERS_PER_PAGE, safeOrderPage * ORDERS_PER_PAGE);
 
-  // Logic filtering produk
+  // Logic filtering produk (termasuk SKU internal di panel admin)
   const filteredProducts = products.filter(p => {
-    const matchesSearch = p.name.toLowerCase().includes(productSearch.toLowerCase()) || 
-                          p.partNumber.toLowerCase().includes(productSearch.toLowerCase()) ||
-                          p.category.toLowerCase().includes(productSearch.toLowerCase());
+    const q = productSearch.trim().toLowerCase();
+    const matchesSearch = !q ||
+                          p.name.toLowerCase().includes(q) ||
+                          (p.sku ?? '').toLowerCase().includes(q) ||
+                          (p.partNumber ?? '').toLowerCase().includes(q) ||
+                          p.category.toLowerCase().includes(q);
     const matchesCategory = categoryFilter === '' || p.category === categoryFilter;
     return matchesSearch && matchesCategory;
   });
@@ -291,6 +304,7 @@ export default function AdminDashboard({
     setFormDesc('');
     setFormImages([]);
     setFormCategory(SPAREPART_CATEGORIES[0].label);
+    setFormSku('');
     setFormPartNumber('');
     setFormCompatibility('');
     setFormFitmentYears('');
@@ -393,7 +407,8 @@ export default function AdminDashboard({
       image: mainImage,
       images: formImages.length > 0 ? formImages : [mainImage],
       category: formCategory,
-      partNumber: formPartNumber || 'N/A',
+      sku: formSku.trim() || null,
+      partNumber: formPartNumber.trim() || '-',
       compatibility: formCompatibility,
       fitmentYears: formFitmentYears,
       fitmentVariant: formFitmentVariant,
@@ -435,7 +450,8 @@ export default function AdminDashboard({
     setFormDesc(p.description);
     setFormImages(p.images || (p.image ? [p.image] : []));
     setFormCategory(toOfficialCategoryLabel(p.category));
-    setFormPartNumber(p.partNumber);
+    setFormSku(p.sku ?? '');
+    setFormPartNumber(p.partNumber?.trim() || '-');
     setFormCompatibility(p.compatibility);
     setFormFitmentYears(p.fitmentYears ?? '');
     setFormFitmentVariant(p.fitmentVariant ?? '');
@@ -796,7 +812,12 @@ export default function AdminDashboard({
                     <div key={p.id} className="flex justify-between items-center gap-3 bg-slate-50 p-3 rounded-lg border border-slate-100 font-mono text-xs">
                       <div className="min-w-0 flex-1">
                         <p className="text-slate-800 font-medium break-words">{p.name}</p>
-                        <p className="text-[10px] text-slate-400 mt-1 break-all">Part No: {p.partNumber}</p>
+                        <p className="text-[10px] text-slate-400 mt-1 break-all">
+                          {[
+                            p.sku ? `SKU: ${p.sku}` : '',
+                            hasRealPartNumber(p.partNumber) ? `Part OEM: ${p.partNumber}` : '',
+                          ].filter(Boolean).join(' • ') || p.category}
+                        </p>
                       </div>
                       <div className="text-right shrink-0">
                         <span className="px-2 py-0.5 bg-red-50 border border-red-200 text-brand font-bold rounded whitespace-nowrap">
@@ -1086,15 +1107,25 @@ export default function AdminDashboard({
               </h3>
               <p className="text-xs text-slate-500 mt-1">Kelola stok, detail suku cadang, unggah foto, dan kecocokan model mobil.</p>
             </div>
-            <button
-              onClick={() => {
-                resetForm();
-                setIsAddingNew(true);
-              }}
-              className="min-h-11 px-5 py-3 bg-brand hover:bg-brand-hover text-white text-xs font-bold uppercase tracking-wider rounded-xl transition flex items-center gap-2 cursor-pointer self-stretch sm:self-auto justify-center"
-            >
-              <PlusCircle className="w-4 h-4" /> Tambah Suku Cadang Baru
-            </button>
+            <div className="flex flex-col sm:flex-row gap-2.5 self-stretch sm:self-auto">
+              <button
+                type="button"
+                onClick={() => setShowCsvModal(true)}
+                className="min-h-11 px-4 py-3 bg-white hover:bg-slate-50 border border-slate-300 hover:border-slate-400 text-slate-800 text-xs font-bold uppercase tracking-wider rounded-xl transition flex items-center gap-2 cursor-pointer justify-center"
+              >
+                <FileSpreadsheet className="w-4 h-4 text-brand shrink-0" /> Import / Export CSV
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  resetForm();
+                  setIsAddingNew(true);
+                }}
+                className="min-h-11 px-5 py-3 bg-brand hover:bg-brand-hover text-white text-xs font-bold uppercase tracking-wider rounded-xl transition flex items-center gap-2 cursor-pointer justify-center"
+              >
+                <PlusCircle className="w-4 h-4" /> Tambah Suku Cadang Baru
+              </button>
+            </div>
           </div>
 
           {/* Search & Filter Bar */}
@@ -1103,7 +1134,7 @@ export default function AdminDashboard({
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
               <input
                 type="text"
-                placeholder="Cari nama, part number, kategori..."
+                placeholder="Cari nama, SKU, part number, kategori..."
                 value={productSearch}
                 onChange={(e) => setProductSearch(e.target.value)}
                 className="w-full min-h-10 pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm font-mono text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/10 transition-all"
@@ -1158,8 +1189,13 @@ export default function AdminDashboard({
                             <span className="px-1.5 py-0.5 bg-red-50 text-brand font-mono font-bold text-[9px] border border-red-100 rounded">
                               {p.category}
                             </span>
+                            {p.sku && (
+                              <span className="font-mono text-[10px] text-white font-bold bg-slate-800 px-1.5 py-0.5 rounded break-all max-w-full">
+                                SKU: {p.sku}
+                              </span>
+                            )}
                             <span className="font-mono text-[10px] text-slate-500 font-bold bg-white px-1.5 py-0.5 rounded border border-slate-200 break-all max-w-full">
-                              Part OEM: {p.partNumber}
+                              Part OEM: {hasRealPartNumber(p.partNumber) ? p.partNumber : '-'}
                             </span>
                           </div>
                           <h4 className="font-bold text-slate-900 text-sm mt-1.5 font-sans leading-tight break-words">{p.name}</h4>
@@ -1405,22 +1441,60 @@ export default function AdminDashboard({
                         </div>
                       </div>
 
-                      {/* Part Number and Weight */}
+                      {/* SKU (Internal) & Part Number (OEM) */}
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div className="flex flex-col gap-1 min-w-0">
-                          <label className="text-slate-800 font-bold font-mono">Part Number</label>
+                          <label htmlFor="product-sku" className="text-slate-800 font-bold font-mono">SKU (Internal)</label>
                           <input
+                            id="product-sku"
                             type="text"
-                            value={formPartNumber}
-                            onChange={(e) => setFormPartNumber(e.target.value)}
-                            placeholder="Contoh: 81510-12160"
+                            maxLength={100}
+                            value={formSku}
+                            onChange={(e) => setFormSku(e.target.value)}
+                            placeholder="Contoh: NG-TYT-001"
                             className="w-full min-h-10 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand transition font-mono"
                           />
+                          <span className="text-[10px] text-slate-500">
+                            Kode inventori internal toko (unik, tidak ditampilkan ke pembeli).
+                          </span>
                         </div>
                         <div className="flex flex-col gap-1 min-w-0">
-                          <label className="text-slate-800 font-bold font-mono">Estimasi Berat Suku Cadang (Gram) *</label>
+                          <label htmlFor="product-part-number" className="text-slate-800 font-bold font-mono">Part Number (OEM)</label>
+                          <input
+                            id="product-part-number"
+                            type="text"
+                            maxLength={100}
+                            value={formPartNumber}
+                            onChange={(e) => setFormPartNumber(e.target.value)}
+                            placeholder="Contoh: 81510-12160 (atau - jika tidak ada)"
+                            className="w-full min-h-10 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand transition font-mono"
+                          />
+                          <span className="text-[10px] text-slate-500">
+                            Kode pabrikan/OEM sparepart. Kosongkan atau isi "-" jika tidak ada (jangan isi SKU).
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Category & Weight */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div className="flex flex-col gap-1 min-w-0">
+                          <label htmlFor="product-category" className="text-slate-800 font-bold font-mono">Kategori Suku Cadang</label>
+                          <select
+                            id="product-category"
+                            value={formCategory}
+                            onChange={(e) => setFormCategory(e.target.value)}
+                            className="w-full min-h-10 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand transition font-sans text-xs"
+                          >
+                            {categories.map((cat, i) => (
+                              <option key={i} value={cat}>{cat}</option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="flex flex-col gap-1 min-w-0">
+                          <label htmlFor="product-weight" className="text-slate-800 font-bold font-mono">Estimasi Berat Suku Cadang (Gram) *</label>
                           <div className="relative">
                             <input
+                              id="product-weight"
                               type="number"
                               required
                               value={formWeight}
@@ -1430,21 +1504,6 @@ export default function AdminDashboard({
                             />
                             <span className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 font-mono text-[10px]">Gram</span>
                           </div>
-                        </div>
-                      </div>
-
-                      <div className="grid gap-4 sm:grid-cols-2">
-                        <div className="flex flex-col gap-1">
-                          <label className="text-slate-800 font-bold font-mono">Kategori Suku Cadang</label>
-                          <select
-                            value={formCategory}
-                            onChange={(e) => setFormCategory(e.target.value)}
-                            className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand transition font-sans text-xs"
-                          >
-                            {categories.map((cat, i) => (
-                              <option key={i} value={cat}>{cat}</option>
-                            ))}
-                          </select>
                         </div>
                       </div>
                       <fieldset className="min-w-0 rounded-lg border border-slate-200 p-3">
@@ -1727,7 +1786,9 @@ export default function AdminDashboard({
                     <div key={idx} className="bg-white border border-slate-200 rounded-lg p-3 flex justify-between items-start gap-3">
                       <div className="min-w-0 flex-1">
                         <p className="font-bold text-slate-900 text-sm break-words">{item.product.name}</p>
-                        <p className="text-[10px] text-slate-400 mt-0.5 font-mono break-all">Part No: {item.product.partNumber} • {item.product.category}</p>
+                        <p className="text-[10px] text-slate-400 mt-0.5 font-mono break-all">
+                          {hasRealPartNumber(item.product.partNumber) ? `Part No: ${item.product.partNumber} • ` : ''}{item.product.category}
+                        </p>
                       </div>
                       <div className="text-right font-mono shrink-0">
                         <p className="font-bold text-slate-800">{item.quantity} Unit</p>
@@ -1820,7 +1881,11 @@ export default function AdminDashboard({
           <div role="dialog" aria-modal="true" aria-labelledby="delete-product-title" className="bg-white border border-slate-200 rounded-2xl p-6 w-full max-w-sm shadow-2xl space-y-4">
             <h3 id="delete-product-title" className="text-base font-bold text-slate-900">Hapus suku cadang?</h3>
             <p className="text-xs text-slate-600 leading-relaxed">
-              Produk <strong>{pendingDeleteProduct.name}</strong> ({pendingDeleteProduct.partNumber}) akan dihapus permanen dari katalog.
+              Produk <strong>{pendingDeleteProduct.name}</strong>
+              {pendingDeleteProduct.sku || hasRealPartNumber(pendingDeleteProduct.partNumber)
+                ? ` (${pendingDeleteProduct.sku || pendingDeleteProduct.partNumber})`
+                : ''}{' '}
+              akan dihapus permanen dari katalog.
             </p>
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setPendingDeleteProduct(null)} className="px-4 py-2 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-700 cursor-pointer">
@@ -1832,6 +1897,21 @@ export default function AdminDashboard({
             </div>
           </div>
         </div>
+      )}
+
+      {showCsvModal && (
+        <AdminCsvImportModal
+          products={products}
+          isLoadingProducts={isLoadingProducts}
+          productsLoadError={productsLoadError}
+          onRetryLoadProducts={onRefreshProducts}
+          onClose={() => setShowCsvModal(false)}
+          onImported={(message) => {
+            setSuccessMsg(message);
+            setTimeout(() => setSuccessMsg(''), 5000);
+            onRefreshProducts?.();
+          }}
+        />
       )}
 
     </div>

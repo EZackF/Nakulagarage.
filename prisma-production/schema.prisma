@@ -12,6 +12,7 @@ generator client {
 model Product {
   id              String   @id @default(uuid())
   slug            String?  @unique @db.VarChar(255)
+  sku             String?  @unique @db.VarChar(100)
   name            String   @db.VarChar(255)
   price           Int
   description     String   @db.Text
@@ -19,7 +20,7 @@ model Product {
   images          String   @db.Text
   category        String   @db.VarChar(100)
   subcategory     String?  @db.VarChar(100)
-  partNumber      String   @db.VarChar(100) @unique
+  partNumber      String   @default("-") @db.VarChar(100)
   compatibility   String   @db.VarChar(255)
   fitmentYears    String?  @db.VarChar(64)
   fitmentVariant  String?  @db.VarChar(120)

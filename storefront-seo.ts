@@ -26,6 +26,11 @@ function safeJsonLd(schema: unknown): string {
   return JSON.stringify(schema).replace(/</g, '\\u003c');
 }
 
+function cleanPublicPartNumber(value: string | null | undefined): string {
+  const clean = (value ?? '').trim();
+  return clean && !/^(n\/a|-)$/i.test(clean) ? clean : '';
+}
+
 function brandedNotFoundHtml(title: string, message: string, escape: (value: unknown) => string): string {
   return [
     '<!doctype html><html lang="id"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">',
@@ -158,7 +163,7 @@ export function installStorefrontSeo(app: Express, prisma: PrismaClient, escape:
       `- Sitemap XML: ${origin}/sitemap.xml`,
       `- Official Shopee Store: ${SHOPEE_OFFICIAL_URL}`,
       '- Vehicle focus: Classic & daily Japanese and European cars including Toyota Corolla (KE20, KE30, KE70 DX, AE86), Land Cruiser FJ40, Starlet KP61, Kijang, Hilux, Crown, Honda Civic/Accord, Daihatsu Taft, Suzuki Jimny/Katana, Mitsubishi Galant/Lancer, Nissan/Datsun, Mazda, Isuzu, BMW, and Mercedes-Benz.',
-      '- Part conditions: New (Baru), NOS (New Old Stock), and Used (Bekas / curated serviceable pull-offs). Actual multi-angle photos and OEM part numbers are listed on every item.',
+      '- Part conditions: New (Baru), NOS (New Old Stock), and Used (Bekas / curated serviceable pull-offs). Actual multi-angle photos are listed on every item, with OEM part numbers included where available.',
       '- Canonical currency: Indonesian Rupiah (IDR), with live estimated USD display in English mode (?lang=en).',
       '',
       '## Shipping & Fulfillment (Indonesia & Worldwide)',
@@ -292,7 +297,8 @@ export function installStorefrontSeo(app: Express, prisma: PrismaClient, escape:
       }
       const canonical = origin + productPath(p);
       const price = getUnitPrice(p, false);
-      const description = p.description.trim() || [p.name, p.partNumber, p.compatibility].filter(Boolean).join(' · ');
+      const cleanPartNumber = cleanPublicPartNumber(p.partNumber);
+      const description = p.description.trim() || [p.name, cleanPartNumber, p.compatibility].filter(Boolean).join(' · ');
       const title = p.name + ' | NakulaGarage';
       const storefrontImage = p.image ? toStorefrontImageUrl(p.image) : '';
       const imageUrl = storefrontImage && URL.canParse(storefrontImage, origin) ? new URL(storefrontImage, origin) : null;
@@ -310,8 +316,7 @@ export function installStorefrontSeo(app: Express, prisma: PrismaClient, escape:
       const productSchema: Record<string, unknown> = {
         '@type': 'Product',
         name: p.name,
-        sku: p.partNumber,
-        mpn: p.partNumber,
+        ...(cleanPartNumber && { mpn: cleanPartNumber }),
         category: p.category,
         description,
         ...(image && { image }),
@@ -366,7 +371,7 @@ export function installStorefrontSeo(app: Express, prisma: PrismaClient, escape:
       const devTemplate = app.get('seoDevTemplate');
       const template: string = devTemplate ? await devTemplate(req.path) : await readFile('dist/index.html', 'utf8');
       const specs = [
-        ['Part Number', p.partNumber],
+        ...(cleanPartNumber ? [['Part Number', cleanPartNumber]] : []),
         ['Kategori', p.category],
         ['Kondisi', CONDITION_LABELS[p.condition] || p.condition],
         ['Kecocokan', p.compatibility || 'Hubungi admin'],

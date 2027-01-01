@@ -6,7 +6,6 @@ UPDATE `Order` SET `subtotal` = ROUND(`subtotal`), `shippingFee` = ROUND(`shippi
 ALTER TABLE `Product` MODIFY COLUMN `price` INTEGER NOT NULL;
 
 -- AlterTable
-ALTER TABLE `Order`
-  MODIFY COLUMN `subtotal` INTEGER NOT NULL,
-  MODIFY COLUMN `shippingFee` INTEGER NULL,
-  MODIFY COLUMN `total` INTEGER NOT NULL;
+ALTER TABLE `Order` MODIFY COLUMN `subtotal` INTEGER NOT NULL;
+ALTER TABLE `Order` MODIFY COLUMN `shippingFee` INTEGER NULL;
+ALTER TABLE `Order` MODIFY COLUMN `total` INTEGER NOT NULL;

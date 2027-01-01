@@ -253,7 +253,7 @@ describe('product fitment', () => {
     expect(db.product.update).not.toHaveBeenCalled();
   });
 
-  it('rejects non-integer or non-positive product prices and returns 409 on duplicate partNumber', async () => {
+  it('rejects non-integer or non-positive product prices, allows blank/shared partNumber, and returns 409 on duplicate sku', async () => {
     for (const badPrice of [-5000, 0, 1250.5]) {
       await request(app).post('/api/products').set(adminCookie).send({
         name: 'Kampas Rem', price: badPrice, category: 'Rem', image: '/logo.png',
@@ -261,13 +261,22 @@ describe('product fitment', () => {
     }
     expect(db.product.create).not.toHaveBeenCalled();
 
+    // Blank partNumber stays empty string (never auto-generated fake NG-XXXX) and sku is stored
+    db.product.create.mockImplementationOnce(async ({ data }: any) => ({ id: 'p-new', ...data }));
+    const created = await request(app).post('/api/products').set(adminCookie).send({
+      name: 'Karet Mudflap Universal', price: 175000, category: 'Aksesoris', image: '/logo.png',
+      sku: ' NG-ACC-002 ', partNumber: '   ',
+    }).expect(201);
+    expect(created.body.sku).toBe('NG-ACC-002');
+    expect(created.body.partNumber).toBe('-');
+
     db.product.create.mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
-      code: 'P2002', clientVersion: '6.19.3',
+      code: 'P2002', clientVersion: '6.19.3', meta: { target: 'Product_sku_key' },
     }));
     const dup = await request(app).post('/api/products').set(adminCookie).send({
-      name: 'Kampas Rem', price: 150000, category: 'Rem', image: '/logo.png', partNumber: '04465',
+      name: 'Kampas Rem', price: 150000, category: 'Rem', image: '/logo.png', sku: 'NG-ACC-002', partNumber: '04465',
     }).expect(409);
-    expect(dup.body.error).toMatch(/part number/i);
+    expect(dup.body.error).toMatch(/SKU/i);
   });
 });
 
@@ -1422,5 +1431,399 @@ describe('Phase 3 international shipping quotes and Midtrans multi-method channe
       provider.mockRestore();
       vi.unstubAllEnvs();
     }
+  });
+});
+
+describe('internal SKU privacy and admin CSV bulk import', () => {
+  it('never exposes internal sku on public endpoints or SSR HTML, while /api/admin/products returns it with no-store', async () => {
+    const secretProduct = product({
+      id: 'p-secret',
+      slug: 'seal-kit-ae86',
+      sku: 'INT-SECRET-SKU-99',
+      name: 'Seal Kit AE86',
+      description: 'Seal kit OEM.',
+      image: '/logo.png',
+      images: '["/logo.png"]',
+      category: 'Sistem Mesin',
+      partNumber: '',
+      discountPercent: 10,
+      condition: 'NOS',
+    });
+
+    // Public GET /api/products
+    db.product.findMany.mockResolvedValueOnce([secretProduct]);
+    const pubList = await request(app).get('/api/products').expect(200);
+    expect(pubList.body[0].sku).toBeUndefined();
+    expect(JSON.stringify(pubList.body)).not.toContain('INT-SECRET-SKU-99');
+
+    // Public GET /api/catalog
+    db.$queryRaw.mockResolvedValueOnce([{ n: 1n }]).mockResolvedValueOnce([{ id: 'p-secret' }]);
+    db.product.findMany.mockResolvedValueOnce([secretProduct]);
+    const pubCatalog = await request(app).get('/api/catalog').expect(200);
+    expect(pubCatalog.body.items[0].sku).toBeUndefined();
+    expect(JSON.stringify(pubCatalog.body)).not.toContain('INT-SECRET-SKU-99');
+
+    // Public GET /api/catalog/deals
+    db.product.findMany.mockResolvedValueOnce([secretProduct]);
+    const pubDeals = await request(app).get('/api/catalog/deals').expect(200);
+    expect(pubDeals.body[0].sku).toBeUndefined();
+
+    // Public GET /api/catalog/product/:id
+    db.product.findUnique.mockResolvedValueOnce(secretProduct);
+    db.product.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+    const pubDetail = await request(app).get('/api/catalog/product/seal-kit-ae86').expect(200);
+    expect(pubDetail.body[0].sku).toBeUndefined();
+
+    // Public SSR GET /produk/:id never emits sku, and hides blank partNumber from JSON-LD & <dl>
+    db.product.findUnique.mockResolvedValueOnce(secretProduct);
+    const ssr = await request(app).get('/produk/seal-kit-ae86').expect(200);
+    expect(ssr.text).not.toContain('INT-SECRET-SKU-99');
+    expect(ssr.text).not.toContain('"sku":');
+    expect(ssr.text).not.toContain('"mpn":');
+    expect(ssr.text).not.toContain('<dt>Part Number</dt>');
+
+    // Admin GET /api/admin/products requires auth, sets no-store, and includes sku
+    await request(app).get('/api/admin/products').expect(401);
+    db.product.findMany.mockResolvedValueOnce([secretProduct]);
+    const adminList = await request(app).get('/api/admin/products').set(adminCookie).expect('Cache-Control', 'no-store').expect(200);
+    expect(adminList.body[0].sku).toBe('INT-SECRET-SKU-99');
+  });
+
+  it('allows clearing partNumber and updating sku via PUT /api/products/:id', async () => {
+    db.product.update.mockImplementationOnce(async ({ data }: any) => product({ id: 'p1', ...data }));
+    const res = await request(app)
+      .put('/api/products/p1')
+      .set(adminCookie)
+      .send({ sku: 'NG-REM-001', partNumber: '' })
+      .expect(200);
+    expect(db.product.update.mock.calls[0][0].data).toMatchObject({ sku: 'NG-REM-001', partNumber: '-' });
+    expect(res.body.sku).toBe('NG-REM-001');
+    expect(res.body.partNumber).toBe('-');
+  });
+
+  it('requires admin auth on CSV import and import-logs endpoints', async () => {
+    await request(app).post('/api/admin/products/import-csv').set(adminOrigin).send({ csvText: 'sku,stock\nNG-1,5' }).expect(401);
+    await request(app).get('/api/admin/products/import-logs').expect(401);
+  });
+
+  it('supports dry-run preview without mutating DB, then commits upsert create/update while preserving R2 images and logging CSVImportLog', async () => {
+    const existing = [
+      product({
+        id: 'p-existing-id',
+        sku: null,
+        partNumber: 'OLD-INTERNAL-CODE',
+        name: 'Lampu Depan KE70',
+        price: 300000,
+        stock: 4,
+        image: 'https://pub-r2.example/products/original.webp',
+        images: JSON.stringify(['https://pub-r2.example/products/original.webp', 'https://pub-r2.example/products/side.webp']),
+        slug: 'lampu-depan-ke70',
+        category: 'Eksterior',
+        discountPercent: 0,
+      }),
+      product({
+        id: 'p-by-sku',
+        sku: 'NG-BRK-01',
+        partNumber: '04465-12010',
+        name: 'Kampas Rem Depan',
+        price: 150000,
+        stock: 10,
+        image: '/logo.png',
+        images: '["/logo.png"]',
+        slug: 'kampas-rem-depan',
+        category: 'Kaki-Kaki & Rem',
+        discountPercent: 0,
+      }),
+    ];
+
+    const csvText = [
+      'id,sku,partNumber,name,category,price,stock,condition,image',
+      'p-existing-id,NG-EXT-001,,Lampu Depan KE70,Eksterior,325000,6,New,',
+      ',NG-BRK-01,04465-12010,Kampas Rem Depan,Rem,160000,15,New,',
+      ',NG-NEW-003,81510-12160,Sein Bumper AE86,Eksterior,420000,3,NOS,',
+      ',NG-NEW-003,,Duplikat SKU di CSV,Eksterior,100000,1,New,',
+      ',NG-BAD-IMG,,Foto Bahaya,Eksterior,100000,1,New,javascript:alert(1)',
+    ].join('\n');
+
+    // Dry run preview
+    db.product.findMany.mockResolvedValueOnce(existing);
+    const previewRes = await request(app)
+      .post('/api/admin/products/import-csv')
+      .set(adminCookie)
+      .send({ csvText, filename: '../katalog.csv', mode: 'upsert', dryRun: true })
+      .expect(200);
+
+    expect(previewRes.body.dryRun).toBe(true);
+    expect(previewRes.body.summary).toEqual({
+      totalRows: 5,
+      validRows: 3,
+      createCount: 1,
+      updateCount: 2,
+      errorCount: 2,
+    });
+    expect(previewRes.body.rows[3].action).toBe('error');
+    expect(previewRes.body.rows[3].message).toMatch(/duplikat/i);
+    expect(previewRes.body.rows[4].action).toBe('error');
+    expect(previewRes.body.rows[4].message).toMatch(/URL foto tidak valid/i);
+    expect(db.product.create).not.toHaveBeenCalled();
+    expect(db.product.update).not.toHaveBeenCalled();
+    expect(db.cSVImportLog.create).not.toHaveBeenCalled();
+
+    // Commit upsert
+    db.product.findMany.mockResolvedValueOnce(existing);
+    db.cSVImportLog.create.mockResolvedValueOnce({ id: 'log-1' });
+    db.product.update.mockResolvedValue({});
+    db.product.create.mockResolvedValue({});
+    db.cSVImportLog.update.mockResolvedValue({});
+
+    const commitRes = await request(app)
+      .post('/api/admin/products/import-csv')
+      .set(adminCookie)
+      .send({ csvText, filename: '../katalog.csv', mode: 'upsert', dryRun: false })
+      .expect(200);
+
+    expect(commitRes.body).toMatchObject({
+      dryRun: false,
+      logId: 'log-1',
+      status: 'COMPLETED',
+      totalRows: 5,
+      createdCount: 1,
+      updatedCount: 2,
+      successRows: 3,
+      failedRows: 2,
+    });
+    expect(db.cSVImportLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ filename: 'katalog.csv', status: 'PROCESSING', totalRows: 5 }),
+    });
+
+    // Update by ID migrated SKU and cleared partNumber while preserving existing R2 images
+    const firstUpdate = db.product.update.mock.calls[0][0];
+    expect(firstUpdate.where).toEqual({ id: 'p-existing-id' });
+    expect(firstUpdate.data).toMatchObject({ sku: 'NG-EXT-001', partNumber: '-', price: 325000, stock: 6 });
+    expect(firstUpdate.data.image).toBeUndefined();
+    expect(firstUpdate.data.images).toBeUndefined();
+
+    // Update by SKU normalized category alias ("Rem" -> "Kaki-Kaki & Rem")
+    const secondUpdate = db.product.update.mock.calls[1][0];
+    expect(secondUpdate.where).toEqual({ id: 'p-by-sku' });
+    expect(secondUpdate.data).toMatchObject({ category: 'Kaki-Kaki & Rem', price: 160000, stock: 15 });
+
+    // Create new product defaulted safe placeholder image
+    const createCall = db.product.create.mock.calls[0][0].data;
+    expect(createCall).toMatchObject({
+      sku: 'NG-NEW-003',
+      partNumber: '81510-12160',
+      name: 'Sein Bumper AE86',
+      price: 420000,
+      stock: 3,
+      condition: 'NOS',
+      image: '/logo.png',
+    });
+
+    expect(db.cSVImportLog.update).toHaveBeenCalledWith({
+      where: { id: 'log-1' },
+      data: expect.objectContaining({ status: 'COMPLETED', successRows: 3, failedRows: 2 }),
+    });
+  });
+
+  it('supports stock_price mode and rejects >500 CSV rows', async () => {
+    const existing = [
+      product({ id: 'p-sp-1', sku: 'NG-SP-01', name: 'Original Name', price: 100000, stock: 5, discountPercent: 0, image: '/orig.png', images: '["/orig.png"]' }),
+    ];
+    const csvText = [
+      'sku;harga;stok;diskon;nama',
+      'NG-SP-01;Rp 125.000;20;15%;Should Not Overwrite Name',
+      'NG-UNKNOWN;50000;10;0;',
+    ].join('\n');
+
+    db.product.findMany.mockResolvedValueOnce(existing);
+    db.cSVImportLog.create.mockResolvedValueOnce({ id: 'log-sp' });
+    db.product.update.mockResolvedValue({});
+    db.cSVImportLog.update.mockResolvedValue({});
+
+    const res = await request(app)
+      .post('/api/admin/products/import-csv')
+      .set(adminCookie)
+      .send({ csvText, filename: 'stok.csv', mode: 'stock_price', dryRun: false })
+      .expect(200);
+
+    expect(res.body).toMatchObject({
+      updatedCount: 1,
+      createdCount: 0,
+      failedRows: 1,
+      status: 'COMPLETED',
+    });
+    expect(db.product.update).toHaveBeenCalledWith({
+      where: { id: 'p-sp-1' },
+      data: { price: 125000, stock: 20, discountPercent: 15 },
+    });
+
+    // Reject >500 rows with 400
+    const overLimitCsv = ['sku,stock', ...Array.from({ length: 501 }, (_, i) => `NG-${i},5`)].join('\n');
+    await request(app)
+      .post('/api/admin/products/import-csv')
+      .set(adminCookie)
+      .send({ csvText: overLimitCsv, mode: 'stock_price', dryRun: true })
+      .expect(400);
+  });
+
+  it('returns latest parsed CSV import logs from GET /api/admin/products/import-logs', async () => {
+    const now = new Date('2027-01-01T10:00:00.000Z');
+    db.cSVImportLog.findMany.mockResolvedValueOnce([
+      {
+        id: 'log-1',
+        filename: 'katalog.csv',
+        status: 'COMPLETED',
+        totalRows: 10,
+        successRows: 9,
+        failedRows: 1,
+        errors: JSON.stringify([{ rowNumber: 4, sku: 'NG-DUP', message: 'SKU duplikat.' }]),
+        createdAt: now,
+        completedAt: now,
+      },
+    ]);
+
+    const res = await request(app)
+      .get('/api/admin/products/import-logs')
+      .set(adminCookie)
+      .expect('Cache-Control', 'no-store')
+      .expect(200);
+
+    expect(res.body).toEqual([
+      {
+        id: 'log-1',
+        filename: 'katalog.csv',
+        status: 'COMPLETED',
+        totalRows: 10,
+        successRows: 9,
+        failedRows: 1,
+        errors: [{ rowNumber: 4, sku: 'NG-DUP', message: 'SKU duplikat.' }],
+        createdAt: '2027-01-01T10:00:00.000Z',
+        completedAt: '2027-01-01T10:00:00.000Z',
+      },
+    ]);
+  });
+
+  it('never leaks internal sku into Product.slug, blocks backslash image URLs, reports unknownHeaders/deltas, and handles intra-CSV SKU reassignment', async () => {
+    // 1. POST /api/products never derives slug from internal sku
+    db.product.create.mockImplementationOnce(async ({ data }: any) => ({ id: 'p-slug-1', ...data }));
+    const created = await request(app)
+      .post('/api/products')
+      .set(adminCookie)
+      .send({
+        name: 'Karet Pintu KE70',
+        price: 180000,
+        category: 'Eksterior',
+        image: '/logo.png',
+        sku: 'SECRET-SKU-99',
+        partNumber: '',
+      })
+      .expect(201);
+    expect(created.body.slug).toBe('karet-pintu-ke70');
+    expect(String(created.body.slug).toLowerCase()).not.toContain('secret-sku-99');
+
+    // Backslash relative image URL rejected on POST /api/products
+    await request(app)
+      .post('/api/products')
+      .set(adminCookie)
+      .send({
+        name: 'Karet Pintu KE70',
+        price: 180000,
+        category: 'Eksterior',
+        image: '/\\evil.com/x.jpg',
+      })
+      .expect(400);
+
+    // 2. CSV dry-run reports unknownHeaders & previousPrice/previousStock deltas, and commit never leaks sku into slug
+    const existing = [
+      product({
+        id: 'p-1',
+        sku: 'OLD-SKU',
+        partNumber: '',
+        name: 'Spion KE70',
+        price: 100000,
+        stock: 3,
+        image: '/logo.png',
+        images: '["/logo.png"]',
+        slug: 'spion-ke70',
+        category: 'Eksterior',
+        discountPercent: 0,
+      }),
+      product({
+        id: 'p-2',
+        sku: 'OTHER-SKU',
+        partNumber: '',
+        name: 'Handle Pintu KE70',
+        price: 75000,
+        stock: 5,
+        image: '/logo.png',
+        images: '["/logo.png"]',
+        slug: 'handle-pintu-ke70',
+        category: 'Eksterior',
+        discountPercent: 0,
+      }),
+    ];
+
+    const csvText = [
+      'id,sku,part_numbr,name,category,price,stock,image',
+      'p-1,,ignored,Spion KE70,Eksterior,120000,5,https://cdn.example/spion.webp',
+      'p-2,OLD-SKU,ignored,Handle Pintu KE70,Eksterior,75000,8,',
+      ',SECRET-SKU-99,ignored,Karet Bagasi AE86,Eksterior,210000,4,',
+    ].join('\n');
+
+    db.product.findMany.mockResolvedValueOnce(existing);
+    const preview = await request(app)
+      .post('/api/admin/products/import-csv')
+      .set(adminCookie)
+      .send({ csvText, filename: '..', mode: 'upsert', dryRun: true })
+      .expect(200);
+
+    expect(preview.body.unknownHeaders).toEqual(['part_numbr']);
+    expect(preview.body.summary).toEqual({
+      totalRows: 3,
+      validRows: 3,
+      createCount: 1,
+      updateCount: 2,
+      errorCount: 0,
+    });
+    expect(preview.body.rows[0]).toMatchObject({
+      action: 'update',
+      previousPrice: 100000,
+      price: 120000,
+      previousStock: 3,
+      stock: 5,
+    });
+
+    db.product.findMany.mockResolvedValueOnce(existing);
+    db.cSVImportLog.create.mockResolvedValueOnce({ id: 'log-regress' });
+    db.product.update.mockClear();
+    db.product.create.mockClear();
+    db.product.update.mockResolvedValue({});
+    db.product.create.mockResolvedValue({});
+    db.cSVImportLog.update.mockResolvedValue({});
+
+    await request(app)
+      .post('/api/admin/products/import-csv')
+      .set(adminCookie)
+      .send({ csvText, filename: '..', mode: 'upsert', dryRun: false })
+      .expect(200);
+
+    // Dot-name sanitized to fallback 'import.csv'
+    expect(db.cSVImportLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ filename: 'import.csv' }),
+    });
+    // Replacing default '/logo.png' drops placeholder from images array
+    expect(db.product.update.mock.calls[0][0].data).toMatchObject({
+      sku: null,
+      image: 'https://cdn.example/spion.webp',
+      images: JSON.stringify(['https://cdn.example/spion.webp']),
+    });
+    // Reassigned SKU 'OLD-SKU' succeeded on second row
+    expect(db.product.update.mock.calls[1][0].data).toMatchObject({ sku: 'OLD-SKU', stock: 8 });
+    // Created product slug does NOT contain secret-sku-99
+    const createdCsvData = db.product.create.mock.calls[0][0].data;
+    expect(createdCsvData.sku).toBe('SECRET-SKU-99');
+    expect(createdCsvData.slug).toBe('karet-bagasi-ae86');
+    expect(String(createdCsvData.slug).toLowerCase()).not.toContain('secret-sku-99');
   });
 });

@@ -117,14 +117,36 @@ export async function catalogPage(db: PrismaClient, filters: Filters) {
   return { items: items.map(formatProduct), total, pages, page };
 }
 
-export function formatProduct<T extends { image?: string; images: string }>(p: T) {
-  const parsed: unknown = p.images ? JSON.parse(p.images) : [];
-  const images = Array.isArray(parsed)
+function normalizeProductImages(imagesRaw: string) {
+  let parsed: unknown = [];
+  if (imagesRaw) {
+    try {
+      parsed = JSON.parse(imagesRaw);
+    } catch {
+      parsed = [];
+    }
+  }
+  return Array.isArray(parsed)
     ? parsed.map(item => (typeof item === 'string' ? toStorefrontImageUrl(item) : item))
     : [];
+}
+
+/** Public storefront formatter — ALWAYS strips internal admin-only `sku`. */
+export function formatProduct<T extends { image?: string; images: string; sku?: string | null }>(p: T) {
+  const { sku: _internalSku, ...publicProduct } = p;
+  return {
+    ...publicProduct,
+    ...(typeof p.image === 'string' && { image: toStorefrontImageUrl(p.image) }),
+    images: normalizeProductImages(p.images),
+  };
+}
+
+/** Admin-only formatter — retains internal `sku` alongside normalized media URLs. */
+export function formatAdminProduct<T extends { image?: string; images: string; sku?: string | null }>(p: T) {
   return {
     ...p,
+    sku: p.sku ?? null,
     ...(typeof p.image === 'string' && { image: toStorefrontImageUrl(p.image) }),
-    images,
+    images: normalizeProductImages(p.images),
   };
 }

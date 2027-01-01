@@ -1,5 +1,6 @@
 import { WHATSAPP_NUMBER } from './whatsapp.js';
 import { DEFAULT_IDR_PER_USD, idrToUsd } from './locale.js';
+import { hasRealPartNumber } from './product-csv.js';
 
 export interface InternationalCountry {
   code: string;
@@ -161,7 +162,7 @@ export function buildInternationalQuoteLinks(payload: InternationalQuotePayload)
 
   const itemLines = payload.items.map(
     (item, idx) =>
-      `${idx + 1}. ${sanitizeQuoteField(item.name, 70)} (${sanitizeQuoteField(item.partNumber || 'N/A', 30)}) x${item.quantity} — Rp ${(item.unitPriceIdr * item.quantity).toLocaleString('id-ID')}`,
+      `${idx + 1}. ${sanitizeQuoteField(item.name, 70)}${hasRealPartNumber(item.partNumber) ? ` (${sanitizeQuoteField(item.partNumber, 30)})` : ''} x${item.quantity} — Rp ${(item.unitPriceIdr * item.quantity).toLocaleString('id-ID')}`,
   );
 
   const lines = [

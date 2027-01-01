@@ -18,6 +18,7 @@ export const db: any = {
   adminLoginLimit: model(),
   review: { ...model(), aggregate: vi.fn(), upsert: vi.fn() },
   featureSuggestion: model(),
+  cSVImportLog: model(),
   $executeRaw: vi.fn(),
   $queryRaw: vi.fn(),
   $transaction: vi.fn((fn: any) => fn(db)),
@@ -30,6 +31,6 @@ export const resetToken = (userId = 'u1') => sign({ userId, purpose: 'password-r
 export const bearer = (t: string) => ({ Authorization: `Bearer ${t}` });
 
 export const product = (over: object = {}) => ({
-  id: 'p1', name: 'Kampas Rem', price: 100000, discountPercent: 0, stock: 5, weight: 500,
+  id: 'p1', sku: null, name: 'Kampas Rem', price: 100000, discountPercent: 0, stock: 5, weight: 500,
   partNumber: '04465', category: 'Rem', images: '[]', ...over,
 });

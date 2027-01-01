@@ -3,6 +3,8 @@ export type ProductCondition = 'New' | 'Used' | 'NOS';
 export interface Product {
   id: string;
   slug?: string | null;
+  /** Internal admin-only inventory code — never expose to storefront buyers. */
+  sku?: string | null;
   name: string;
   price: number;
   description: string;
@@ -114,4 +116,69 @@ export interface PartRequest {
   status: 'pending' | 'planned' | 'in stock' | 'discontinued';
   createdAt: string;
   updatedAt: string;
+}
+
+export type CsvImportMode = 'upsert' | 'stock_price';
+
+export interface CsvImportRowPreview {
+  rowNumber: number;
+  action: 'create' | 'update' | 'error';
+  id?: string;
+  sku?: string | null;
+  partNumber?: string;
+  name?: string;
+  price?: number;
+  previousPrice?: number;
+  stock?: number;
+  previousStock?: number;
+  discountPercent?: number;
+  message: string;
+  errors?: string[];
+}
+
+export interface CsvImportPreviewResponse {
+  dryRun: true;
+  mode: CsvImportMode;
+  unknownHeaders: string[];
+  summary: {
+    totalRows: number;
+    validRows: number;
+    createCount: number;
+    updateCount: number;
+    errorCount: number;
+  };
+  rows: CsvImportRowPreview[];
+}
+
+export interface CsvImportCommitResponse {
+  dryRun: false;
+  logId: string;
+  status: 'COMPLETED' | 'FAILED';
+  mode: CsvImportMode;
+  totalRows: number;
+  createdCount: number;
+  updatedCount: number;
+  successRows: number;
+  failedRows: number;
+  errors: Array<{
+    rowNumber: number;
+    sku?: string | null;
+    message: string;
+  }>;
+}
+
+export interface CsvImportLogEntry {
+  id: string;
+  filename: string;
+  status: string;
+  totalRows: number;
+  successRows: number;
+  failedRows: number;
+  errors: Array<{
+    rowNumber?: number;
+    sku?: string | null;
+    message: string;
+  }>;
+  createdAt: string;
+  completedAt: string | null;
 }

@@ -1,6 +1,7 @@
 import { catalogCategory, catalogUrl } from './lib/catalog-url';
 import { leaveProduct } from './lib/leave-product';
 import { productPath } from './lib/product-url';
+import { hasRealPartNumber } from './lib/product-csv';
 import { toStorefrontImageUrl } from './lib/media-url';
 import logoMark from './assets/logo-mark.png';
 import React, { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
@@ -655,13 +656,17 @@ export default function App() {
     });
     const isAdmin = activeTab === 'admin';
     const single = activeTab === 'catalog' && detailId;
-    const url = isAdmin ? '/api/products' : single ? '/api/catalog/product/' + encodeURIComponent(detailId)
+    const url = isAdmin ? '/api/admin/products' : single ? '/api/catalog/product/' + encodeURIComponent(detailId)
       : '/api/catalog' + (wishlistBody ? '/wishlist' : '') + '?' + params;
     setCatalogError(false);
     const timer = window.setTimeout(async () => {
       try {
         const response = await fetch(url, wishlistBody
           ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: wishlistBody, signal } : { signal });
+        if (isAdmin && response.status === 401) {
+          if (!signal.aborted) clearAdminView();
+          return;
+        }
         if (!response.ok) throw new Error();
         const data = await response.json();
         if (signal.aborted) return;
@@ -1630,6 +1635,9 @@ export default function App() {
                   onUpdateProduct={handleUpdateProduct}
                   onDeleteProduct={handleDeleteProduct}
                   onUpdateOrderStatus={handleUpdateOrderStatus}
+                  onRefreshProducts={() => { void fetchCatalog(); }}
+                  isLoadingProducts={loadedTab !== 'admin'}
+                  productsLoadError={catalogError}
                 />
               ) : (
                 <div className="text-center py-20 font-mono text-xs text-red-500 bg-white border border-slate-200 rounded-2xl max-w-md mx-auto p-6 shadow-sm">
@@ -1685,9 +1693,11 @@ export default function App() {
   }}
                               />
                               <div className="min-w-0">
-                                <span className="px-1.5 py-0.5 bg-red-50 text-[9px] font-mono font-bold text-brand border border-red-100 rounded">
-                                  Part: {item.product?.partNumber || '-'}
-                                </span>
+                                {hasRealPartNumber(item.product?.partNumber) && (
+                                  <span className="px-1.5 py-0.5 bg-red-50 text-[9px] font-mono font-bold text-brand border border-red-100 rounded">
+                                    Part: {item.product.partNumber}
+                                  </span>
+                                )}
                                 <h4 className="font-bold text-slate-900 text-sm mt-1 font-sans line-clamp-1">{item.product?.name || 'Produk tidak tersedia'}</h4>
                                 <p className="text-[11px] font-mono text-slate-500 mt-0.5">Berat: {(item.product?.weight ?? 0)} gram • Sisa Stok: {(item.product?.stock ?? 0)}</p>
                               </div>

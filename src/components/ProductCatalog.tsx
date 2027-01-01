@@ -1,4 +1,5 @@
 import { productPath } from '../lib/product-url';
+import { hasRealPartNumber } from '../lib/product-csv';
 import { getUnitPrice } from '../lib/pricing';
 import React, { useRef, useState, useEffect } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
@@ -206,7 +207,9 @@ const ProductCard = React.memo(function ProductCard({
         )}
       </div>
       <div className="flex flex-col gap-1.5 p-3 flex-1">
-        <span className="text-[11px] text-slate-600 font-mono truncate">{p.partNumber}</span>
+        {hasRealPartNumber(p.partNumber) && (
+          <span className="text-[11px] text-slate-600 font-mono truncate">{p.partNumber}</span>
+        )}
         <h3 className="font-bold text-slate-900 text-sm leading-snug line-clamp-2 group-hover:text-brand transition-colors"><a href={productPath(p)} onClick={e => onProductLinkClick(p, e)}>{p.name}</a></h3>
         {p.compatibility && <p className="text-[10px] text-slate-500 truncate">{p.compatibility}</p>}
         <div className="mt-auto pt-2 border-t border-slate-100">
@@ -573,7 +576,9 @@ export default function ProductCatalog({
                   <ConditionBadge condition={dp.condition} />
                 </div>
                 <h1 className="text-lg sm:text-xl font-bold text-slate-900 leading-snug">{dp.name}</h1>
-                <p className="text-xs text-slate-400 font-mono mt-1">Part No: <span className="text-slate-700 font-semibold">{dp.partNumber}</span></p>
+                {hasRealPartNumber(dp.partNumber) && (
+                  <p className="text-xs text-slate-400 font-mono mt-1">Part No: <span className="text-slate-700 font-semibold">{dp.partNumber}</span></p>
+                )}
               </div>
 
               <div className="border-y border-slate-100 py-4">
@@ -612,7 +617,7 @@ export default function ProductCatalog({
                 <a
                   href={whatsappLink(
                     isEn
-                      ? `Hi NakulaGarage, will "${dp.name}" (Part No: ${dp.partNumber}) fit my vehicle, and can you quote shipping?\n\nModel:\nYear:\nDestination Country:`
+                      ? `Hi NakulaGarage, will "${dp.name}"${hasRealPartNumber(dp.partNumber) ? ` (Part No: ${dp.partNumber})` : ''} fit my vehicle, and can you quote shipping?\n\nModel:\nYear:\nDestination Country:`
                       : `Halo NakulaGarage, apakah part "${dp.name}" cocok untuk kendaraan saya?\n\nModel:\nTahun:\nVarian:`,
                   )}
                   target="_blank"
@@ -654,7 +659,7 @@ export default function ProductCatalog({
                   <Star className="w-4 h-4 text-brand" /> {isEn ? 'Specifications' : 'Spesifikasi'}</h2>
                 <div className="space-y-2 text-xs">
                   {[
-                    ['Part Number', dp.partNumber],
+                    ['Part Number', hasRealPartNumber(dp.partNumber) ? dp.partNumber : '-'],
                     [isEn ? 'Condition' : 'Kondisi', formatCondition(dp.condition)],
                     [isEn ? 'Weight' : 'Berat', dp.weight ? `${dp.weight} g` : '-'],
                     [isEn ? 'Dimensions' : 'Dimensi', dp.length && dp.width && dp.height ? `${dp.length} × ${dp.width} × ${dp.height} cm` : '-'],
@@ -785,8 +790,8 @@ export default function ProductCatalog({
               className="mt-3.5 max-w-xl text-sm leading-relaxed text-slate-700 sm:text-[15px]"
             >
               {isEn
-                ? 'New, NOS, and curated used parts for Toyota, Honda, Daihatsu, Suzuki, Mitsubishi, Nissan, and European cars. Every listing displays exact part numbers, condition, and real photos — shipped across Indonesia and worldwide.'
-                : 'Tersedia part baru, NOS, dan copotan untuk Toyota, Honda, Daihatsu, Suzuki, Mitsubishi, Nissan, sampai mobil Eropa. Tiap produk mencantumkan nomor part, kondisi, dan foto aslinya.'}
+                ? 'New, NOS, and curated used parts for Toyota, Honda, Daihatsu, Suzuki, Mitsubishi, Nissan, and European cars. Every listing displays condition and real photos, with OEM part numbers where available — shipped across Indonesia and worldwide.'
+                : 'Tersedia part baru, NOS, dan copotan untuk Toyota, Honda, Daihatsu, Suzuki, Mitsubishi, Nissan, sampai mobil Eropa. Tiap produk mencantumkan kondisi, foto asli, serta part number OEM jika tersedia.'}
             </motion.p>
           </div>
 

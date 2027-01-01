@@ -2,7 +2,7 @@ import { sendEmail } from './send-email.js';
 import { customerLogin, clearCustomerCookie, sessionHash } from './customer-session.js';
 import { betterAuthPilot, handleBetterAuth, prisma, socialProviders } from './better-auth-pilot.js';
 import { fromNodeHeaders } from 'better-auth/node';
-import { catalogPage, clearCategoryCache, formatProduct, suggestCatalog, type CatalogSort } from './catalog-page.js';
+import { catalogPage, clearCategoryCache, formatAdminProduct, formatProduct, suggestCatalog, type CatalogSort } from './catalog-page.js';
 import { S3Client, PutObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3';
 import { SAFE_MEDIA_FILENAME, toStorefrontImageUrl } from './src/lib/media-url.js';
 import crypto from 'crypto'; // Untuk membuat nama file unik
@@ -16,7 +16,16 @@ import jwt from 'jsonwebtoken';
 import cors from 'cors'; // DITAMBAHKAN: Mengimpor CORS
 import helmet from 'helmet';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
-import { OrderStatus, Order, SalesMetrics } from './src/types.js';
+import { OrderStatus, Order, SalesMetrics, type CsvImportMode, type CsvImportRowPreview } from './src/types.js';
+import {
+  MAX_CSV_BYTES,
+  hasRealPartNumber,
+  isValidCsvImageUrl,
+  normalizeCsvCategory,
+  normalizeCsvCondition,
+  parseCsvInteger,
+  parseCsvText,
+} from './src/lib/product-csv.js';
 import { calculateSubtotal, getUnitPrice } from './src/lib/pricing.js';
 import { isValidInternationalPhone, isValidPhone, normalizeInternationalPhone, normalizePhone } from './src/lib/phone.js';
 import {
@@ -159,7 +168,8 @@ app.all([
   '/api/auth/google/finish',
 ], (_req, res) => res.status(410).json({ error: 'Login Google sekarang ditangani oleh Better Auth.' }));
 
-// KEAMANAN: Membatasi request body
+// KEAMANAN: Membatasi request body (CSV impor dibatasi 3MB JSON agar payload CSV 2MB + escaping tetap valid sebelum cek MAX_CSV_BYTES)
+app.use('/api/admin/products/import-csv', express.json({ limit: '3mb' }));
 app.use(express.json({ limit: '2mb' }));
 app.use(express.urlencoded({ limit: '2mb', extended: true }));
 
@@ -306,6 +316,9 @@ const sharedLimit = async (req: express.Request, res: express.Response, next: ex
 
 const limitAdminLogin: express.RequestHandler = (req, res, next) =>
   sharedLimit(req, res, next, 'admin', ADMIN_LOGIN_LIMIT);
+
+const adminCsvLimiter: express.RequestHandler = (req, res, next) =>
+  sharedLimit(req, res, next, 'admin-csv', 30);
 
 const adminTokenHash = (token: string) => crypto.createHash('sha256').update(token).digest('hex');
 const readAdminCookie = (req: express.Request) =>
@@ -797,10 +810,72 @@ app.get('/api/products', async (req, res) => {
   }
 });
 
+app.get('/api/admin/products', authenticateAdmin, async (_req, res) => {
+  try {
+    await expireLocalReservations();
+    const products = await prisma.product.findMany({ orderBy: { createdAt: 'desc' } });
+    res.json(products.map(formatAdminProduct));
+  } catch (error) {
+    console.error('Error fetching admin products:', error);
+    res.status(500).json({ error: 'Gagal memuat daftar produk admin.' });
+  }
+});
+
 const VALID_CONDITIONS = ['New', 'Used', 'NOS'];
+const CONTROL_CHAR_PATTERN = /[\x00-\x1f\x7f]/;
+const DESC_CONTROL_CHAR_PATTERN = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/;
+
+function productUniqueConflictMessage(error: Prisma.PrismaClientKnownRequestError): string {
+  const target = Array.isArray(error.meta?.target) ? error.meta.target.join(',') : String(error.meta?.target ?? '');
+  if (target.toLowerCase().includes('slug')) {
+    return 'Slug produk sudah digunakan oleh produk lain.';
+  }
+  return 'SKU sudah digunakan oleh produk lain.';
+}
+
+function parseOptionalSkuInput(value: unknown): { ok: true; value: string | null | undefined } | { ok: false; error: string } {
+  if (value === undefined) return { ok: true, value: undefined };
+  if (value === null) return { ok: true, value: null };
+  if (typeof value !== 'string') return { ok: false, error: 'Format SKU tidak valid.' };
+  if (CONTROL_CHAR_PATTERN.test(value)) return { ok: false, error: 'SKU tidak boleh mengandung karakter kontrol.' };
+  const trimmed = value.trim();
+  if (trimmed.length > 100) return { ok: false, error: 'SKU maksimal 100 karakter.' };
+  return { ok: true, value: trimmed || null };
+}
+
+function parseOptionalPartNumberInput(value: unknown): { ok: true; value: string | undefined } | { ok: false; error: string } {
+  if (value === undefined) return { ok: true, value: undefined };
+  if (value === null) return { ok: true, value: '-' };
+  if (typeof value !== 'string') return { ok: false, error: 'Format part number tidak valid.' };
+  if (CONTROL_CHAR_PATTERN.test(value)) return { ok: false, error: 'Part number tidak boleh mengandung karakter kontrol.' };
+  const trimmed = value.trim();
+  if (trimmed.length > 100) return { ok: false, error: 'Part number maksimal 100 karakter.' };
+  return { ok: true, value: !trimmed || /^n\/a$/i.test(trimmed) ? '-' : trimmed };
+}
+
+function sanitizeCsvFilename(raw: unknown): string {
+  if (typeof raw !== 'string') return 'import.csv';
+  const base = path.posix
+    .basename(raw.replace(/\\/g, '/'))
+    .replace(/[\x00-\x1f\x7f]/g, '')
+    .trim();
+  if (!base || base === '.' || base === '..') return 'import.csv';
+  return base.slice(0, 255);
+}
+
+function parseStoredImages(raw: string): string[] {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((u): u is string => typeof u === 'string' && u.length > 0) : [];
+  } catch {
+    return [];
+  }
+}
 
 function isValidImageUrl(value: unknown): value is string {
   if (typeof value !== 'string' || !value || value.length > 500) return false;
+  if (CONTROL_CHAR_PATTERN.test(value) || value.includes('\\')) return false;
   if (value.startsWith('/') && !value.startsWith('//')) return true;
   if (!URL.canParse(value)) return false;
   return new URL(value).protocol === 'https:';
@@ -825,7 +900,7 @@ function readProductFitment(body: Record<string, unknown>) {
 }
 
 app.post('/api/products', authenticateAdmin, async (req, res) => {
-  const { name, price, description, image, images, category, partNumber, stock, weight, length, width, height, condition, discountPercent, isFeatured } = req.body;
+  const { name, price, description, image, images, category, sku, partNumber, stock, weight, length, width, height, condition, discountPercent, isFeatured } = req.body;
   if (typeof name !== 'string' || !name.trim() || name.trim().length > 255
     || price === undefined || price === null || price === ''
     || typeof category !== 'string' || !category.trim() || category.trim().length > 100) {
@@ -834,8 +909,13 @@ app.post('/api/products', authenticateAdmin, async (req, res) => {
   if (description !== undefined && (typeof description !== 'string' || description.length > 10_000)) {
     return res.status(400).json({ error: 'Deskripsi maksimal 10.000 karakter.' });
   }
-  if (partNumber !== undefined && (typeof partNumber !== 'string' || partNumber.trim().length > 100)) {
-    return res.status(400).json({ error: 'Part number maksimal 100 karakter.' });
+  const parsedSku = parseOptionalSkuInput(sku);
+  if (!parsedSku.ok) {
+    return res.status(400).json({ error: parsedSku.error });
+  }
+  const parsedPartNumber = parseOptionalPartNumberInput(partNumber);
+  if (!parsedPartNumber.ok) {
+    return res.status(400).json({ error: parsedPartNumber.error });
   }
   const cleanPrice = Number(price);
   if (!Number.isSafeInteger(cleanPrice) || cleanPrice <= 0 || cleanPrice > 2_147_483_647) {
@@ -861,16 +941,17 @@ app.post('/api/products', authenticateAdmin, async (req, res) => {
     if (imageList.length > 9 || !imageList.every(isValidImageUrl) || (image !== undefined && !isValidImageUrl(image))) {
       return res.status(400).json({ error: 'URL foto tidak valid. Gunakan HTTPS atau upload lewat /api/upload.' });
     }
-    const cleanPartNumber = typeof partNumber === 'string' && partNumber.trim()
-      ? partNumber.trim()
-      : 'NG-' + crypto.randomBytes(4).toString('hex').toUpperCase();
-    const baseSlug = slugifyProduct(name.trim(), cleanPartNumber) || 'part';
+    const cleanSku = parsedSku.value ?? null;
+    const cleanPartNumber = parsedPartNumber.value ?? '-';
+    // Never derive public URL slugs from internal admin-only SKU.
+    const baseSlug = slugifyProduct(name.trim(), hasRealPartNumber(cleanPartNumber) ? cleanPartNumber : null) || 'part';
     const existingSlug = await prisma.product.findUnique({ where: { slug: baseSlug }, select: { id: true } });
     const slug = existingSlug ? `${baseSlug}-${crypto.randomBytes(2).toString('hex')}` : baseSlug;
 
     const newProduct = await prisma.product.create({
       data: {
         slug,
+        sku: cleanSku,
         name: name.trim(),
         price: cleanPrice,
         description: typeof description === 'string' ? description : '',
@@ -892,10 +973,10 @@ app.post('/api/products', authenticateAdmin, async (req, res) => {
       }
     });
     clearCategoryCache();
-    res.status(201).json(formatProduct(newProduct));
+    res.status(201).json(formatAdminProduct(newProduct));
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-      return res.status(409).json({ error: 'Part number sudah digunakan oleh produk lain.' });
+      return res.status(409).json({ error: productUniqueConflictMessage(error) });
     }
     console.error('Error creating product:', error);
     res.status(500).json({ error: 'Gagal menambahkan produk ke database.' });
@@ -904,7 +985,7 @@ app.post('/api/products', authenticateAdmin, async (req, res) => {
 
 app.put('/api/products/:id', authenticateAdmin, async (req, res) => {
   const { id } = req.params;
-  const { name, price, description, image, images, category, partNumber, stock, weight, length, width, height, condition, discountPercent, isFeatured } = req.body;
+  const { name, price, description, image, images, category, sku, partNumber, stock, weight, length, width, height, condition, discountPercent, isFeatured } = req.body;
   if (name !== undefined && (typeof name !== 'string' || !name.trim() || name.trim().length > 255)) {
     return res.status(400).json({ error: 'Nama produk wajib diisi (maks 255 karakter).' });
   }
@@ -914,8 +995,13 @@ app.put('/api/products/:id', authenticateAdmin, async (req, res) => {
   if (description !== undefined && (typeof description !== 'string' || description.length > 10_000)) {
     return res.status(400).json({ error: 'Deskripsi maksimal 10.000 karakter.' });
   }
-  if (partNumber !== undefined && (typeof partNumber !== 'string' || !partNumber.trim() || partNumber.trim().length > 100)) {
-    return res.status(400).json({ error: 'Part number wajib diisi (maks 100 karakter).' });
+  const parsedSku = parseOptionalSkuInput(sku);
+  if (!parsedSku.ok) {
+    return res.status(400).json({ error: parsedSku.error });
+  }
+  const parsedPartNumber = parseOptionalPartNumberInput(partNumber);
+  if (!parsedPartNumber.ok) {
+    return res.status(400).json({ error: parsedPartNumber.error });
   }
   if (image !== undefined && !isValidImageUrl(image)) {
     return res.status(400).json({ error: 'URL foto tidak valid. Gunakan HTTPS atau upload lewat /api/upload.' });
@@ -954,13 +1040,14 @@ app.put('/api/products/:id', authenticateAdmin, async (req, res) => {
     const updatedProduct = await prisma.product.update({
       where: { id, ...(stock !== undefined && { stock: req.body.previousStock }) },
       data: {
+        sku: parsedSku.value,
         name: name !== undefined ? name.trim() : undefined,
         price: cleanPrice,
         description,
         image,
         images: images !== undefined ? JSON.stringify(images) : undefined,
         category: category !== undefined ? category.trim() : undefined,
-        partNumber: partNumber !== undefined ? partNumber.trim() : undefined,
+        partNumber: parsedPartNumber.value,
         compatibility: fitment.compatibility,
         fitmentYears: fitment.fitmentYears === '' ? null : fitment.fitmentYears,
         fitmentVariant: fitment.fitmentVariant === '' ? null : fitment.fitmentVariant,
@@ -975,16 +1062,614 @@ app.put('/api/products/:id', authenticateAdmin, async (req, res) => {
       }
     });
     clearCategoryCache();
-    res.json(formatProduct(updatedProduct));
+    res.json(formatAdminProduct(updatedProduct));
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
       return res.status(409).json({ error: 'Stok berubah. Muat ulang produk sebelum menyimpan.' });
     }
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-      return res.status(409).json({ error: 'Part number sudah digunakan oleh produk lain.' });
+      return res.status(409).json({ error: productUniqueConflictMessage(error) });
     }
     console.error('Error updating product:', error);
     res.status(500).json({ error: 'Gagal mengedit produk di database.' });
+  }
+});
+
+app.post('/api/admin/products/import-csv', authenticateAdmin, adminCsvLimiter, async (req, res) => {
+  const { csvText, filename, mode = 'upsert', dryRun = false } = req.body ?? {};
+  if (typeof csvText !== 'string' || !csvText.trim()) {
+    return res.status(400).json({ error: 'Konten CSV wajib diisi.' });
+  }
+  if (csvText.includes('\0') || Buffer.byteLength(csvText, 'utf8') > MAX_CSV_BYTES) {
+    return res.status(400).json({ error: 'File CSV tidak valid atau melebihi batas maksimal 2 MB.' });
+  }
+  if (mode !== 'upsert' && mode !== 'stock_price') {
+    return res.status(400).json({ error: 'Mode impor CSV harus "upsert" atau "stock_price".' });
+  }
+  if (typeof dryRun !== 'boolean') {
+    return res.status(400).json({ error: 'Parameter dryRun harus bernilai boolean.' });
+  }
+
+  const importMode: CsvImportMode = mode;
+  const safeFilename = sanitizeCsvFilename(filename);
+  const parsed = parseCsvText(csvText);
+  if (!parsed.ok) {
+    return res.status(400).json({ error: parsed.error });
+  }
+  if (parsed.rows.length === 0) {
+    return res.status(400).json({ error: 'File CSV tidak memiliki baris data produk.' });
+  }
+
+  const presentCols = new Set(parsed.headers);
+  if (importMode === 'stock_price') {
+    if (!presentCols.has('sku') && !presentCols.has('id')) {
+      return res.status(400).json({ error: 'Mode update stok & harga memerlukan kolom "sku" atau "id".' });
+    }
+    if (!presentCols.has('stock') && !presentCols.has('price') && !presentCols.has('discountPercent')) {
+      return res.status(400).json({ error: 'Mode update stok & harga memerlukan minimal satu kolom "stock", "price", atau "discountPercent".' });
+    }
+  }
+
+  try {
+    const existingProducts = await prisma.product.findMany({
+      select: {
+        id: true,
+        sku: true,
+        partNumber: true,
+        name: true,
+        price: true,
+        stock: true,
+        image: true,
+        images: true,
+        slug: true,
+        category: true,
+        discountPercent: true,
+      },
+    });
+
+    type ExistingProductRow = (typeof existingProducts)[number];
+    const byId = new Map<string, ExistingProductRow>(existingProducts.map(p => [p.id, p]));
+    const bySku = new Map<string, ExistingProductRow>();
+    for (const p of existingProducts) {
+      if (p.sku && p.sku.trim()) {
+        bySku.set(p.sku.trim().toLowerCase(), p);
+      }
+    }
+    const usedSlugs = new Set<string>(existingProducts.map(p => p.slug).filter((s): s is string => Boolean(s)));
+    const seenCsvSkus = new Set<string>();
+    const seenCsvIds = new Set<string>();
+
+    type PlannedRow =
+      | { preview: CsvImportRowPreview; action: 'error'; errors: string[] }
+      | { preview: CsvImportRowPreview; action: 'create'; createData: Prisma.ProductCreateInput }
+      | { preview: CsvImportRowPreview; action: 'update'; targetId: string; updateData: Prisma.ProductUpdateInput };
+
+    const plannedRows: PlannedRow[] = [];
+
+    for (const row of parsed.rows) {
+      const { rowNumber, values } = row;
+      const errors: string[] = [];
+
+      const rawId = (values.id ?? '').trim();
+      const rawSku = (values.sku ?? '').trim();
+
+      if (rawId) {
+        if (rawId.length > 191 || CONTROL_CHAR_PATTERN.test(rawId)) {
+          errors.push('Format ID produk tidak valid.');
+        } else if (seenCsvIds.has(rawId)) {
+          errors.push(`ID produk "${rawId}" duplikat di dalam file CSV.`);
+        } else {
+          seenCsvIds.add(rawId);
+        }
+      }
+
+      if (rawSku) {
+        if (rawSku.length > 100 || CONTROL_CHAR_PATTERN.test(rawSku)) {
+          errors.push('SKU maksimal 100 karakter dan tanpa karakter kontrol.');
+        } else {
+          const normSku = rawSku.toLowerCase();
+          if (seenCsvSkus.has(normSku)) {
+            errors.push(`SKU "${rawSku}" duplikat di dalam file CSV.`);
+          } else {
+            seenCsvSkus.add(normSku);
+          }
+        }
+      }
+
+      const normSku = rawSku && rawSku.length <= 100 && !CONTROL_CHAR_PATTERN.test(rawSku)
+        ? rawSku.toLowerCase()
+        : '';
+
+      // Matching order: (1) explicit id, else (2) normalized sku
+      let matched: ExistingProductRow | undefined;
+      if (rawId) {
+        matched = byId.get(rawId);
+        if (!matched) {
+          errors.push(`ID produk "${rawId}" tidak ditemukan di katalog.`);
+        }
+      } else if (normSku) {
+        matched = bySku.get(normSku);
+      }
+
+      // Check SKU collision against another product in DB
+      if (normSku) {
+        const skuOwner = bySku.get(normSku);
+        if (skuOwner && (!matched || skuOwner.id !== matched.id)) {
+          errors.push('SKU sudah digunakan oleh produk lain.');
+        }
+      }
+
+      if (importMode === 'stock_price') {
+        if (!matched && !rawId) {
+          errors.push('SKU atau ID tidak ditemukan di katalog.');
+        }
+
+        const updateData: Prisma.ProductUpdateInput = {};
+        const changeNotes: string[] = [];
+
+        const rawPrice = (values.price ?? '').trim();
+        if (presentCols.has('price') && rawPrice !== '') {
+          const pVal = parseCsvInteger(rawPrice, { min: 1, max: 2_147_483_647, allowCurrency: true });
+          if (pVal === null) {
+            errors.push('Harga harus berupa bilangan bulat positif dalam Rupiah.');
+          } else {
+            updateData.price = pVal;
+            changeNotes.push(`Harga Rp ${pVal.toLocaleString('id-ID')}`);
+          }
+        }
+
+        const rawStock = (values.stock ?? '').trim();
+        if (presentCols.has('stock') && rawStock !== '') {
+          const sVal = parseCsvInteger(rawStock, { min: 0, max: 1_000_000 });
+          if (sVal === null) {
+            errors.push('Stok harus berupa bilangan bulat 0–1.000.000.');
+          } else {
+            updateData.stock = sVal;
+            changeNotes.push(`Stok ${sVal}`);
+          }
+        }
+
+        const rawDiscount = (values.discountPercent ?? '').trim();
+        if (presentCols.has('discountPercent') && rawDiscount !== '') {
+          const dVal = parseCsvInteger(rawDiscount, { min: 0, max: 100, allowPercent: true });
+          if (dVal === null) {
+            errors.push('Diskon harus berupa bilangan bulat 0–100.');
+          } else {
+            updateData.discountPercent = dVal;
+            changeNotes.push(`Diskon ${dVal}%`);
+          }
+        }
+
+        if (changeNotes.length === 0 && errors.length === 0) {
+          errors.push('Isi minimal salah satu kolom harga, stok, atau diskon.');
+        }
+
+        if (errors.length > 0 || !matched) {
+          plannedRows.push({
+            action: 'error',
+            errors,
+            preview: {
+              rowNumber,
+              action: 'error',
+              id: matched?.id ?? (rawId || undefined),
+              sku: rawSku || matched?.sku || null,
+              partNumber: matched?.partNumber,
+              name: matched?.name,
+              price: typeof updateData.price === 'number' ? updateData.price : matched?.price,
+              stock: typeof updateData.stock === 'number' ? updateData.stock : matched?.stock,
+              discountPercent: typeof updateData.discountPercent === 'number' ? updateData.discountPercent : matched?.discountPercent,
+              message: errors.join(' '),
+              errors,
+            },
+          });
+        } else {
+          plannedRows.push({
+            action: 'update',
+            targetId: matched.id,
+            updateData,
+            preview: {
+              rowNumber,
+              action: 'update',
+              id: matched.id,
+              sku: matched.sku ?? (rawSku || null),
+              partNumber: matched.partNumber,
+              name: matched.name,
+              price: typeof updateData.price === 'number' ? updateData.price : matched.price,
+              previousPrice: matched.price,
+              stock: typeof updateData.stock === 'number' ? updateData.stock : matched.stock,
+              previousStock: matched.stock,
+              discountPercent: typeof updateData.discountPercent === 'number' ? updateData.discountPercent : matched.discountPercent,
+              message: `Perbarui: ${changeNotes.join(', ')}`,
+            },
+          });
+        }
+        continue;
+      }
+
+      // Mode 'upsert'
+      const rawPartNumber = (values.partNumber ?? '').trim();
+      const normalizedPartNumber = rawPartNumber && !/^n\/a$/i.test(rawPartNumber) ? rawPartNumber : '-';
+      const rawName = (values.name ?? '').trim();
+      const rawCategory = (values.category ?? '').trim();
+      const rawPrice = (values.price ?? '').trim();
+      const rawStock = (values.stock ?? '').trim();
+      const rawCondition = (values.condition ?? '').trim();
+      const rawDiscount = (values.discountPercent ?? '').trim();
+      const rawWeight = (values.weight ?? '').trim();
+      const rawLength = (values.length ?? '').trim();
+      const rawWidth = (values.width ?? '').trim();
+      const rawHeight = (values.height ?? '').trim();
+      const rawCompatibility = (values.compatibility ?? '').trim();
+      const rawFitmentYears = (values.fitmentYears ?? '').trim();
+      const rawFitmentVariant = (values.fitmentVariant ?? '').trim();
+      const rawDescription = values.description ?? '';
+      const rawImage = (values.image ?? '').trim();
+
+      if (rawPartNumber && (rawPartNumber.length > 100 || CONTROL_CHAR_PATTERN.test(rawPartNumber))) {
+        errors.push('Part number maksimal 100 karakter dan tanpa karakter kontrol.');
+      }
+      if (rawName && (rawName.length > 255 || CONTROL_CHAR_PATTERN.test(rawName))) {
+        errors.push('Nama produk maksimal 255 karakter dan tanpa karakter kontrol.');
+      }
+      if (rawCompatibility && (rawCompatibility.length > 255 || CONTROL_CHAR_PATTERN.test(rawCompatibility))) {
+        errors.push('Kecocokan kendaraan maksimal 255 karakter.');
+      }
+      if (rawFitmentYears && (rawFitmentYears.length > 64 || CONTROL_CHAR_PATTERN.test(rawFitmentYears))) {
+        errors.push('Tahun kendaraan maksimal 64 karakter.');
+      }
+      if (rawFitmentVariant && (rawFitmentVariant.length > 120 || CONTROL_CHAR_PATTERN.test(rawFitmentVariant))) {
+        errors.push('Varian kendaraan maksimal 120 karakter.');
+      }
+      if (rawDescription && (rawDescription.length > 10_000 || DESC_CONTROL_CHAR_PATTERN.test(rawDescription))) {
+        errors.push('Deskripsi maksimal 10.000 karakter dan tanpa karakter kontrol.');
+      }
+
+      const parsedCategory = rawCategory ? normalizeCsvCategory(rawCategory) : null;
+      if (rawCategory && !parsedCategory) {
+        errors.push('Kategori tidak valid (maks 100 karakter).');
+      }
+      const parsedPrice = rawPrice ? parseCsvInteger(rawPrice, { min: 1, max: 2_147_483_647, allowCurrency: true }) : null;
+      if (rawPrice && parsedPrice === null) {
+        errors.push('Harga harus berupa bilangan bulat positif dalam Rupiah.');
+      }
+      const parsedStock = rawStock ? parseCsvInteger(rawStock, { min: 0, max: 1_000_000 }) : null;
+      if (rawStock && parsedStock === null) {
+        errors.push('Stok harus berupa bilangan bulat 0–1.000.000.');
+      }
+      const parsedCondition = rawCondition ? normalizeCsvCondition(rawCondition) : null;
+      if (rawCondition && !parsedCondition) {
+        errors.push('Kondisi barang harus New/Baru, Used/Bekas, atau NOS.');
+      }
+      const parsedDiscount = rawDiscount ? parseCsvInteger(rawDiscount, { min: 0, max: 100, allowPercent: true }) : null;
+      if (rawDiscount && parsedDiscount === null) {
+        errors.push('Diskon harus berupa bilangan bulat 0–100.');
+      }
+      const parsedWeight = rawWeight ? parseCsvInteger(rawWeight, { min: 0, max: 500_000 }) : null;
+      if (rawWeight && parsedWeight === null) {
+        errors.push('Berat harus berupa bilangan bulat 0–500.000 gram.');
+      }
+      const parsedLength = rawLength ? parseCsvInteger(rawLength, { min: 0, max: 10_000 }) : null;
+      if (rawLength && parsedLength === null) {
+        errors.push('Panjang harus berupa bilangan bulat 0–10.000 cm.');
+      }
+      const parsedWidth = rawWidth ? parseCsvInteger(rawWidth, { min: 0, max: 10_000 }) : null;
+      if (rawWidth && parsedWidth === null) {
+        errors.push('Lebar harus berupa bilangan bulat 0–10.000 cm.');
+      }
+      const parsedHeight = rawHeight ? parseCsvInteger(rawHeight, { min: 0, max: 10_000 }) : null;
+      if (rawHeight && parsedHeight === null) {
+        errors.push('Tinggi harus berupa bilangan bulat 0–10.000 cm.');
+      }
+      if (rawImage && !isValidCsvImageUrl(rawImage)) {
+        errors.push('URL foto tidak valid. Gunakan path relatif "/" atau URL HTTPS.');
+      }
+
+      if (matched) {
+        const updateData: Prisma.ProductUpdateInput = {};
+        if (presentCols.has('sku')) updateData.sku = rawSku || null;
+        if (presentCols.has('partNumber')) updateData.partNumber = normalizedPartNumber;
+        if (presentCols.has('name') && rawName) updateData.name = rawName;
+        if (presentCols.has('category') && parsedCategory) updateData.category = parsedCategory;
+        if (presentCols.has('price') && parsedPrice !== null) updateData.price = parsedPrice;
+        if (presentCols.has('stock') && parsedStock !== null) updateData.stock = parsedStock;
+        if (presentCols.has('condition') && parsedCondition) updateData.condition = parsedCondition;
+        if (presentCols.has('discountPercent') && parsedDiscount !== null) updateData.discountPercent = parsedDiscount;
+        if (presentCols.has('weight') && parsedWeight !== null) updateData.weight = parsedWeight;
+        if (presentCols.has('length') && parsedLength !== null) updateData.length = parsedLength;
+        if (presentCols.has('width') && parsedWidth !== null) updateData.width = parsedWidth;
+        if (presentCols.has('height') && parsedHeight !== null) updateData.height = parsedHeight;
+        if (presentCols.has('compatibility') && rawCompatibility) updateData.compatibility = rawCompatibility;
+        if (presentCols.has('fitmentYears') && rawFitmentYears) updateData.fitmentYears = rawFitmentYears;
+        if (presentCols.has('fitmentVariant') && rawFitmentVariant) updateData.fitmentVariant = rawFitmentVariant;
+        if (presentCols.has('description') && rawDescription.trim()) updateData.description = rawDescription;
+        // Preserve existing uploaded photos when image cell is blank or unchanged after storefront URL rewrite.
+        if (presentCols.has('image') && rawImage && rawImage !== matched.image && rawImage !== toStorefrontImageUrl(matched.image)) {
+          const existingImgs = parseStoredImages(matched.images);
+          const filteredExisting = existingImgs.filter(
+            u => u !== rawImage && toStorefrontImageUrl(u) !== rawImage && (rawImage === '/logo.png' || u !== '/logo.png'),
+          );
+          const nextImgs = [rawImage, ...filteredExisting].slice(0, 9);
+          updateData.image = rawImage;
+          updateData.images = JSON.stringify(nextImgs);
+        }
+
+        if (errors.length > 0) {
+          plannedRows.push({
+            action: 'error',
+            errors,
+            preview: {
+              rowNumber,
+              action: 'error',
+              id: matched.id,
+              sku: rawSku || matched.sku || null,
+              partNumber: presentCols.has('partNumber') ? normalizedPartNumber : matched.partNumber,
+              name: rawName || matched.name,
+              price: parsedPrice ?? matched.price,
+              stock: parsedStock ?? matched.stock,
+              discountPercent: parsedDiscount ?? matched.discountPercent,
+              message: errors.join(' '),
+              errors,
+            },
+          });
+        } else {
+          // Keep in-memory SKU ownership synced so sequential SKU releases/reassignments within one CSV succeed.
+          if (presentCols.has('sku')) {
+            const oldNormSku = matched.sku?.trim().toLowerCase() ?? '';
+            if (oldNormSku && bySku.get(oldNormSku)?.id === matched.id && oldNormSku !== normSku) {
+              bySku.delete(oldNormSku);
+            }
+            if (normSku) {
+              bySku.set(normSku, matched);
+            }
+          }
+          const matchReason = rawId ? 'cocok ID' : 'cocok SKU';
+          plannedRows.push({
+            action: 'update',
+            targetId: matched.id,
+            updateData,
+            preview: {
+              rowNumber,
+              action: 'update',
+              id: matched.id,
+              sku: presentCols.has('sku') ? (rawSku || null) : (matched.sku ?? null),
+              partNumber: presentCols.has('partNumber') ? normalizedPartNumber : matched.partNumber,
+              name: rawName || matched.name,
+              price: parsedPrice ?? matched.price,
+              previousPrice: matched.price,
+              stock: parsedStock ?? matched.stock,
+              previousStock: matched.stock,
+              discountPercent: parsedDiscount ?? matched.discountPercent,
+              message: `Perbarui produk (${matchReason})`,
+            },
+          });
+        }
+      } else {
+        // Create new product (only when no unknown ID error was supplied)
+        if (!rawId) {
+          if (!rawName) errors.push('Nama produk wajib diisi untuk produk baru.');
+          if (parsedPrice === null) errors.push('Harga wajib diisi dengan bilangan bulat positif.');
+          if (!parsedCategory) errors.push('Kategori wajib diisi untuk produk baru.');
+          if (parsedStock === null) errors.push('Stok wajib diisi (0 atau lebih).');
+        }
+
+        if (errors.length > 0) {
+          plannedRows.push({
+            action: 'error',
+            errors,
+            preview: {
+              rowNumber,
+              action: 'error',
+              id: rawId || undefined,
+              sku: rawSku || null,
+              partNumber: normalizedPartNumber,
+              name: rawName || undefined,
+              price: parsedPrice ?? undefined,
+              stock: parsedStock ?? undefined,
+              discountPercent: parsedDiscount ?? undefined,
+              message: errors.join(' '),
+              errors,
+            },
+          });
+        } else {
+          const cleanImage = rawImage || '/logo.png';
+          // Never derive public URL slugs from internal admin-only SKU.
+          const baseSlug = slugifyProduct(rawName, hasRealPartNumber(normalizedPartNumber) ? normalizedPartNumber : null) || 'part';
+          let slug = baseSlug;
+          while (usedSlugs.has(slug)) {
+            slug = `${baseSlug}-${crypto.randomBytes(3).toString('hex')}`;
+          }
+          usedSlugs.add(slug);
+
+          plannedRows.push({
+            action: 'create',
+            createData: {
+              slug,
+              sku: rawSku || null,
+              name: rawName,
+              price: parsedPrice!,
+              description: rawDescription,
+              image: cleanImage,
+              images: JSON.stringify([cleanImage]),
+              category: parsedCategory!,
+              partNumber: normalizedPartNumber,
+              compatibility: rawCompatibility,
+              fitmentYears: rawFitmentYears || null,
+              fitmentVariant: rawFitmentVariant || null,
+              stock: parsedStock!,
+              weight: parsedWeight ?? 500,
+              length: parsedLength ?? 0,
+              width: parsedWidth ?? 0,
+              height: parsedHeight ?? 0,
+              condition: parsedCondition ?? 'New',
+              discountPercent: parsedDiscount ?? 0,
+            },
+            preview: {
+              rowNumber,
+              action: 'create',
+              sku: rawSku || null,
+              partNumber: normalizedPartNumber,
+              name: rawName,
+              price: parsedPrice!,
+              stock: parsedStock!,
+              discountPercent: parsedDiscount ?? 0,
+              message: 'Tambah produk baru',
+            },
+          });
+        }
+      }
+    }
+
+    const createCount = plannedRows.filter(r => r.action === 'create').length;
+    const updateCount = plannedRows.filter(r => r.action === 'update').length;
+    const errorCount = plannedRows.filter(r => r.action === 'error').length;
+
+    if (dryRun) {
+      return res.json({
+        dryRun: true,
+        mode: importMode,
+        unknownHeaders: parsed.unknownHeaders,
+        summary: {
+          totalRows: plannedRows.length,
+          validRows: createCount + updateCount,
+          createCount,
+          updateCount,
+          errorCount,
+        },
+        rows: plannedRows.map(r => r.preview),
+      });
+    }
+
+    const log = await prisma.cSVImportLog.create({
+      data: {
+        filename: safeFilename,
+        status: 'PROCESSING',
+        totalRows: plannedRows.length,
+        successRows: 0,
+        failedRows: 0,
+      },
+    });
+
+    let createdCount = 0;
+    let updatedCount = 0;
+    const rowErrors: Array<{ rowNumber: number; sku?: string | null; message: string }> = [];
+
+    for (const plan of plannedRows) {
+      if (plan.action === 'error') {
+        rowErrors.push({
+          rowNumber: plan.preview.rowNumber,
+          sku: plan.preview.sku ?? null,
+          message: plan.errors.join(' '),
+        });
+        continue;
+      }
+
+      try {
+        if (plan.action === 'create') {
+          await prisma.product.create({ data: plan.createData });
+          createdCount++;
+        } else {
+          if (Object.keys(plan.updateData).length > 0) {
+            await prisma.product.update({ where: { id: plan.targetId }, data: plan.updateData });
+          }
+          updatedCount++;
+        }
+      } catch (err) {
+        if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+          rowErrors.push({
+            rowNumber: plan.preview.rowNumber,
+            sku: plan.preview.sku ?? null,
+            message: productUniqueConflictMessage(err),
+          });
+        } else if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2025') {
+          rowErrors.push({
+            rowNumber: plan.preview.rowNumber,
+            sku: plan.preview.sku ?? null,
+            message: 'Produk tidak ditemukan saat menyimpan perubahan.',
+          });
+        } else {
+          rowErrors.push({
+            rowNumber: plan.preview.rowNumber,
+            sku: plan.preview.sku ?? null,
+            message: 'Gagal menyimpan baris ke database.',
+          });
+        }
+      }
+    }
+
+    const successRows = createdCount + updatedCount;
+    const failedRows = rowErrors.length;
+    const finalStatus: 'COMPLETED' | 'FAILED' = successRows === 0 && failedRows > 0 ? 'FAILED' : 'COMPLETED';
+    const cappedErrors = rowErrors.slice(0, 100);
+
+    await prisma.cSVImportLog.update({
+      where: { id: log.id },
+      data: {
+        status: finalStatus,
+        successRows,
+        failedRows,
+        errors: JSON.stringify(cappedErrors),
+        completedAt: new Date(),
+      },
+    });
+
+    clearCategoryCache();
+
+    return res.json({
+      dryRun: false,
+      logId: log.id,
+      status: finalStatus,
+      mode: importMode,
+      totalRows: plannedRows.length,
+      createdCount,
+      updatedCount,
+      successRows,
+      failedRows,
+      errors: cappedErrors,
+    });
+  } catch (error) {
+    console.error('Error processing CSV import:', error);
+    return res.status(500).json({ error: 'Gagal memproses impor CSV produk.' });
+  }
+});
+
+app.get('/api/admin/products/import-logs', authenticateAdmin, async (_req, res) => {
+  try {
+    const logs = await prisma.cSVImportLog.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: 15,
+    });
+    res.json(
+      logs.map(log => {
+        let parsedErrors: Array<{ rowNumber?: number; sku?: string | null; message: string }> = [];
+        if (log.errors) {
+          try {
+            const raw: unknown = JSON.parse(log.errors);
+            if (Array.isArray(raw)) {
+              parsedErrors = raw.filter(
+                (item): item is { rowNumber?: number; sku?: string | null; message: string } =>
+                  !!item && typeof item === 'object' && typeof (item as { message?: unknown }).message === 'string',
+              );
+            }
+          } catch {
+            parsedErrors = [];
+          }
+        }
+        return {
+          id: log.id,
+          filename: log.filename,
+          status: log.status,
+          totalRows: log.totalRows,
+          successRows: log.successRows,
+          failedRows: log.failedRows,
+          errors: parsedErrors,
+          createdAt: log.createdAt.toISOString(),
+          completedAt: log.completedAt ? log.completedAt.toISOString() : null,
+        };
+      }),
+    );
+  } catch (error) {
+    console.error('Error fetching CSV import logs:', error);
+    res.status(500).json({ error: 'Gagal memuat riwayat impor CSV.' });
   }
 });
 
@@ -1364,7 +2049,7 @@ app.post('/api/shipping/international-quote', requireStoreOrigin, strictLimiter,
       const rowsHtml = quoteItems
         .map(
           (i) =>
-            `<tr><td style="padding:6px;font-size:13px">${escapeHtml(i.name)} (${escapeHtml(i.partNumber || 'N/A')})</td><td style="padding:6px;font-size:13px;text-align:center">x${i.quantity}</td><td style="padding:6px;font-size:13px;text-align:right">Rp ${(i.unitPriceIdr * i.quantity).toLocaleString('id-ID')}</td></tr>`,
+            `<tr><td style="padding:6px;font-size:13px">${escapeHtml(i.name)}${hasRealPartNumber(i.partNumber) ? ` (${escapeHtml(i.partNumber)})` : ''}</td><td style="padding:6px;font-size:13px;text-align:center">x${i.quantity}</td><td style="padding:6px;font-size:13px;text-align:right">Rp ${(i.unitPriceIdr * i.quantity).toLocaleString('id-ID')}</td></tr>`,
         )
         .join('');
       const summaryHtml = `<div style="font-family:'Segoe UI',Arial,sans-serif;max-width:560px;margin:auto;background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:24px">`
@@ -1635,7 +2320,7 @@ app.post('/api/orders', requireStoreOrigin, strictLimiter, readCustomerSession, 
     // ORDER CONFIRMATION EMAIL (via Resend)
     // ==========================================
     const orderItemsHtml = orderItems
-      .map((item) => `<tr><td style="padding:6px;font-size:13px">${escapeHtml(item.product.name)} (${escapeHtml(item.product.partNumber || 'N/A')})</td><td style="padding:6px;font-size:13px;text-align:center">x${item.quantity}</td><td style="padding:6px;font-size:13px;text-align:right">Rp ${item.product.price.toLocaleString('id-ID')}</td></tr>`)
+      .map((item) => `<tr><td style="padding:6px;font-size:13px">${escapeHtml(item.product.name)}${hasRealPartNumber(item.product.partNumber) ? ` (${escapeHtml(item.product.partNumber)})` : ''}</td><td style="padding:6px;font-size:13px;text-align:center">x${item.quantity}</td><td style="padding:6px;font-size:13px;text-align:right">Rp ${item.product.price.toLocaleString('id-ID')}</td></tr>`)
       .join('');
     const totalItems = orderItems.reduce((s, i) => s + i.quantity, 0);
 

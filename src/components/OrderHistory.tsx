@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Package, Clock, ChevronDown, MapPin } from 'lucide-react';
 import { Order } from '../types';
+import { hasRealPartNumber } from '../lib/product-csv';
 import PaymentStatus from './PaymentStatus';
 
 const orderStatusLabel: Record<Order['status'], string> = {
@@ -195,7 +196,9 @@ export default function OrderHistory({ isMember, defaultEmail = '', guestOrderTo
                         <div key={idx} className="bg-white border border-slate-200 rounded-lg p-3 flex justify-between items-center text-xs">
                           <div className="space-y-0.5">
                             <h4 className="font-bold text-slate-800 font-sans">{item.product.name}</h4>
-                            <p className="text-[10px] text-slate-400 font-mono">Part No: {item.product.partNumber} • Qty: {item.quantity} unit</p>
+                            <p className="text-[10px] text-slate-400 font-mono">
+                              {hasRealPartNumber(item.product.partNumber) ? `Part No: ${item.product.partNumber} • ` : ''}Qty: {item.quantity} unit
+                            </p>
                           </div>
                           <span className="font-mono font-bold text-slate-700">
                             Rp {((item.product?.price ?? 0) * item.quantity).toLocaleString('id-ID')}
