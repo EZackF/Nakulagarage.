@@ -3,14 +3,18 @@ import { getUnitPrice } from '../lib/pricing';
 import React, { useRef, useState, useEffect } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
-  Package, ArrowLeft, Plus, Minus, Heart, ChevronLeft, ChevronRight, ChevronDown, CheckCircle,
+  Package, ArrowLeft, ArrowRight, Plus, Minus, Heart, ChevronLeft, ChevronRight, ChevronDown, CheckCircle,
   Search, Star, AlertCircle, MessageSquare, X, Send,
+  Camera, ShieldCheck, Globe, BadgeCheck, Truck, RotateCcw, HelpCircle,
 } from 'lucide-react';
 import { Product, ProductReview } from '../types';
 import { MODEL_PHOTOS, modelPhotoSrc } from '../data/modelPhotos';
 import { resolveCategoryId } from '../lib/categoryFilter';
 import { whatsappLink } from '../lib/whatsapp';
-import { STORE_FAQS } from '../data/faq';
+import type { PolicyTabId } from '../data/policies';
+import { useLocale } from '../lib/LocaleContext';
+import bannerPromoNosImg from '../assets/banner-promo-nos.webp';
+import bannerClassicWorldwideImg from '../assets/banner-classic-worldwide.webp';
 import SearchBar from './SearchBar';
 
 interface ProductCatalogProps {
@@ -48,6 +52,8 @@ interface ProductCatalogProps {
   catalogSort?: 'newest' | 'price_asc' | 'price_desc' | 'discount_desc';
   setCatalogSort?: (val: 'newest' | 'price_asc' | 'price_desc' | 'discount_desc') => void;
   activeProductId?: string | null;
+  onOpenPolicy?: (tab: PolicyTabId) => void;
+  onOpenFaq?: () => void;
 }
 
 /** Slider "Popular Models": setiap item memilih filter merek + model dari src/data/carBrands.ts */
@@ -79,16 +85,36 @@ const FALLBACK_IMG = 'data:image/svg+xml;base64,' + btoa(
 );
 
 const HERO_SPEC_ROTATION = [
-  { group: 'Mesin & Transmisi', detail: 'Gasket, timing belt, pompa air, filter, dan kopling.' },
-  { group: 'Rem, Kaki-Kaki & Suspensi', detail: 'Kampas rem, piringan cakram, shockbreaker, dan bearing roda.' },
-  { group: 'Kelistrikan & Pengapian', detail: 'Koil, busi, alternator, relay, dan sensor.' },
-  { group: 'Bodi, Lampu & Pelumas', detail: 'Lampu depan, grille, karet pintu, oli mesin, dan coolant.' },
+  {
+    group: 'Mesin & Transmisi',
+    detail: 'Gasket, timing belt, pompa air, filter, dan kopling.',
+    groupEn: 'Engine & Transmission',
+    detailEn: 'Gaskets, timing belts, water pumps, filters, and clutches.',
+  },
+  {
+    group: 'Rem, Kaki-Kaki & Suspensi',
+    detail: 'Kampas rem, piringan cakram, shockbreaker, dan bearing roda.',
+    groupEn: 'Brakes, Chassis & Suspension',
+    detailEn: 'Brake pads, rotors, shock absorbers, and wheel bearings.',
+  },
+  {
+    group: 'Kelistrikan & Pengapian',
+    detail: 'Koil, busi, alternator, relay, dan sensor.',
+    groupEn: 'Electrical & Ignition',
+    detailEn: 'Ignition coils, spark plugs, alternators, relays, and sensors.',
+  },
+  {
+    group: 'Bodi, Lampu & Pelumas',
+    detail: 'Lampu depan, grille, karet pintu, oli mesin, dan coolant.',
+    groupEn: 'Body, Lighting & Maintenance',
+    detailEn: 'Headlamps, grilles, weatherstrips, trims, and lubricants.',
+  },
 ] as const;
 
 function ConditionBadge({ condition }: { condition: string }) {
+  const { formatCondition } = useLocale();
   const styles: Record<string, string> = { New: 'badge-new', Used: 'badge-used', NOS: 'badge-nos' };
-  const labels: Record<string, string> = { New: 'Baru', Used: 'Bekas', NOS: 'NOS' };
-  return <span className={styles[condition] || 'badge-new'}>{labels[condition] || condition}</span>;
+  return <span className={styles[condition] || 'badge-new'}>{formatCondition(condition)}</span>;
 }
 
 function StockDot({ stock }: { stock: number }) {
@@ -97,6 +123,7 @@ function StockDot({ stock }: { stock: number }) {
 }
 
 function HeroStockRotator({ reduceMotion }: { reduceMotion: boolean }) {
+  const { isEn } = useLocale();
   const [heroSlide, setHeroSlide] = useState(0);
 
   useEffect(() => {
@@ -107,21 +134,23 @@ function HeroStockRotator({ reduceMotion }: { reduceMotion: boolean }) {
     return () => window.clearInterval(timer);
   }, [reduceMotion]);
 
+  const activeSpec = HERO_SPEC_ROTATION[heroSlide];
+
   return (
     <div className="mt-3 min-h-[4.25rem]">
       <AnimatePresence mode="wait" initial={false}>
         <motion.div
-          key={heroSlide}
+          key={`${heroSlide}-${isEn ? 'en' : 'id'}`}
           initial={reduceMotion ? false : { opacity: 0, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
           exit={reduceMotion ? undefined : { opacity: 0, y: -6 }}
           transition={{ duration: 0.26, ease: 'easeOut' }}
         >
           <p className="text-base font-bold tracking-tight text-white sm:text-lg">
-            {HERO_SPEC_ROTATION[heroSlide].group}
+            {isEn ? activeSpec.groupEn : activeSpec.group}
           </p>
           <p className="mt-1 text-xs leading-relaxed text-white/70 sm:text-[13px]">
-            {HERO_SPEC_ROTATION[heroSlide].detail}
+            {isEn ? activeSpec.detailEn : activeSpec.detail}
           </p>
         </motion.div>
       </AnimatePresence>
@@ -150,6 +179,7 @@ const ProductCard = React.memo(function ProductCard({
   onToggleFavorite,
   onAddToCart,
 }: ProductCardProps) {
+  const { isEn, formatPrice } = useLocale();
   return (
     <motion.div
       onClick={() => onOpenDetail(p)}
@@ -165,13 +195,13 @@ const ProductCard = React.memo(function ProductCard({
         <div className="absolute top-2 left-2 z-10"><ConditionBadge condition={p.condition} /></div>
         {p.discountPercent > 0 && <span className="absolute top-2 right-2 z-10 badge-discount">-{p.discountPercent}%</span>}
         <button onClick={(e) => onToggleFavorite(p.id, e)}
-          aria-label={isFav ? 'Hapus dari wishlist' : 'Tambah ke wishlist'}
+          aria-label={isFav ? (isEn ? 'Remove from wishlist' : 'Hapus dari wishlist') : (isEn ? 'Add to wishlist' : 'Tambah ke wishlist')}
           className="button-feedback reveal-on-hover absolute bottom-2 right-2 z-10 p-2 sm:p-1.5 rounded-full bg-white/95 border border-slate-200 hover:bg-white hover:text-brand cursor-pointer">
           <Heart className={`w-3.5 h-3.5 ${isFav ? 'fill-brand text-brand' : 'text-slate-500'}`} />
         </button>
         {p.stock <= 0 && (
           <div className="absolute inset-0 bg-slate-900/40 flex items-center justify-center">
-            <span className="bg-white text-slate-800 text-[10px] font-bold px-3 py-1 rounded-full shadow-sm">HABIS</span>
+            <span className="bg-white text-slate-800 text-[10px] font-bold px-3 py-1 rounded-full shadow-sm">{isEn ? 'SOLD OUT' : 'HABIS'}</span>
           </div>
         )}
       </div>
@@ -182,20 +212,188 @@ const ProductCard = React.memo(function ProductCard({
         <div className="mt-auto pt-2 border-t border-slate-100">
           {p.discountPercent > 0 ? (
             <div className="flex items-baseline gap-1.5 flex-wrap">
-              <span className="price-current text-sm">Rp {getUnitPrice(p, false).toLocaleString('id-ID')}</span>
-              <span className="price-original">Rp {(p.price ?? 0).toLocaleString('id-ID')}</span>
+              <span className="price-current text-sm">{formatPrice(getUnitPrice(p, false))}</span>
+              <span className="price-original">{formatPrice(p.price ?? 0)}</span>
             </div>
           ) : (
-            <span className="price-current text-sm">Rp {(p.price ?? 0).toLocaleString('id-ID')}</span>
+            <span className="price-current text-sm">{formatPrice(p.price ?? 0)}</span>
           )}
         </div>
         <button onClick={(e) => { e.stopPropagation(); if (p.stock > 0) onAddToCart(p, 1); }}
           disabled={p.stock <= 0}
           className="btn-primary w-full min-h-10 px-2 text-xs mt-1 disabled:bg-slate-100 disabled:hover:bg-slate-100 disabled:text-slate-400 disabled:border disabled:border-slate-200 disabled:shadow-none disabled:cursor-not-allowed">
-          {p.stock <= 0 ? 'Stok Habis' : '+ Keranjang'}
+          {p.stock <= 0 ? (isEn ? 'Out of Stock' : 'Stok Habis') : (isEn ? '+ Add to Cart' : '+ Keranjang')}
         </button>
       </div>
     </motion.div>
+  );
+});
+
+const EditorialBanners = React.memo(function EditorialBanners({
+  maxDiscount,
+  onSelectPromo,
+  onExploreCatalog,
+}: {
+  maxDiscount: number;
+  onSelectPromo: () => void;
+  onExploreCatalog: () => void;
+}) {
+  const { isEn } = useLocale();
+  const promoHeading = maxDiscount > 0
+    ? (isEn ? `Save up to ${maxDiscount}% — Selected & NOS Parts` : `Hemat hingga ${maxDiscount}% — Part Pilihan & NOS`)
+    : (isEn ? 'Selected OEM & NOS Stock' : 'Stok NOS & Part Pilihan');
+  return (
+    <section
+      aria-label={isEn ? 'Special offers and worldwide shipping highlights' : 'Penawaran spesial dan pengiriman katalog'}
+      className="mb-5 sm:mb-7 grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-5"
+    >
+      {/* Banner Kiri: Promo & NOS */}
+      <article className="group relative flex min-h-[260px] sm:min-h-[300px] md:min-h-[280px] lg:min-h-[320px] md:aspect-[16/10] w-full flex-col justify-end overflow-hidden rounded-2xl border border-[#ded9cd] bg-ink p-5 sm:p-7 lg:p-8 text-left">
+        <img
+          src={bannerPromoNosImg}
+          alt={isEn ? 'Curated classic car NOS and OEM spare parts on NakulaGarage workbench' : 'Koleksi suku cadang mobil klasik NOS dan OEM pilihan di meja bengkel NakulaGarage'}
+          width={1200}
+          height={750}
+          loading="eager"
+          decoding="async"
+          className="absolute inset-0 z-0 h-full w-full object-cover object-center transition-transform duration-200 ease-out group-hover:scale-[1.04] motion-reduce:transition-none motion-reduce:transform-none"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-[1] bg-[linear-gradient(95deg,rgba(20,22,19,0.90)_0%,rgba(20,22,19,0.68)_42%,rgba(20,22,19,0.12)_68%,rgba(20,22,19,0)_100%),linear-gradient(0deg,rgba(20,22,19,0.52)_0%,rgba(20,22,19,0.12)_38%,rgba(20,22,19,0)_70%)]"
+        />
+        <div className="z-10 flex max-w-[min(100%,21rem)] flex-col items-start pr-2">
+          <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-[#f3d1c9]">
+            {isEn ? 'Limited Stock' : 'Penawaran Terbatas'}
+          </p>
+          <h2 className="mt-2 max-w-[17ch] text-balance text-[clamp(1.25rem,2.2vw,1.75rem)] font-extrabold leading-[1.15] tracking-tight text-white">
+            {promoHeading}
+          </h2>
+          <p className="mt-2 max-w-[24ch] sm:max-w-[28ch] text-xs sm:text-[13px] leading-relaxed text-white/90 [text-shadow:0_1px_3px_rgba(0,0,0,0.65)]">
+            {isEn
+              ? 'Curated discounted spares & genuine New Old Stock ready to ship.'
+              : 'Part diskon terpilih & stok New Old Stock siap kirim dari bengkel kami.'}
+          </p>
+          <button
+            type="button"
+            onClick={onSelectPromo}
+            className="mt-4 sm:mt-5 inline-flex min-h-10 items-center gap-2 rounded-full bg-white px-5 py-2 text-xs sm:text-[13px] font-bold text-ink shadow-sm transition-colors duration-200 group-hover:bg-brand-tint group-hover:text-brand focus-visible:!outline-white cursor-pointer after:absolute after:inset-0 after:content-['']"
+          >
+            <span>{isEn ? 'View Deals' : 'Lihat Promo'}</span>
+            <ArrowRight
+              className="h-3.5 w-3.5 shrink-0 transition-transform duration-200 group-hover:translate-x-0.5 motion-reduce:transition-none motion-reduce:transform-none"
+              aria-hidden="true"
+            />
+          </button>
+        </div>
+      </article>
+
+      {/* Banner Kanan: Koleksi Klasik & Worldwide */}
+      <article className="group relative flex min-h-[260px] sm:min-h-[300px] md:min-h-[280px] lg:min-h-[320px] md:aspect-[16/10] w-full flex-col justify-end overflow-hidden rounded-2xl border border-[#ded9cd] bg-ink p-5 sm:p-7 lg:p-8 text-left">
+        <img
+          src={bannerClassicWorldwideImg}
+          alt={isEn ? 'Classic Toyota Land Cruiser FJ40 and Corolla DX KE70 representing NakulaGarage catalog' : 'Toyota Land Cruiser FJ40 dan Corolla DX KE70 klasik sebagai referensi koleksi suku cadang NakulaGarage'}
+          width={1200}
+          height={750}
+          loading="eager"
+          decoding="async"
+          className="absolute inset-0 z-0 h-full w-full object-cover object-[66%_center] transition-transform duration-200 ease-out group-hover:scale-[1.04] motion-reduce:transition-none motion-reduce:transform-none"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-[1] bg-[linear-gradient(95deg,rgba(20,22,19,0.90)_0%,rgba(20,22,19,0.68)_42%,rgba(20,22,19,0.12)_68%,rgba(20,22,19,0)_100%),linear-gradient(0deg,rgba(20,22,19,0.52)_0%,rgba(20,22,19,0.12)_38%,rgba(20,22,19,0)_70%)]"
+        />
+        <div className="z-10 flex max-w-[min(100%,21rem)] flex-col items-start pr-2">
+          <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-[#f3d1c9]">
+            Indonesia &amp; Worldwide
+          </p>
+          <h2 className="mt-2 max-w-[17ch] text-balance text-[clamp(1.25rem,2.2vw,1.75rem)] font-extrabold leading-[1.15] tracking-tight text-white">
+            {isEn ? 'Classic & OEM Parts, Shipped Worldwide' : 'Part Klasik & OEM, Kirim ke Mana Saja'}
+          </h2>
+          <p className="mt-2 max-w-[24ch] sm:max-w-[28ch] text-xs sm:text-[13px] leading-relaxed text-white/90 [text-shadow:0_1px_3px_rgba(0,0,0,0.65)]">
+            {isEn
+              ? 'Authentic spares for Corolla, Land Cruiser FJ40, Kijang, and European cars.'
+              : 'Suku cadang autentik Corolla, Land Cruiser FJ40, Kijang, hingga mobil Eropa.'}
+          </p>
+          <button
+            type="button"
+            onClick={onExploreCatalog}
+            className="mt-4 sm:mt-5 inline-flex min-h-10 items-center gap-2 rounded-full bg-white px-5 py-2 text-xs sm:text-[13px] font-bold text-ink shadow-sm transition-colors duration-200 group-hover:bg-brand-tint group-hover:text-brand focus-visible:!outline-white cursor-pointer after:absolute after:inset-0 after:content-['']"
+          >
+            <span>{isEn ? 'Browse Catalog' : 'Jelajahi Katalog'}</span>
+            <ArrowRight
+              className="h-3.5 w-3.5 shrink-0 transition-transform duration-200 group-hover:translate-x-0.5 motion-reduce:transition-none motion-reduce:transform-none"
+              aria-hidden="true"
+            />
+          </button>
+        </div>
+      </article>
+    </section>
+  );
+});
+
+const VALUE_PROPS = [
+  {
+    icon: Camera,
+    title: 'Foto Asli & Kode OEM',
+    description: 'Real picture tiap sudut & nomor part terverifikasi.',
+    titleEn: 'Real Photos & OEM Codes',
+    descriptionEn: 'Actual multi-angle photos & verified OEM part numbers.',
+  },
+  {
+    icon: ShieldCheck,
+    title: 'Baru, NOS & Copotan',
+    description: 'Kondisi fisik & detail minus dijelaskan transparan.',
+    titleEn: 'New, NOS & Curated Used',
+    descriptionEn: 'Physical condition & minor blemishes disclosed upfront.',
+  },
+  {
+    icon: Globe,
+    title: 'Indonesia & Worldwide',
+    description: 'JNE, POS, Lion Parcel & pengiriman ke luar negeri.',
+    titleEn: 'Indonesia & Worldwide',
+    descriptionEn: 'Domestic couriers plus international DHL, FedEx & EMS.',
+  },
+  {
+    icon: BadgeCheck,
+    title: 'Transaksi & Retur Aman',
+    description: 'Midtrans QRIS terverifikasi & garansi retur 2×24 jam.',
+    titleEn: 'Verified Checkout & Returns',
+    descriptionEn: 'Midtrans QRIS & 2–5 day unboxing return protection.',
+  },
+] as const;
+
+const ValuePropositionStrip = React.memo(function ValuePropositionStrip() {
+  const { isEn } = useLocale();
+  return (
+    <section
+      aria-label={isEn ? 'Why shop at NakulaGarage' : 'Keunggulan belanja di NakulaGarage'}
+      className="mb-5 sm:mb-7 overflow-hidden rounded-2xl border border-[#ded9cd] bg-[#e5e0d4]"
+    >
+      <ul className="grid grid-cols-2 lg:grid-cols-4 gap-px">
+        {VALUE_PROPS.map(({ icon: Icon, title, description, titleEn, descriptionEn }) => (
+          <li
+            key={title}
+            className="bg-white p-3.5 sm:p-4 lg:p-5 flex flex-col sm:flex-row items-start gap-2.5 sm:gap-3.5"
+          >
+            <span
+              className="size-9 shrink-0 rounded-xl bg-brand-tint border border-brand-border/80 text-brand grid place-items-center"
+              aria-hidden="true"
+            >
+              <Icon className="w-[18px] h-[18px]" strokeWidth={2} />
+            </span>
+            <div className="min-w-0">
+              <h3 className="text-xs sm:text-[13px] font-bold text-ink leading-snug">
+                {isEn ? titleEn : title}
+              </h3>
+              <p className="mt-0.5 text-[11px] sm:text-xs leading-relaxed text-slate-600">
+                {isEn ? descriptionEn : description}
+              </p>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 });
 
@@ -221,7 +419,10 @@ export default function ProductCatalog({
   catalogSort = 'newest',
   setCatalogSort,
   activeProductId = null,
+  onOpenPolicy,
+  onOpenFaq,
 }: ProductCatalogProps) {
+  const { isEn, formatPrice, formatCategory, formatCondition, idrPerUsd } = useLocale();
   const reduceMotion = Boolean(useReducedMotion());
   const detailId = activeProductId || document.getElementById('root')?.dataset.product;
   const detailProduct = detailId ? products.find(p => p.id === detailId || p.slug === detailId) : undefined;
@@ -241,10 +442,38 @@ export default function ProductCatalog({
   const sliderRef = useRef<HTMLDivElement>(null);
   const productGridRef = useRef<HTMLDivElement>(null);
 
-  const carLabel = selectedModel ? `${selectedBrand} ${selectedModel}` : selectedBrand ? `Semua ${selectedBrand}` : '';
+  const carLabel = selectedModel
+    ? `${selectedBrand} ${selectedModel}`
+    : selectedBrand
+      ? (isEn ? `All ${selectedBrand}` : `Semua ${selectedBrand}`)
+      : '';
   const resetAll = () => {
     if (onResetFilters) onResetFilters();
     else { setSelectedCategory('Semua'); setSearchTerm(''); }
+  };
+
+  const scrollToCatalogGrid = () => {
+    requestAnimationFrame(() => {
+      productGridRef.current?.scrollIntoView({
+        behavior: reduceMotion ? 'auto' : 'smooth',
+        block: 'start',
+      });
+    });
+  };
+
+  const handlePromoBannerClick = () => {
+    resetAll();
+    if (specialDeals.length > 0) {
+      setSelectedCategory('Special Deals Parts');
+    } else {
+      setSelectedCondition?.('NOS');
+    }
+    scrollToCatalogGrid();
+  };
+
+  const handleExploreCatalogClick = () => {
+    resetAll();
+    scrollToCatalogGrid();
   };
 
   const handleOpenDetail = (p: Product) => {
@@ -261,7 +490,10 @@ export default function ProductCatalog({
 
   const scrollSlider = (direction: 'left' | 'right') => {
     if (sliderRef.current) {
-      sliderRef.current.scrollBy({ left: direction === 'left' ? -240 : 240, behavior: 'smooth' });
+      sliderRef.current.scrollBy({
+        left: direction === 'left' ? -240 : 240,
+        behavior: reduceMotion ? 'auto' : 'smooth',
+      });
     }
   };
 
@@ -302,10 +534,10 @@ export default function ProductCatalog({
         <div className="product-detail-motion bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 lg:p-8 shadow-sm">
           <div className="flex flex-wrap items-center gap-2 pb-4 border-b border-slate-100 mb-6">
             <button onClick={onCloseDetail} className="btn-ghost flex items-center gap-1.5 text-xs font-bold cursor-pointer">
-              <ArrowLeft className="w-4 h-4 text-brand" /> Katalog
+              <ArrowLeft className="w-4 h-4 text-brand" /> {isEn ? 'Catalog' : 'Katalog'}
             </button>
             <span className="text-slate-300 text-xs">/</span>
-            <span className="text-[10px] text-slate-400 font-mono">{dp.category}</span>
+            <span className="text-[10px] text-slate-400 font-mono">{formatCategory(dp.category)}</span>
             <span className="text-slate-300 text-xs">/</span>
             <span className="text-[10px] text-slate-700 font-bold truncate max-w-[200px]">{dp.name}</span>
           </div>
@@ -317,7 +549,7 @@ export default function ProductCatalog({
                   onError={(e) => { e.currentTarget.src = FALLBACK_IMG; e.currentTarget.onerror = null; }} />
                 {dp.stock <= 0 && (
                   <div className="absolute inset-0 bg-slate-900/50 flex items-center justify-center">
-                    <span className="bg-white text-slate-800 font-bold px-4 py-2 rounded-lg text-sm">STOK HABIS</span>
+                    <span className="bg-white text-slate-800 font-bold px-4 py-2 rounded-lg text-sm">{isEn ? 'OUT OF STOCK' : 'STOK HABIS'}</span>
                   </div>
                 )}
               </div>
@@ -325,7 +557,7 @@ export default function ProductCatalog({
                 <div className="flex gap-2 overflow-x-auto pb-1">
                   {allImages.map((img, idx) => (
                     <button key={idx} onClick={() => setActiveImageIdx(idx)}
-                      aria-label={`Foto ${idx + 1} dari ${allImages.length}`} aria-pressed={activeImageIdx === idx}
+                      aria-label={isEn ? `Photo ${idx + 1} of ${allImages.length}` : `Foto ${idx + 1} dari ${allImages.length}`} aria-pressed={activeImageIdx === idx}
                       className={`w-16 h-16 rounded-xl border-2 overflow-hidden shrink-0 transition-all duration-200 ${activeImageIdx === idx ? 'border-brand shadow-sm' : 'border-slate-200 hover:border-slate-300'}`}>
                       <img src={img} alt="" className="w-full h-full object-cover" onError={(e) => { e.currentTarget.src = FALLBACK_IMG; e.currentTarget.onerror = null; }} />
                     </button>
@@ -337,7 +569,7 @@ export default function ProductCatalog({
             <div className="flex flex-col gap-5">
               <div>
                 <div className="flex items-center gap-2 flex-wrap mb-2">
-                  <span className="text-[10px] bg-red-50 text-brand font-bold px-2 py-0.5 rounded-full border border-red-100">{dp.category}</span>
+                  <span className="text-[10px] bg-red-50 text-brand font-bold px-2 py-0.5 rounded-full border border-red-100">{formatCategory(dp.category)}</span>
                   <ConditionBadge condition={dp.condition} />
                 </div>
                 <h1 className="text-lg sm:text-xl font-bold text-slate-900 leading-snug">{dp.name}</h1>
@@ -347,73 +579,87 @@ export default function ProductCatalog({
               <div className="border-y border-slate-100 py-4">
                 {dp.discountPercent > 0 ? (
                   <div className="flex items-center gap-3 flex-wrap">
-                    <span className="price-original text-sm">Rp {(dp.price ?? 0).toLocaleString('id-ID')}</span>
-                    <span className="price-current text-2xl">Rp {(discountedPrice ?? 0).toLocaleString('id-ID')}</span>
-                    <span className="bg-red-500 text-white text-[9px] font-bold px-2 py-0.5 rounded-full">DISKON {dp.discountPercent}%</span>
+                    <span className="price-original text-sm">{formatPrice(dp.price ?? 0)}</span>
+                    <span className="price-current text-2xl">{formatPrice(discountedPrice ?? 0)}</span>
+                    <span className="bg-red-500 text-white text-[9px] font-bold px-2 py-0.5 rounded-full">
+                      {isEn ? `${dp.discountPercent}% OFF` : `DISKON ${dp.discountPercent}%`}
+                    </span>
                   </div>
                 ) : (
-                  <span className="price-current text-2xl">Rp {(dp.price ?? 0).toLocaleString('id-ID')}</span>
+                  <span className="price-current text-2xl">{formatPrice(dp.price ?? 0)}</span>
+                )}
+                {isEn && (
+                  <p className="mt-1.5 text-[11px] font-mono text-slate-500">
+                    Estimated USD (1 USD ≈ Rp {idrPerUsd.toLocaleString('id-ID')}) · Canonical price: Rp {(discountedPrice ?? 0).toLocaleString('id-ID')}
+                  </p>
                 )}
               </div>
 
               <section className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-                <h2 className="mb-3 text-sm font-bold text-slate-900">Kecocokan kendaraan</h2>
+                <h2 className="mb-3 text-sm font-bold text-slate-900">{isEn ? 'Vehicle fitment' : 'Kecocokan kendaraan'}</h2>
                 <dl className="space-y-2 text-xs">
                   {[
                     ['Model', dp.compatibility],
-                    ['Tahun', dp.fitmentYears],
-                    ['Varian', dp.fitmentVariant],
+                    [isEn ? 'Years' : 'Tahun', dp.fitmentYears],
+                    [isEn ? 'Variant' : 'Varian', dp.fitmentVariant],
                   ].map(([label, value]) => (
                     <div key={label} className="grid grid-cols-[5rem_minmax(0,1fr)] gap-2">
                       <dt className="text-slate-600">{label}</dt>
-                      <dd className="break-words font-medium text-slate-900">{value || 'Belum dicatat'}</dd>
+                      <dd className="break-words font-medium text-slate-900">{value || (isEn ? 'Not specified' : 'Belum dicatat')}</dd>
                     </div>
                   ))}
                 </dl>
                 <a
-                  href={whatsappLink(`Halo NakulaGarage, apakah part "${dp.name}" cocok untuk kendaraan saya?\n\nModel:\nTahun:\nVarian:`)}
+                  href={whatsappLink(
+                    isEn
+                      ? `Hi NakulaGarage, will "${dp.name}" (Part No: ${dp.partNumber}) fit my vehicle, and can you quote shipping?\n\nModel:\nYear:\nDestination Country:`
+                      : `Halo NakulaGarage, apakah part "${dp.name}" cocok untuk kendaraan saya?\n\nModel:\nTahun:\nVarian:`,
+                  )}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-lg border border-emerald-200 bg-white px-3 text-xs font-semibold text-emerald-800 hover:bg-emerald-50 focus-visible:outline-2 focus-visible:outline-emerald-700"
                 >
                   <MessageSquare className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  Tanya kecocokan via WhatsApp
+                  {isEn ? 'Ask fitment / shipping quote on WhatsApp' : 'Tanya kecocokan via WhatsApp'}
                 </a>
               </section>
 
               <div className="flex items-center gap-4">
-                <span className="font-bold text-slate-800 text-sm">Jumlah</span>
+                <span className="font-bold text-slate-800 text-sm">{isEn ? 'Qty' : 'Jumlah'}</span>
                 <div className="flex items-center bg-slate-100 rounded-lg p-1 border border-slate-200">
-                  <button type="button" aria-label="Kurangi jumlah" onClick={() => setPurchaseQty(p => Math.max(1, p - 1))} disabled={dp.stock <= 0}
+                  <button type="button" aria-label={isEn ? 'Decrease quantity' : 'Kurangi jumlah'} onClick={() => setPurchaseQty(p => Math.max(1, p - 1))} disabled={dp.stock <= 0}
                     className="min-h-11 min-w-11 grid place-items-center hover:text-brand text-slate-500 transition cursor-pointer disabled:opacity-50"><Minus className="w-4 h-4" /></button>
                   <span className="w-10 text-center text-slate-800 font-bold font-mono text-sm">{purchaseQty}</span>
-                  <button type="button" aria-label="Tambah jumlah" onClick={() => setPurchaseQty(p => Math.min(dp.stock, p + 1))} disabled={dp.stock <= 0}
+                  <button type="button" aria-label={isEn ? 'Increase quantity' : 'Tambah jumlah'} onClick={() => setPurchaseQty(p => Math.min(dp.stock, p + 1))} disabled={dp.stock <= 0}
                     className="min-h-11 min-w-11 grid place-items-center hover:text-brand text-slate-500 transition cursor-pointer disabled:opacity-50"><Plus className="w-4 h-4" /></button>
                 </div>
-                <span className={`text-xs font-mono ${dp.stock <= 5 ? 'text-brand font-bold' : 'text-slate-400'}`}><StockDot stock={dp.stock} /> Sisa {dp.stock}</span>
+                <span className={`text-xs font-mono ${dp.stock <= 5 ? 'text-brand font-bold' : 'text-slate-400'}`}>
+                  <StockDot stock={dp.stock} /> {isEn ? `${dp.stock} in stock` : `Sisa ${dp.stock}`}
+                </span>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <button onClick={handleAddToCartFromDetail} disabled={dp.stock <= 0}
                   className="btn-primary min-h-11 py-3 text-xs tracking-wider disabled:bg-slate-100 disabled:hover:bg-slate-100 disabled:text-slate-400 disabled:border disabled:border-slate-200 disabled:shadow-none disabled:cursor-not-allowed">
-                  Masukkan Keranjang
+                  {isEn ? 'Add to Cart' : 'Masukkan Keranjang'}
                 </button>
                 <button onClick={() => { if (dp.stock > 0) onBuyNow(dp, purchaseQty); }} disabled={dp.stock <= 0}
                   className="btn-secondary min-h-11 py-3 text-xs tracking-wider bg-slate-900 border-slate-900 text-white hover:bg-slate-800 disabled:bg-slate-100 disabled:hover:bg-slate-100 disabled:border-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed">
-                  Beli Langsung
+                  {isEn ? 'Buy Now' : 'Beli Langsung'}
                 </button>
               </div>
 
               <div className="bg-slate-50 border border-slate-200 rounded-xl p-4">
                 <h2 className="font-bold text-slate-900 text-xs uppercase tracking-wider flex items-center gap-1.5 mb-3">
-                  <Star className="w-4 h-4 text-brand" /> Spesifikasi</h2>
+                  <Star className="w-4 h-4 text-brand" /> {isEn ? 'Specifications' : 'Spesifikasi'}</h2>
                 <div className="space-y-2 text-xs">
                   {[
                     ['Part Number', dp.partNumber],
-                    ['Kondisi', dp.condition === 'New' ? 'Baru' : dp.condition === 'Used' ? 'Bekas' : 'NOS'],
-                    ['Berat', dp.weight ? `${dp.weight} gram` : '-'],
-                    ['Dimensi', dp.length && dp.width && dp.height ? `${dp.length} × ${dp.width} × ${dp.height} cm` : '-'],
-                    ['Kategori', dp.category],
+                    [isEn ? 'Condition' : 'Kondisi', formatCondition(dp.condition)],
+                    [isEn ? 'Weight' : 'Berat', dp.weight ? `${dp.weight} g` : '-'],
+                    [isEn ? 'Dimensions' : 'Dimensi', dp.length && dp.width && dp.height ? `${dp.length} × ${dp.width} × ${dp.height} cm` : '-'],
+                    [isEn ? 'Category' : 'Kategori', formatCategory(dp.category)],
+                    [isEn ? 'Shipping' : 'Pengiriman', isEn ? 'Indonesia (2–5d) · Worldwide (3–14d via DHL/EMS)' : 'Indonesia (2–5 hari) · Ekspor (3–14 hari DHL/EMS)'],
                   ].map(([label, value], i) => (
                     <div key={i} className="flex justify-between gap-3 border-b border-slate-100 pb-1.5 last:border-0">
                       <span className="text-slate-400 shrink-0">{label}</span>
@@ -426,9 +672,11 @@ export default function ProductCatalog({
           </div>
 
           <div className="mt-8 pt-6 border-t border-slate-100">
-            <h2 className="font-bold text-slate-900 text-xs uppercase tracking-wider flex items-center gap-1.5 mb-3"><Package className="w-4 h-4 text-brand" /> Deskripsi</h2>
+            <h2 className="font-bold text-slate-900 text-xs uppercase tracking-wider flex items-center gap-1.5 mb-3">
+              <Package className="w-4 h-4 text-brand" /> {isEn ? 'Description' : 'Deskripsi'}
+            </h2>
             <div className="bg-slate-50 border border-slate-200 rounded-xl p-5 text-slate-600 text-sm leading-relaxed whitespace-pre-line">
-              {dp.description || 'Tidak ada deskripsi untuk produk ini.'}
+              {dp.description || (isEn ? 'No description provided for this part.' : 'Tidak ada deskripsi untuk produk ini.')}
             </div>
           </div>
 
@@ -436,7 +684,9 @@ export default function ProductCatalog({
 
           {relatedProducts.length > 0 && (
             <div className="mt-8 pt-6 border-t border-slate-100">
-              <h2 className="font-bold text-slate-900 text-xs uppercase tracking-wider mb-4">Produk Terkait Lainnya</h2>
+              <h2 className="font-bold text-slate-900 text-xs uppercase tracking-wider mb-4">
+                {isEn ? 'Related Parts' : 'Produk Terkait Lainnya'}
+              </h2>
               <div className="flex gap-3 overflow-x-auto pb-4 snap-x scrollbar-hide">
                 {relatedProducts.map((rp) => (
                   <div key={rp.id} onClick={() => handleOpenDetail(rp)}
@@ -451,15 +701,15 @@ export default function ProductCatalog({
                       )}
                     </div>
                     <div className="p-2.5">
-                      <span className="text-[9px] font-mono text-slate-400 uppercase">{rp.category}</span>
+                      <span className="text-[9px] font-mono text-slate-400 uppercase">{formatCategory(rp.category)}</span>
                       <h3 className="font-bold text-slate-800 text-xs line-clamp-1 group-hover:text-brand transition mt-0.5"><a href={productPath(rp)} onClick={e => onProductLinkClick(rp, e)}>{rp.name}</a></h3>
                       {rp.discountPercent > 0 ? (
                         <div className="mt-1 flex flex-wrap items-baseline gap-1">
-                          <p className="price-current text-xs font-extrabold">Rp {getUnitPrice(rp, false).toLocaleString('id-ID')}</p>
-                          <p className="price-original text-[10px]">Rp {(rp.price ?? 0).toLocaleString('id-ID')}</p>
+                          <p className="price-current text-xs font-extrabold">{formatPrice(getUnitPrice(rp, false))}</p>
+                          <p className="price-original text-[10px]">{formatPrice(rp.price ?? 0)}</p>
                         </div>
                       ) : (
-                        <p className="price-current text-xs font-extrabold mt-1">Rp {(rp.price ?? 0).toLocaleString('id-ID')}</p>
+                        <p className="price-current text-xs font-extrabold mt-1">{formatPrice(rp.price ?? 0)}</p>
                       )}
                     </div>
                   </div>
@@ -474,21 +724,21 @@ export default function ProductCatalog({
           <div className="flex items-center gap-2 max-w-xl mx-auto">
             <div className="min-w-0">
               {dp.discountPercent > 0 && (
-                <p className="text-[10px] text-slate-400 line-through leading-none">Rp {(dp.price ?? 0).toLocaleString('id-ID')}</p>
+                <p className="text-[10px] text-slate-400 line-through leading-none">{formatPrice(dp.price ?? 0)}</p>
               )}
-              <p className="price-current text-sm leading-tight truncate">Rp {(discountedPrice ?? 0).toLocaleString('id-ID')}</p>
+              <p className="price-current text-sm leading-tight truncate">{formatPrice(discountedPrice ?? 0)}</p>
               <p className={`text-[10px] font-mono leading-tight ${dp.stock <= 5 ? 'text-brand font-bold' : 'text-slate-400'}`}>
-                {dp.stock > 0 ? `Sisa ${dp.stock}` : 'Stok habis'}
+                {dp.stock > 0 ? (isEn ? `${dp.stock} left` : `Sisa ${dp.stock}`) : (isEn ? 'Out of stock' : 'Stok habis')}
               </p>
             </div>
             <div className="ml-auto flex gap-2 shrink-0">
               <button onClick={handleAddToCartFromDetail} disabled={dp.stock <= 0}
                 className="btn-primary min-h-10 px-3.5 text-xs disabled:bg-slate-100 disabled:hover:bg-slate-100 disabled:text-slate-400 disabled:border disabled:border-slate-200 disabled:shadow-none disabled:cursor-not-allowed">
-                + Keranjang
+                {isEn ? '+ Cart' : '+ Keranjang'}
               </button>
               <button onClick={() => { if (dp.stock > 0) onBuyNow(dp, purchaseQty); }} disabled={dp.stock <= 0}
                 className="btn-secondary min-h-10 px-4 text-xs bg-slate-900 border-slate-900 text-white hover:bg-slate-800 rounded-lg disabled:bg-slate-100 disabled:hover:bg-slate-100 disabled:border-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed">
-                Beli
+                {isEn ? 'Buy' : 'Beli'}
               </button>
             </div>
           </div>
@@ -522,8 +772,10 @@ export default function ProductCatalog({
               transition={{ duration: 0.28, delay: 0.05, ease: 'easeOut' }}
               className="mt-3 text-3xl font-extrabold leading-[1.12] tracking-tight text-ink sm:text-4xl lg:text-[2.6rem]"
             >
-              Suku cadang mobil
-              <span className="block text-brand">dari mesin sampai bodi.</span>
+              {isEn ? 'Automotive spare parts' : 'Suku cadang mobil'}
+              <span className="block text-brand">
+                {isEn ? 'from engine to body.' : 'dari mesin sampai bodi.'}
+              </span>
             </motion.h1>
 
             <motion.p
@@ -532,7 +784,9 @@ export default function ProductCatalog({
               transition={{ duration: 0.28, delay: 0.1, ease: 'easeOut' }}
               className="mt-3.5 max-w-xl text-sm leading-relaxed text-slate-700 sm:text-[15px]"
             >
-              Tersedia part baru, NOS, dan copotan untuk Toyota, Honda, Daihatsu, Suzuki, Mitsubishi, Nissan, sampai mobil Eropa. Tiap produk mencantumkan nomor part, kondisi, dan foto aslinya.
+              {isEn
+                ? 'New, NOS, and curated used parts for Toyota, Honda, Daihatsu, Suzuki, Mitsubishi, Nissan, and European cars. Every listing displays exact part numbers, condition, and real photos — shipped across Indonesia and worldwide.'
+                : 'Tersedia part baru, NOS, dan copotan untuk Toyota, Honda, Daihatsu, Suzuki, Mitsubishi, Nissan, sampai mobil Eropa. Tiap produk mencantumkan nomor part, kondisi, dan foto aslinya.'}
             </motion.p>
           </div>
 
@@ -549,7 +803,7 @@ export default function ProductCatalog({
 
             <div>
               <p className="text-[10px] font-mono uppercase tracking-[0.18em] text-white/55">
-                Stok yang kami jual
+                {isEn ? 'What we carry' : 'Stok yang kami jual'}
               </p>
               <HeroStockRotator reduceMotion={reduceMotion} />
             </div>
@@ -558,23 +812,34 @@ export default function ProductCatalog({
               <div className="grid grid-cols-3 gap-3">
                 <div>
                   <p className="font-mono text-base font-bold text-white sm:text-lg">18</p>
-                  <p className="mt-0.5 text-[11px] text-white/60">Merek mobil</p>
+                  <p className="mt-0.5 text-[11px] text-white/60">{isEn ? 'Car makes' : 'Merek mobil'}</p>
                 </div>
                 <div>
                   <p className="font-mono text-base font-bold text-white sm:text-lg">13</p>
-                  <p className="mt-0.5 text-[11px] text-white/60">Kategori part</p>
+                  <p className="mt-0.5 text-[11px] text-white/60">{isEn ? 'Part categories' : 'Kategori part'}</p>
                 </div>
                 <div>
-                  <p className="font-mono text-base font-bold text-brand-border sm:text-lg">Kurir</p>
-                  <p className="mt-0.5 text-[11px] text-white/60">Reguler &amp; kargo</p>
+                  <p className="font-mono text-base font-bold text-brand-border sm:text-lg">{isEn ? 'Global' : 'Kurir'}</p>
+                  <p className="mt-0.5 text-[11px] text-white/60">{isEn ? 'ID & worldwide' : 'Reguler & kargo'}</p>
                 </div>
               </div>
               <p className="mt-4 text-[11px] font-mono text-white/55">
-                Barang baru, NOS, dan copotan layak pakai.
+                {isEn ? 'Genuine new, NOS, and serviceable used parts.' : 'Barang baru, NOS, dan copotan layak pakai.'}
               </p>
             </div>
           </div>
         </section>
+      )}
+
+      {!isWishlistView && (
+        <>
+          <EditorialBanners
+            maxDiscount={specialDeals.reduce((max, p) => Math.max(max, p.discountPercent || 0), 0)}
+            onSelectPromo={handlePromoBannerClick}
+            onExploreCatalog={handleExploreCatalogClick}
+          />
+          <ValuePropositionStrip />
+        </>
       )}
 
       {/* Search Bar (mobile pakai SearchBar live suggestion; wishlist pakai filter lokal) */}
@@ -607,8 +872,8 @@ export default function ProductCatalog({
           onChange={setSearchTerm}
           onSubmitQuery={setSearchTerm}
           onSelectProduct={(p) => onOpenProduct?.({ id: p.id, slug: p.slug ?? undefined, name: p.name })}
-          placeholder="Cari nama part atau kode OEM"
-          ariaLabel="Cari suku cadang"
+          placeholder={isEn ? 'Search part name or OEM code' : 'Cari nama part atau kode OEM'}
+          ariaLabel={isEn ? 'Search spare parts' : 'Cari suku cadang'}
           className="mb-4 sm:mb-6 md:hidden"
         />
       )}
@@ -616,9 +881,9 @@ export default function ProductCatalog({
       {/* Active Filter Indicator */}
       {(selectedCategory !== 'Semua' || selectedBrand) && (
         <div className="flex flex-wrap items-center gap-1.5 mb-6 bg-brand-tint border border-brand-border rounded-lg px-3 py-2 min-w-0">
-          <span className="text-xs text-brand font-semibold shrink-0 mr-1">Filter aktif</span>
+          <span className="text-xs text-brand font-semibold shrink-0 mr-1">{isEn ? 'Active filters' : 'Filter aktif'}</span>
           {selectedBrand && <FilterChip label={carLabel} onRemove={() => onSelectCar?.('', '')} />}
-          {selectedCategory !== 'Semua' && <FilterChip label={selectedCategory} onRemove={() => setSelectedCategory('Semua')} />}
+          {selectedCategory !== 'Semua' && <FilterChip label={formatCategory(selectedCategory)} onRemove={() => setSelectedCategory('Semua')} />}
           <button onClick={resetAll} className="ml-auto shrink-0 text-[10px] text-slate-500 hover:text-brand underline font-bold cursor-pointer py-1">
             Reset
           </button>
@@ -628,12 +893,12 @@ export default function ProductCatalog({
       {/* Popular Models Slider */}
       <div className="mb-8">
         <div className="flex items-center justify-between mb-3">
-          <h2 className="text-lg font-bold tracking-tight text-ink">Model populer</h2>
+          <h2 className="text-lg font-bold tracking-tight text-ink">{isEn ? 'Popular models' : 'Model populer'}</h2>
           <div className="hidden sm:flex gap-1">
-            <button onClick={() => scrollSlider('left')} aria-label="Geser model ke kiri" className="w-9 h-9 rounded-lg border border-slate-200 flex items-center justify-center hover:bg-slate-100 transition cursor-pointer">
+            <button onClick={() => scrollSlider('left')} aria-label={isEn ? 'Scroll models left' : 'Geser model ke kiri'} className="w-9 h-9 rounded-lg border border-slate-200 flex items-center justify-center hover:bg-slate-100 transition cursor-pointer">
               <ChevronLeft className="w-4 h-4 text-slate-600" />
             </button>
-            <button onClick={() => scrollSlider('right')} aria-label="Geser model ke kanan" className="w-9 h-9 rounded-lg border border-slate-200 flex items-center justify-center hover:bg-slate-100 transition cursor-pointer">
+            <button onClick={() => scrollSlider('right')} aria-label={isEn ? 'Scroll models right' : 'Geser model ke kanan'} className="w-9 h-9 rounded-lg border border-slate-200 flex items-center justify-center hover:bg-slate-100 transition cursor-pointer">
               <ChevronRight className="w-4 h-4 text-slate-600" />
             </button>
           </div>
@@ -664,10 +929,10 @@ export default function ProductCatalog({
         <div className="mb-8">
           <div className="flex items-center justify-between mb-3">
             <h2 className="text-lg font-bold tracking-tight text-ink flex items-center gap-2">
-              Penawaran spesial <span className="text-[10px] font-mono text-slate-400 font-normal">({specialDeals.length})</span>
+              {isEn ? 'Special deals' : 'Penawaran spesial'} <span className="text-[10px] font-mono text-slate-400 font-normal">({specialDeals.length})</span>
             </h2>
             <button onClick={() => setSelectedCategory('Special Deals Parts')} className="text-[10px] text-brand font-bold hover:underline cursor-pointer">
-              Lihat Semua
+              {isEn ? 'View All' : 'Lihat Semua'}
             </button>
           </div>
           <div className="flex gap-2 sm:gap-3 overflow-x-auto pb-1 snap-x scrollbar-none -mx-4 px-4 sm:mx-0 sm:px-0">
@@ -681,8 +946,8 @@ export default function ProductCatalog({
                 </div>
                 <div className="p-2.5">
                   <h3 className="font-bold text-slate-800 text-[11px] line-clamp-2 leading-snug h-7"><a href={productPath(p)} onClick={e => onProductLinkClick(p, e)}>{p.name}</a></h3>
-                  <p className="price-original text-[10px]">Rp {(p.price ?? 0).toLocaleString('id-ID')}</p>
-                  <p className="price-current text-xs">Rp {getUnitPrice(p, false).toLocaleString('id-ID')}</p>
+                  <p className="price-original text-[10px]">{formatPrice(p.price ?? 0)}</p>
+                  <p className="price-current text-xs">{formatPrice(getUnitPrice(p, false))}</p>
                 </div>
               </div>
             ))}
@@ -691,7 +956,7 @@ export default function ProductCatalog({
       )}
 
       {/* Catalog Grid Header & Sort/Filter Controls */}
-      <div id="daftar-produk" ref={productGridRef} className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 border-b border-slate-200 pb-3">
+      <div id="daftar-produk" ref={productGridRef} className="scroll-mt-28 sm:scroll-mt-32 flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 border-b border-slate-200 pb-3">
         <div className="flex items-center justify-between gap-3 min-w-0">
           {isWishlistView ? (
             <h1 className="text-lg font-bold tracking-tight text-ink flex items-center gap-2 min-w-0">
@@ -702,20 +967,27 @@ export default function ProductCatalog({
           ) : (
             <h2 className="text-lg font-bold tracking-tight text-ink flex items-center gap-2 min-w-0">
               <Package className="w-4 h-4 text-brand shrink-0" />
-              <span className="truncate">{carLabel || (selectedCategory === 'Semua' ? 'Semua suku cadang' : selectedCategory)}</span>
+              <span className="truncate">
+                {carLabel || (selectedCategory === 'Semua' ? (isEn ? 'All spare parts' : 'Semua suku cadang') : formatCategory(selectedCategory))}
+              </span>
               <span className="text-[10px] font-mono text-slate-400 font-normal shrink-0">({counts.total})</span>
             </h2>
           )}
           {(selectedCategory !== 'Semua' || searchTerm || selectedBrand || selectedCondition || onlyInStock || catalogSort !== 'newest') && (
             <button onClick={resetAll} className="text-[10px] text-brand font-bold hover:underline cursor-pointer shrink-0 py-1 sm:hidden">
-              Reset Filter
+              {isEn ? 'Reset Filters' : 'Reset Filter'}
             </button>
           )}
         </div>
         {setSelectedCondition && setOnlyInStock && setCatalogSort && (
           <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 text-xs">
-            <div className="grid grid-cols-4 sm:inline-flex items-center gap-1" role="group" aria-label="Filter kondisi barang">
-              {([['', 'Semua'], ['New', 'Baru'], ['NOS', 'NOS'], ['Used', 'Bekas']] as const).map(([val, label]) => (
+            <div className="grid grid-cols-4 sm:inline-flex items-center gap-1" role="group" aria-label={isEn ? 'Filter by condition' : 'Filter kondisi barang'}>
+              {([
+                ['', isEn ? 'All' : 'Semua'],
+                ['New', isEn ? 'New' : 'Baru'],
+                ['NOS', 'NOS'],
+                ['Used', isEn ? 'Used' : 'Bekas'],
+              ] as const).map(([val, label]) => (
                 <button
                   key={val || 'all'}
                   type="button"
@@ -761,16 +1033,24 @@ export default function ProductCatalog({
         {products.length === 0 ? (
           <div className="col-span-full bg-white border border-slate-200 rounded-2xl p-8 sm:p-12 text-center">
             <AlertCircle className="w-12 h-12 text-slate-300 mx-auto mb-3" />
-            <p className="text-sm font-semibold text-ink">{isWishlistView && !wishlistIds.length ? 'Wishlist masih kosong' : 'Tidak ada produk ditemukan'}</p>
+            <p className="text-sm font-semibold text-ink">
+              {isWishlistView && !wishlistIds.length
+                ? (isEn ? 'Your wishlist is empty' : 'Wishlist masih kosong')
+                : (isEn ? 'No spare parts found' : 'Tidak ada produk ditemukan')}
+            </p>
             <p className="text-xs text-slate-400 mt-1">
               {isWishlistView && !wishlistIds.length
-                ? 'Ketuk ikon hati pada produk untuk menyimpannya di sini.'
+                ? (isEn ? 'Tap the heart icon on any part to save it here.' : 'Ketuk ikon hati pada produk untuk menyimpannya di sini.')
                 : selectedBrand
-                ? `Belum ada part untuk ${carLabel.replace('Semua ', '')}. Coba model lain atau chat admin untuk pesan part.`
-                : 'Coba ubah kata kunci atau filter kategori'}
+                ? (isEn
+                    ? `No parts listed yet for ${carLabel.replace(/^(All|Semua) /, '')}. Try another model or message us for a part request.`
+                    : `Belum ada part untuk ${carLabel.replace(/^(All|Semua) /, '')}. Coba model lain atau chat admin untuk pesan part.`)
+                : (isEn ? 'Try adjusting your search keywords or category filter.' : 'Coba ubah kata kunci atau filter kategori')}
             </p>
             {(selectedCategory !== 'Semua' || searchTerm || selectedBrand) && (
-              <button onClick={resetAll} className="btn-secondary mt-4 px-4 py-2 text-xs">Hapus filter</button>
+              <button onClick={resetAll} className="btn-secondary mt-4 px-4 py-2 text-xs">
+                {isEn ? 'Clear filters' : 'Hapus filter'}
+              </button>
             )}
           </div>
         ) : (
@@ -790,18 +1070,18 @@ export default function ProductCatalog({
         )}
       </div>
       {counts.pages > 1 && (
-        <nav aria-label="Halaman katalog" className="flex items-center justify-center gap-4 mt-6">
+        <nav aria-label={isEn ? 'Catalog pagination' : 'Halaman katalog'} className="flex items-center justify-center gap-4 mt-6">
           {[counts.page - 1, counts.page, counts.page + 1].filter(n => n >= 1 && n <= counts.pages).map(n =>
             n === counts.page ? <span key={n} aria-current="page">{n} / {counts.pages}</span>
-            : pageUrl && !onPage ? <a key={n} className="btn-secondary px-3 py-2" href={pageUrl(n) + '#daftar-produk'}>{n < counts.page ? 'Sebelumnya' : 'Berikutnya'}</a>
-            : <button key={n} className="btn-secondary px-3 py-2" onClick={() => { onPage?.(n); productGridRef.current?.scrollIntoView({ behavior: 'smooth' }); }}>{n < counts.page ? 'Sebelumnya' : 'Berikutnya'}</button>
+            : pageUrl && !onPage ? <a key={n} className="btn-secondary px-3 py-2" href={pageUrl(n) + '#daftar-produk'}>{n < counts.page ? (isEn ? 'Previous' : 'Sebelumnya') : (isEn ? 'Next' : 'Berikutnya')}</a>
+            : <button key={n} className="btn-secondary px-3 py-2" onClick={() => { onPage?.(n); productGridRef.current?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth' }); }}>{n < counts.page ? (isEn ? 'Previous' : 'Sebelumnya') : (isEn ? 'Next' : 'Berikutnya')}</button>
           )}
         </nav>
       )}
       {!isWishlistView && (
         <>
           <PartRequestSection defaultBrand={selectedBrand} defaultModel={selectedModel} defaultPartName={searchTerm} />
-          <StoreFaqAndPolicies />
+          <CatalogPoliciesBar onOpenPolicy={onOpenPolicy} onOpenFaq={onOpenFaq} />
         </>
       )}
     </div>
@@ -959,6 +1239,7 @@ function ProductReviewsSection({ productId, isMember }: { productId: string; isM
 }
 
 function PartRequestSection({ defaultBrand, defaultModel, defaultPartName }: { defaultBrand: string; defaultModel: string; defaultPartName: string }) {
+  const { isEn } = useLocale();
   const [open, setOpen] = useState(false);
   const [partName, setPartName] = useState('');
   const [brand, setBrand] = useState('');
@@ -1006,26 +1287,36 @@ function PartRequestSection({ defaultBrand, defaultModel, defaultPartName }: { d
     <section className="mt-10 rounded-xl border border-slate-200 bg-white p-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h2 className="text-base font-bold text-ink">Tidak menemukan suku cadang yang dicari?</h2>
-          <p className="text-xs text-slate-600 mt-0.5">Tulis nomor part atau nama barangnya, nanti kami bantu carikan stoknya.</p>
+          <h2 className="text-base font-bold text-ink">
+            {isEn ? "Can't find the part you need?" : 'Tidak menemukan suku cadang yang dicari?'}
+          </h2>
+          <p className="text-xs text-slate-600 mt-0.5">
+            {isEn
+              ? 'Send us the OEM part number or part name and we will source it for you.'
+              : 'Tulis nomor part atau nama barangnya, nanti kami bantu carikan stoknya.'}
+          </p>
         </div>
         <button type="button" onClick={toggleOpen} className="btn-secondary min-h-11 px-4 text-xs shrink-0">
-          {open ? 'Tutup Form' : 'Request / Titip Cari Part'}
+          {open ? (isEn ? 'Close Form' : 'Tutup Form') : (isEn ? 'Request a Part' : 'Request / Titip Cari Part')}
         </button>
       </div>
       {open && (
         <form onSubmit={handleSubmit} className="mt-4 pt-4 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-          <input required aria-label="Nama part atau Part Number OEM" maxLength={255} value={partName} onChange={e => setPartName(e.target.value)} placeholder="Nama part atau Part Number OEM *"
+          <input required aria-label={isEn ? 'Part name or OEM Part Number' : 'Nama part atau Part Number OEM'} maxLength={255} value={partName} onChange={e => setPartName(e.target.value)} placeholder={isEn ? 'Part name or OEM Part Number *' : 'Nama part atau Part Number OEM *'}
             className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-800 focus:border-brand focus:outline-none sm:col-span-2" />
-          <input required aria-label="Merek mobil" maxLength={100} value={brand} onChange={e => setBrand(e.target.value)} placeholder="Merek mobil (mis. Toyota, Honda) *"
+          <input required aria-label={isEn ? 'Vehicle make' : 'Merek mobil'} maxLength={100} value={brand} onChange={e => setBrand(e.target.value)} placeholder={isEn ? 'Vehicle make (e.g. Toyota, Honda) *' : 'Merek mobil (mis. Toyota, Honda) *'}
             className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-800 focus:border-brand focus:outline-none" />
-          <input required aria-label="Model dan tahun mobil" maxLength={100} value={model} onChange={e => setModel(e.target.value)} placeholder="Model / Tahun (mis. Avanza 2018 / Civic FD) *"
+          <input required aria-label={isEn ? 'Model and year' : 'Model dan tahun mobil'} maxLength={100} value={model} onChange={e => setModel(e.target.value)} placeholder={isEn ? 'Model / Year (e.g. Corolla KE70 1981 / FJ40) *' : 'Model / Tahun (mis. Avanza 2018 / Civic FD) *'}
             className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-800 focus:border-brand focus:outline-none" />
-          <input required aria-label="Nomor WhatsApp atau Email" maxLength={255} value={contactInfo} onChange={e => setContactInfo(e.target.value)} placeholder="No. WhatsApp atau Email *"
+          <input required aria-label={isEn ? 'WhatsApp number or Email' : 'Nomor WhatsApp atau Email'} maxLength={255} value={contactInfo} onChange={e => setContactInfo(e.target.value)} placeholder={isEn ? 'WhatsApp number (with country code) or Email *' : 'No. WhatsApp atau Email *'}
             className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-800 focus:border-brand focus:outline-none sm:col-span-2" />
-          <textarea rows={2} aria-label="Catatan kondisi suku cadang" maxLength={1000} value={notes} onChange={e => setNotes(e.target.value)} placeholder="Catatan kondisi yang diinginkan (Baru/NOS/Bekas, kode mesin, dll.)"
+          <textarea rows={2} aria-label={isEn ? 'Condition notes' : 'Catatan kondisi suku cadang'} maxLength={1000} value={notes} onChange={e => setNotes(e.target.value)} placeholder={isEn ? 'Preferred condition (New/NOS/Used), engine code, destination country, etc.' : 'Catatan kondisi yang diinginkan (Baru/NOS/Bekas, kode mesin, dll.)'}
             className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-800 focus:border-brand focus:outline-none sm:col-span-2" />
-          <p className="text-[11px] text-slate-500 sm:col-span-2">Kontak hanya digunakan untuk mengabari ketersediaan suku cadang yang Anda minta sesuai perlindungan data pribadi (UU PDP).</p>
+          <p className="text-[11px] text-slate-500 sm:col-span-2">
+            {isEn
+              ? 'Your contact info is strictly used to reply about part availability under Indonesia PDP Law.'
+              : 'Kontak hanya digunakan untuk mengabari ketersediaan suku cadang yang Anda minta sesuai perlindungan data pribadi (UU PDP).'}
+          </p>
           {status && (
             <p role={status.type === 'err' ? 'alert' : 'status'} className={`font-semibold sm:col-span-2 ${status.type === 'err' ? 'text-red-700' : 'text-emerald-700'}`}>
               {status.text}
@@ -1033,7 +1324,7 @@ function PartRequestSection({ defaultBrand, defaultModel, defaultPartName }: { d
           )}
           <div className="sm:col-span-2">
             <button type="submit" disabled={sending} className="btn-primary min-h-11 px-5 text-xs inline-flex items-center gap-2 disabled:opacity-60">
-              <Send className="w-3.5 h-3.5" /> {sending ? 'Mengirim...' : 'Kirim Permintaan Part'}
+              <Send className="w-3.5 h-3.5" /> {sending ? (isEn ? 'Sending...' : 'Mengirim...') : (isEn ? 'Submit Part Request' : 'Kirim Permintaan Part')}
             </button>
           </div>
         </form>
@@ -1042,49 +1333,65 @@ function PartRequestSection({ defaultBrand, defaultModel, defaultPartName }: { d
   );
 }
 
-function StoreFaqAndPolicies() {
+const POLICY_CARD_META: Array<{ id: PolicyTabId; icon: typeof Truck; label: string; en: string }> = [
+  { id: 'shipping', icon: Truck, label: 'Pengiriman (ID & Global)', en: 'Shipping (ID & Global)' },
+  { id: 'returns', icon: RotateCcw, label: 'Garansi & Retur', en: 'Warranty & Returns' },
+  { id: 'privacy', icon: ShieldCheck, label: 'Privasi Data (UU PDP)', en: 'Privacy Policy' },
+];
+
+function CatalogPoliciesBar({
+  onOpenPolicy,
+  onOpenFaq,
+}: {
+  onOpenPolicy?: (tab: PolicyTabId) => void;
+  onOpenFaq?: () => void;
+}) {
+  const { isEn } = useLocale();
   return (
-    <section className="mt-8 rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
-      <h2 className="text-base font-bold text-ink mb-4">Pertanyaan Umum &amp; Kebijakan Toko</h2>
-      <div className="divide-y divide-slate-100">
-        {STORE_FAQS.map(item => (
-          <details key={item.question} className="group py-3 first:pt-0 last:pb-0">
-            <summary className="cursor-pointer list-none flex items-center justify-between gap-3 text-sm font-semibold text-slate-900">
-              <span>{item.question}</span>
-              <ChevronRight className="w-4 h-4 shrink-0 text-slate-400 transition-transform group-open:rotate-90" aria-hidden="true" />
-            </summary>
-            <p className="mt-2 text-xs leading-relaxed text-slate-600">{item.answer}</p>
-          </details>
+    <section
+      id="kebijakan-toko"
+      aria-label={isEn ? 'Store policies and FAQ shortcuts' : 'Pintasan kebijakan dan FAQ toko'}
+      className="mt-5 rounded-xl border border-[#e5e0d4] bg-white px-4 py-3.5 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 scroll-mt-28"
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        {POLICY_CARD_META.map(({ id, icon: Icon, label, en }) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => onOpenPolicy?.(id)}
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#e5e0d4] bg-[#faf9f5] hover:border-brand-border hover:bg-brand-tint hover:text-brand px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors cursor-pointer"
+          >
+            <Icon className="w-3.5 h-3.5 text-brand shrink-0" aria-hidden="true" />
+            <span>{isEn ? en : label}</span>
+          </button>
         ))}
       </div>
-      <div className="mt-5 pt-4 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-3 gap-3 text-[11px] text-slate-600">
-        <div>
-          <h3 className="font-bold text-slate-800 mb-1">Garansi &amp; Retur</h3>
-          <p>Klaim salah kirim atau kerusakan pengiriman maksimal 2×24 jam dengan video unboxing tanpa jeda.</p>
-        </div>
-        <div>
-          <h3 className="font-bold text-slate-800 mb-1">Privasi Data (UU PDP)</h3>
-          <p>Data nama, alamat, nomor HP, dan email hanya kami pakai untuk memproses pesanan, pengiriman, dan kabar transaksi.</p>
-        </div>
-        <div>
-          <h3 className="font-bold text-slate-800 mb-1">Syarat Pemesanan</h3>
-          <p>Stok ditahan 24 jam sejak checkout. Pesanan batal otomatis jika melewati batas bayar QRIS.</p>
-        </div>
-      </div>
+      {onOpenFaq && (
+        <button
+          type="button"
+          onClick={onOpenFaq}
+          className="inline-flex min-h-9 items-center gap-1.5 self-start sm:self-auto text-xs font-bold text-brand hover:text-brand-hover cursor-pointer shrink-0"
+        >
+          <HelpCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          <span>{isEn ? 'View FAQ & Help' : 'Buka FAQ & Bantuan'}</span>
+          <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+        </button>
+      )}
     </section>
   );
 }
 
 const SORT_OPTIONS = [
-  { value: 'newest', label: 'Terbaru' },
-  { value: 'price_asc', label: 'Harga Termurah' },
-  { value: 'price_desc', label: 'Harga Termahal' },
-  { value: 'discount_desc', label: 'Diskon Terbesar' },
+  { value: 'newest', label: 'Terbaru', en: 'Newest' },
+  { value: 'price_asc', label: 'Harga Termurah', en: 'Price: Low to High' },
+  { value: 'price_desc', label: 'Harga Termahal', en: 'Price: High to Low' },
+  { value: 'discount_desc', label: 'Diskon Terbesar', en: 'Biggest Discount' },
 ] as const;
 
 type CatalogSortValue = (typeof SORT_OPTIONS)[number]['value'];
 
 function CatalogSortMenu({ value, onChange }: { value: CatalogSortValue; onChange: (val: CatalogSortValue) => void }) {
+  const { isEn } = useLocale();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const current = SORT_OPTIONS.find(o => o.value === value) ?? SORT_OPTIONS[0];
@@ -1107,7 +1414,7 @@ function CatalogSortMenu({ value, onChange }: { value: CatalogSortValue; onChang
     <div ref={ref} className="relative">
       <button
         type="button"
-        aria-label="Urutkan produk"
+        aria-label={isEn ? 'Sort products' : 'Urutkan produk'}
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => setOpen(v => !v)}
@@ -1117,13 +1424,13 @@ function CatalogSortMenu({ value, onChange }: { value: CatalogSortValue; onChang
             : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
         }`}
       >
-        <span>{current.label}</span>
+        <span>{isEn ? current.en : current.label}</span>
         <ChevronDown className={`w-3.5 h-3.5 shrink-0 transition-transform duration-150 ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
       </button>
       {open && (
         <ul
           role="listbox"
-          aria-label="Urutkan produk"
+          aria-label={isEn ? 'Sort products' : 'Urutkan produk'}
           className="absolute right-0 top-full mt-1.5 z-30 min-w-[11rem] rounded-xl border border-slate-200 bg-white p-1 shadow-lg animate-scale-in"
         >
           {SORT_OPTIONS.map(option => {
@@ -1137,7 +1444,7 @@ function CatalogSortMenu({ value, onChange }: { value: CatalogSortValue; onChang
                     selected ? 'bg-brand-tint text-brand' : 'text-slate-700 hover:bg-slate-50'
                   }`}
                 >
-                  <span>{option.label}</span>
+                  <span>{isEn ? option.en : option.label}</span>
                   {selected && <CheckCircle className="w-3.5 h-3.5 shrink-0 text-brand" aria-hidden="true" />}
                 </button>
               </li>

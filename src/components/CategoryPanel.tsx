@@ -6,6 +6,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { SPAREPART_CATEGORIES } from '../data/categories';
+import { useLocale } from '../lib/LocaleContext';
 
 const CATEGORY_ICONS: Record<string, LucideIcon> = {
   engine: Cog,
@@ -34,6 +35,7 @@ interface CategoryPanelProps {
 }
 
 export default function CategoryPanel({ isOpen, onClose, onSelect, selectedCategory }: CategoryPanelProps) {
+  const { isEn } = useLocale();
   const panelRef = useRef<HTMLDivElement>(null);
   const reduceMotion = useReducedMotion();
   const [isDesktop, setIsDesktop] = useState(() =>
@@ -112,7 +114,7 @@ export default function CategoryPanel({ isOpen, onClose, onSelect, selectedCateg
             <div
               ref={panelRef}
               role="dialog"
-              aria-label="Kategori Sparepart"
+              aria-label={isEn ? 'Spare Parts Categories' : 'Kategori Sparepart'}
               className="dropdown-glass !bg-white text-slate-800 max-md:rounded-t-2xl max-md:shadow-2xl max-md:max-h-[75dvh] max-md:flex max-md:flex-col max-md:pb-safe md:rounded-2xl"
             >
                 {/* Mobile sheet handle */}
@@ -123,8 +125,10 @@ export default function CategoryPanel({ isOpen, onClose, onSelect, selectedCateg
                 {/* Header */}
                 <div className="flex items-center justify-between gap-3 px-4 sm:px-5 pt-2.5 md:pt-4 pb-3 border-b border-slate-100 shrink-0">
                   <div className="flex items-baseline gap-2 min-w-0">
-                    <h2 className="text-sm font-bold text-slate-900">Kategori suku cadang</h2>
-                    <span className="text-xs text-slate-400">{SPAREPART_CATEGORIES.length} kategori</span>
+                    <h2 className="text-sm font-bold text-slate-900">{isEn ? 'Spare parts categories' : 'Kategori suku cadang'}</h2>
+                    <span className="text-xs text-slate-400">
+                      {isEn ? `${SPAREPART_CATEGORIES.length} categories` : `${SPAREPART_CATEGORIES.length} kategori`}
+                    </span>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
                     <button
@@ -136,12 +140,12 @@ export default function CategoryPanel({ isOpen, onClose, onSelect, selectedCateg
                           : 'bg-[#f7f6f2] text-slate-700 hover:bg-brand-tint hover:text-brand'
                       }`}
                     >
-                      Semua produk
+                      {isEn ? 'All products' : 'Semua produk'}
                     </button>
                     <button
                       type="button"
                       onClick={onClose}
-                      aria-label="Tutup kategori"
+                      aria-label={isEn ? 'Close categories' : 'Tutup kategori'}
                       className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
                     >
                       <X className="w-4 h-4" />
@@ -194,10 +198,10 @@ export default function CategoryPanel({ isOpen, onClose, onSelect, selectedCateg
                           </span>
                           <span className="min-w-0 flex-1">
                             <span className={`block text-[13px] font-semibold leading-snug ${active ? 'text-brand' : 'text-slate-800 group-hover:text-slate-950'}`}>
-                              {cat.label}
+                              {isEn ? cat.en : cat.label}
                             </span>
                             <span className="block text-[11px] text-slate-500 truncate mt-0.5">
-                              {cat.hint}
+                              {isEn ? cat.hintEn : cat.hint}
                             </span>
                           </span>
                         </motion.a>

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { CAR_BRANDS } from '../data/carBrands';
+import { useLocale } from '../lib/LocaleContext';
 
 interface BrandMenuProps {
   selectedBrand: string;
@@ -15,6 +16,7 @@ interface BrandMenuProps {
 export default function BrandMenu({
   selectedBrand, selectedModel, isAllActive, onSelectAll, onSelectBrand, onSelectModel,
 }: BrandMenuProps) {
+  const { isEn } = useLocale();
   const [openBrand, setOpenBrand] = useState<string | null>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -46,14 +48,14 @@ export default function BrandMenu({
             isAllActive ? 'bg-white text-ink shadow-xs' : 'text-white/80 hover:text-white hover:bg-white/10'
           }`}
         >
-          Semua part
+          {isEn ? 'All parts' : 'Semua part'}
         </button>
 
         <div className="h-4 w-px bg-white/20 mx-0.5 shrink-0" />
 
         <button
           onClick={() => scroll(-1)}
-          aria-label="Geser merek ke kiri"
+          aria-label={isEn ? 'Scroll brands left' : 'Geser merek ke kiri'}
           className="hidden md:flex shrink-0 p-1 rounded-md text-white/70 hover:text-white hover:bg-white/10 cursor-pointer"
         >
           <ChevronLeft className="w-4 h-4" />
@@ -81,7 +83,7 @@ export default function BrandMenu({
 
         <button
           onClick={() => scroll(1)}
-          aria-label="Geser merek ke kanan"
+          aria-label={isEn ? 'Scroll brands right' : 'Geser merek ke kanan'}
           className="hidden md:flex shrink-0 p-1 rounded-md text-white/70 hover:text-white hover:bg-white/10 cursor-pointer"
         >
           <ChevronRight className="w-4 h-4" />
@@ -96,7 +98,9 @@ export default function BrandMenu({
             <div className="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-slate-100">
               <div className="min-w-0">
                 <p className="text-sm font-extrabold uppercase tracking-wide truncate">{openData.brand}</p>
-                <p className="text-[10px] font-mono text-slate-400">{openData.models.length} model • pilih seri mobil Anda</p>
+                <p className="text-[10px] font-mono text-slate-400">
+                  {isEn ? `${openData.models.length} models • select your vehicle` : `${openData.models.length} model • pilih seri mobil Anda`}
+                </p>
               </div>
               <div className="flex items-center gap-1 shrink-0">
                 <button
@@ -107,11 +111,11 @@ export default function BrandMenu({
                       : 'bg-red-50 text-brand-hover hover:bg-red-100'
                   }`}
                 >
-                  Semua {openData.brand}
+                  {isEn ? `All ${openData.brand}` : `Semua ${openData.brand}`}
                 </button>
                 <button
                   onClick={() => setOpenBrand(null)}
-                  aria-label="Tutup"
+                  aria-label={isEn ? 'Close' : 'Tutup'}
                   className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
                 >
                   <X className="w-4 h-4" />

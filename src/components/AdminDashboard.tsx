@@ -481,7 +481,7 @@ export default function AdminDashboard({
 
   const lowStockProducts = products.filter(p => p.stock <= 5);
   const updatingOrder = orders.find(order => order.id === updatingOrderId);
-  const waitingForQRIS = updatingOrder?.status === 'Pending' && updatingOrder.paymentMethod === 'QRIS';
+  const waitingForQRIS = updatingOrder?.status === 'Pending' && ['QRIS', 'Virtual Account', 'Credit Card'].includes(updatingOrder.paymentMethod);
   const canCancelOrder = updatingOrder?.status === 'Pending';
   const updatingClosedOrder = updatingOrder?.status === 'Expired' || updatingOrder?.status === 'Cancelled';
 
@@ -909,14 +909,14 @@ export default function AdminDashboard({
                       <button
                         onClick={() => {
                           setUpdatingOrderId(o.id);
-                          setOrderStatusVal(o.status === 'Pending' && o.paymentMethod === 'QRIS' ? 'Cancelled' : o.status);
+                          setOrderStatusVal(o.status === 'Pending' && ['QRIS', 'Virtual Account', 'Credit Card'].includes(o.paymentMethod) ? 'Cancelled' : o.status);
                           setOrderLocVal('');
                           setOrderDescVal('');
                           setOrderTrackingVal(o.trackingNumber || '');
                         }}
                         className="min-h-10 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 font-sans text-xs font-semibold px-3 rounded-lg transition cursor-pointer"
                       >
-                        {o.status === 'Pending' && o.paymentMethod === 'QRIS' ? 'Batalkan pesanan' : 'Ubah Status Manual'}
+                        {o.status === 'Pending' && ['QRIS', 'Virtual Account', 'Credit Card'].includes(o.paymentMethod) ? 'Batalkan pesanan' : 'Ubah Status Manual'}
                       </button>
                     )}
                   </div>
@@ -961,7 +961,7 @@ export default function AdminDashboard({
                       </td>
                       <td className="py-3 px-4 text-[11px] font-sans">
                         <span className="text-slate-800 font-semibold">{o.paymentMethod}</span>
-                        {o.paymentMethod === 'Virtual Account' && (
+                        {o.paymentMethod === 'Virtual Account' && o.paymentDetails.bankCode && o.paymentDetails.vaNumber && (
                           <span className="block text-[9px] text-brand mt-0.5 font-mono">{o.paymentDetails.bankCode}: {o.paymentDetails.vaNumber}</span>
                         )}
                       </td>
@@ -1002,14 +1002,14 @@ export default function AdminDashboard({
                         {o.status !== 'Cancelled' && o.status !== 'Expired' && !(o.status === 'Pending' && o.paymentDetails?.midtrans) && <button
                           onClick={() => {
                             setUpdatingOrderId(o.id);
-                            setOrderStatusVal(o.status === 'Pending' && o.paymentMethod === 'QRIS' ? 'Cancelled' : o.status);
+                            setOrderStatusVal(o.status === 'Pending' && ['QRIS', 'Virtual Account', 'Credit Card'].includes(o.paymentMethod) ? 'Cancelled' : o.status);
                             setOrderLocVal('');
                             setOrderDescVal('');
                             setOrderTrackingVal(o.trackingNumber || '');
                           }}
                           className="bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 font-sans text-[10px] py-1 px-2 rounded transition text-center cursor-pointer"
                         >
-                          {o.status === 'Pending' && o.paymentMethod === 'QRIS' ? 'Batalkan pesanan' : 'Ubah Status Manual'}
+                          {o.status === 'Pending' && ['QRIS', 'Virtual Account', 'Credit Card'].includes(o.paymentMethod) ? 'Batalkan pesanan' : 'Ubah Status Manual'}
                         </button>}
                       </td>
                     </tr>
@@ -1746,7 +1746,7 @@ export default function AdminDashboard({
                     <span className="text-slate-400">Metode:</span>
                     <span className="text-slate-800 font-bold">{viewingOrder.paymentMethod}</span>
                   </div>
-                  {viewingOrder.paymentMethod === 'Virtual Account' && (
+                  {viewingOrder.paymentMethod === 'Virtual Account' && viewingOrder.paymentDetails.bankCode && viewingOrder.paymentDetails.vaNumber && (
                     <div className="flex justify-between">
                       <span className="text-slate-400">VA:</span>
                       <span className="text-slate-800 font-bold">{viewingOrder.paymentDetails.bankCode}: {viewingOrder.paymentDetails.vaNumber}</span>

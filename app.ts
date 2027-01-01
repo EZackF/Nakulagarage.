@@ -18,11 +18,34 @@ import helmet from 'helmet';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { OrderStatus, Order, SalesMetrics } from './src/types.js';
 import { calculateSubtotal, getUnitPrice } from './src/lib/pricing.js';
-import { isValidPhone, normalizePhone } from './src/lib/phone.js';
+import { isValidInternationalPhone, isValidPhone, normalizeInternationalPhone, normalizePhone } from './src/lib/phone.js';
+import {
+  buildInternationalQuoteLinks,
+  calculateInternationalPackageMetrics,
+  findRestrictedExportItems,
+  resolveInternationalCarrier,
+  resolveInternationalCountry,
+  sanitizeQuoteField,
+} from './src/lib/international-shipping.js';
 import { COURIER_LABELS, DEFAULT_MULTI_COURIER, normalizeShippingCosts, resolveCourierCode, resolveCourierQuery, type CourierLabel, type ShippingOption } from './src/lib/shipping.js';
 import { slugifyProduct } from './src/lib/product-url.js';
-import { formatPaymentDeadline, qrisLinkCutoff, QRIS_MAX_IDR } from './src/lib/orders.js';
-import { createPaymentLink, getPaymentLink, midtransConfig, readPaymentDetails, signedNotification, visiblePaymentDetails } from './src/lib/midtrans.js';
+import { formatPaymentDeadline, qrisLinkCutoff } from './src/lib/orders.js';
+import {
+  allowedMidtransChannels,
+  channelMaxAmount,
+  createPaymentLink,
+  getPaymentLink,
+  isSupportedMidtransChannel,
+  matchesPurchasePaymentMethod,
+  matchesWebhookPaymentType,
+  maxCheckoutTotalForChannels,
+  midtransChannelLabel,
+  midtransConfig,
+  orderPaymentMethodForChannel,
+  readPaymentDetails,
+  signedNotification,
+  visiblePaymentDetails,
+} from './src/lib/midtrans.js';
 import { localCities } from './src/data/indonesia-cities.js';
 import { Prisma, PrismaClient, type Order as DbOrder } from '@prisma/client';
 import multer from 'multer';
@@ -993,7 +1016,7 @@ function formatOrder(order: DbOrder) {
   const { checkoutKey, checkoutFingerprint, ...details } = order;
   const paymentDetails = visiblePaymentDetails(order.paymentDetails, order.status === 'Pending');
   const legacyCheckout = order.paymentMethod === 'WhatsApp' && order.status === 'Pending';
-  const isPending = order.status === 'Pending' && (legacyCheckout || order.paymentMethod === 'QRIS' || paymentDetails.midtrans);
+  const isPending = order.status === 'Pending' && (legacyCheckout || ['QRIS', 'Virtual Account', 'Credit Card'].includes(order.paymentMethod ?? '') || paymentDetails.midtrans);
   const history: Order['trackingHistory'] = JSON.parse(order.trackingHistory) ?? [];
   for (const entry of history) {
     if (entry.location === 'NakulaGarage WhatsApp Order') {
@@ -1031,22 +1054,26 @@ async function checkPayment(order: DbOrder, now: Date, purchaseId?: string) {
   if (detail.gross_amount !== order.total || (detail.custom_field1 && detail.custom_field1 !== order.id)) {
     throw new Error('Payment does not match order');
   }
-  const paid = detail.purchases.find(p => p.payment_status === 'SETTLEMENT');
+  const paid = detail.purchases.find(
+    (p) => p.payment_status === 'SETTLEMENT' || (link.channel === 'credit_card' && p.payment_status === 'CAPTURE'),
+  );
   if (paid) {
     if (purchaseId && paid.order_id !== purchaseId) return 'mismatch';
-    if (!paid.order_id || paid.payment_method !== 'QRIS' || paid.amount_currency !== 'IDR' || paid.amount_value !== order.total) {
-      throw new Error('Unexpected QRIS purchase');
+    if (!paid.order_id || !matchesPurchasePaymentMethod(link.channel, paid.payment_method) || paid.amount_currency !== 'IDR' || paid.amount_value !== order.total) {
+      throw new Error('Unexpected Midtrans purchase');
     }
     const paidAt = now.toISOString();
+    const channelLabel = midtransChannelLabel(link.channel);
+    const paymentMethod = orderPaymentMethodForChannel(link.channel);
     const history = JSON.parse(order.trackingHistory) ?? [];
     history.unshift({
       status: 'Pembayaran Lunas', location: 'Midtrans', timestamp: paidAt,
-      description: 'Pembayaran QRIS telah diverifikasi oleh Midtrans.',
+      description: `Pembayaran ${channelLabel} telah diverifikasi oleh Midtrans.`,
     });
     const { count } = await prisma.order.updateMany({
       where: { id: order.id, status: 'Pending', paymentDetails: order.paymentDetails, total: order.total },
       data: {
-        status: 'Paid', paymentMethod: 'QRIS', trackingHistory: JSON.stringify(history),
+        status: 'Paid', paymentMethod, trackingHistory: JSON.stringify(history),
         paymentDetails: JSON.stringify({ ...details, paidAt, purchaseId: paid.order_id }),
       },
     });
@@ -1054,7 +1081,7 @@ async function checkPayment(order: DbOrder, now: Date, purchaseId?: string) {
       await sendEmail(
         order.customerEmail,
         `Pembayaran Lunas ${order.id} — NakulaGarage`,
-        `<p>Halo ${escapeHtml(order.customerName)},</p><p>Pembayaran QRIS sebesar <strong>Rp ${order.total.toLocaleString('id-ID')}</strong> untuk pesanan <strong>${escapeHtml(order.id)}</strong> sudah kami terima. Pesanan Anda segera kami siapkan.</p>`
+        `<p>Halo ${escapeHtml(order.customerName)},</p><p>Pembayaran ${escapeHtml(channelLabel)} sebesar <strong>Rp ${order.total.toLocaleString('id-ID')}</strong> untuk pesanan <strong>${escapeHtml(order.id)}</strong> sudah kami terima. Pesanan Anda segera kami siapkan.</p>`
       ).catch(() => {});
     }
     return count ? 'paid' : 'changed';
@@ -1208,6 +1235,188 @@ app.get('/api/orders/customer', authenticateUser, async (req, res) => {
   }
 });
 
+app.post('/api/shipping/international-quote', requireStoreOrigin, strictLimiter, readCustomerSession, async (req, res) => {
+  const {
+    customerName,
+    customerEmail,
+    customerPhone,
+    countryCode,
+    customCountry,
+    cityPostal,
+    customerAddress,
+    preferredCarrier,
+    acceptedCustomsTerms,
+    items,
+  } = req.body ?? {};
+
+  if (
+    typeof customerName !== 'string' || customerName.trim().length < 2 || customerName.trim().length > 120
+    || typeof cityPostal !== 'string' || cityPostal.trim().length < 2 || cityPostal.trim().length > 120
+    || typeof customerAddress !== 'string' || customerAddress.trim().length < 5 || customerAddress.trim().length > 1000
+    || acceptedCustomsTerms !== true
+    || !Array.isArray(items) || items.length === 0 || items.length > 50
+  ) {
+    return res.status(400).json({ error: 'Mohon lengkapi data alamat internasional dan persetujuan pabean.' });
+  }
+
+  const cleanEmail = normalizeEmail(customerEmail);
+  if (!cleanEmail) {
+    return res.status(400).json({ error: 'Format alamat email tidak valid.' });
+  }
+
+  const cleanPhone = normalizeInternationalPhone(customerPhone);
+  if (!isValidInternationalPhone(cleanPhone)) {
+    return res.status(400).json({ error: 'Gunakan nomor telepon/WhatsApp internasional dengan kode negara (contoh: +1 310 555 0199).' });
+  }
+
+  const country = resolveInternationalCountry(countryCode);
+  if (!country) {
+    return res.status(400).json({ error: 'Pilih negara tujuan internasional yang valid.' });
+  }
+  const countryName = country.code === 'OTHER'
+    ? sanitizeQuoteField(typeof customCountry === 'string' ? customCountry : '', 80)
+    : country.name;
+  if (country.code === 'OTHER' && countryName.length < 2) {
+    return res.status(400).json({ error: 'Tuliskan nama negara tujuan pengiriman.' });
+  }
+
+  const carrier = resolveInternationalCarrier(preferredCarrier);
+  if (!carrier) {
+    return res.status(400).json({ error: 'Pilih kurir ekspor yang tersedia (DHL Express, FedEx, atau Pos Indonesia EMS).' });
+  }
+
+  const quantities = new Map<string, number>();
+  for (const item of items) {
+    const id = item?.product?.id;
+    const qty = item?.quantity;
+    if (typeof id !== 'string' || quantities.has(id) || !Number.isInteger(qty) || qty < 1 || qty > 999) {
+      return res.status(400).json({ error: 'Data barang pada permintaan ongkir tidak valid.' });
+    }
+    quantities.set(id, qty);
+  }
+
+  try {
+    const ids = [...quantities.keys()];
+    const dbProducts = await prisma.product.findMany({ where: { id: { in: ids } } });
+    if (dbProducts.length !== ids.length) {
+      return res.status(400).json({ error: 'Sebagian produk sudah tidak tersedia. Muat ulang keranjang Anda.' });
+    }
+
+    const lines = dbProducts.map((product) => ({ product, quantity: quantities.get(product.id)! }));
+    const outOfStock = lines.find((l) => l.product.stock < l.quantity);
+    if (outOfStock) {
+      return res.status(400).json({ error: `Stok ${outOfStock.product.name} tidak mencukupi untuk ${outOfStock.quantity} unit.` });
+    }
+
+    const restricted = findRestrictedExportItems(lines.map((l) => ({ name: l.product.name, category: l.product.category })));
+    if (restricted.length > 0) {
+      return res.status(400).json({
+        error: `Produk berikut tidak dapat dikirim via udara internasional (cairan/aki): ${restricted.map((r) => r.name).join(', ')}.`,
+      });
+    }
+
+    const userId = req.user?.userId ?? null;
+    const subtotalIdr = calculateSubtotal(lines, !!userId);
+    if (!Number.isSafeInteger(subtotalIdr) || subtotalIdr <= 0) {
+      return res.status(400).json({ error: 'Harga pesanan tidak valid.' });
+    }
+
+    const metrics = calculateInternationalPackageMetrics(
+      lines.map(({ product, quantity }) => ({
+        name: product.name,
+        category: product.category,
+        partNumber: product.partNumber,
+        weight: product.weight,
+        length: product.length,
+        width: product.width,
+        height: product.height,
+        quantity,
+      })),
+    );
+
+    const quoteId = 'INTL-' + crypto.randomBytes(4).toString('hex').toUpperCase();
+    const quoteItems = lines.map(({ product, quantity }) => ({
+      name: product.name,
+      partNumber: product.partNumber,
+      quantity,
+      unitPriceIdr: getUnitPrice(product, !!userId),
+    }));
+
+    const links = buildInternationalQuoteLinks({
+      quoteId,
+      customerName: customerName.trim(),
+      customerEmail: cleanEmail,
+      customerPhone: cleanPhone,
+      countryName,
+      cityPostal: cityPostal.trim(),
+      customerAddress: customerAddress.trim(),
+      carrier,
+      subtotalIdr,
+      metrics,
+      items: quoteItems,
+    });
+
+    let emailed = false;
+    if (process.env.RESEND_API_KEY?.trim()) {
+      const adminEmail = normalizeEmail(process.env.ADMIN_EMAIL);
+      const verifiedUserEmail = req.user?.email ? normalizeEmail(req.user.email) : '';
+      const canEmailCustomer = Boolean(verifiedUserEmail && verifiedUserEmail === cleanEmail);
+      const rowsHtml = quoteItems
+        .map(
+          (i) =>
+            `<tr><td style="padding:6px;font-size:13px">${escapeHtml(i.name)} (${escapeHtml(i.partNumber || 'N/A')})</td><td style="padding:6px;font-size:13px;text-align:center">x${i.quantity}</td><td style="padding:6px;font-size:13px;text-align:right">Rp ${(i.unitPriceIdr * i.quantity).toLocaleString('id-ID')}</td></tr>`,
+        )
+        .join('');
+      const summaryHtml = `<div style="font-family:'Segoe UI',Arial,sans-serif;max-width:560px;margin:auto;background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:24px">`
+        + `<h2 style="margin:0 0 12px 0;color:#252724">International Shipping Quote ${escapeHtml(quoteId)}</h2>`
+        + `<p style="font-size:14px">Recipient: <strong>${escapeHtml(customerName.trim())}</strong> (${escapeHtml(cleanPhone)} · ${escapeHtml(cleanEmail)})</p>`
+        + `<p style="font-size:14px">Destination: <strong>${escapeHtml(cityPostal.trim())}, ${escapeHtml(countryName)}</strong><br/>${escapeHtml(customerAddress.trim())}</p>`
+        + `<p style="font-size:14px">Preferred Carrier: <strong>${escapeHtml(carrier)}</strong> · Chargeable Weight: <strong>${metrics.chargeableWeightKg} kg</strong> (Actual ${metrics.actualWeightKg} kg / Vol ${metrics.volumetricWeightKg} kg)${metrics.isOversized ? ' — <strong>OVERSIZED</strong>' : ''}</p>`
+        + `<table style="width:100%;border-collapse:collapse;margin:12px 0"><thead><tr><th style="text-align:left;padding:6px;border-bottom:1px solid #e2e8f0">Part</th><th style="text-align:center;padding:6px;border-bottom:1px solid #e2e8f0">Qty</th><th style="text-align:right;padding:6px;border-bottom:1px solid #e2e8f0">Subtotal</th></tr></thead><tbody>${rowsHtml}</tbody></table>`
+        + `<p style="font-size:15px;font-weight:bold">Parts Subtotal (excl. freight): Rp ${subtotalIdr.toLocaleString('id-ID')}</p>`
+        + `<p style="font-size:12px;color:#64748b">Customs duties and destination import taxes are borne by the buyer.</p></div>`;
+
+      const tasks: Promise<boolean>[] = [];
+      if (adminEmail) {
+        tasks.push(sendEmail(adminEmail, `[WORLDWIDE QUOTE] ${quoteId} (${countryName}) — Rp ${subtotalIdr.toLocaleString('id-ID')}`, summaryHtml));
+      }
+      // Never relay emails to arbitrary unauthenticated third-party addresses (anti-spam relay).
+      if (canEmailCustomer) {
+        tasks.push(sendEmail(cleanEmail, `International Shipping Quote ${quoteId} — NakulaGarage`, summaryHtml));
+      }
+      if (tasks.length > 0) {
+        const results = await Promise.allSettled(tasks);
+        emailed = results.some((r) => r.status === 'fulfilled' && r.value === true);
+      }
+    }
+
+    return res.status(201).json({
+      quoteId,
+      subtotalIdr,
+      countryName,
+      carrier,
+      metrics,
+      items: quoteItems,
+      whatsappUrl: links.whatsappUrl,
+      mailtoUrl: links.mailtoUrl,
+      emailed,
+    });
+  } catch (error) {
+    console.error('International quote error:', error instanceof Error ? error.name : 'unknown');
+    return res.status(500).json({ error: 'Gagal memproses permintaan ongkir internasional.' });
+  }
+});
+
+app.get('/api/admin/payment-channels', authenticateAdmin, (_req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const channels = allowedMidtransChannels().map((id) => ({
+    id,
+    label: midtransChannelLabel(id),
+    maxAmount: channelMaxAmount(id),
+  }));
+  return res.json({ channels });
+});
+
 app.post('/api/orders', requireStoreOrigin, strictLimiter, readCustomerSession, async (req, res) => {
   const { customerName, customerEmail, customerPhone, customerAddress, destination, items, shippingService, shippingCourier } = req.body ?? {};
   const checkoutKey = req.get('Idempotency-Key')?.toLowerCase();
@@ -1335,8 +1544,9 @@ app.post('/api/orders', requireStoreOrigin, strictLimiter, readCustomerSession, 
       }
     }
 
-    if (subtotal + shippingFee > QRIS_MAX_IDR) {
-      return res.status(400).json({ error: 'Total termasuk ongkir melebihi batas QRIS Rp10.000.000. Kurangi isi keranjang.' });
+    const maxCheckoutTotal = maxCheckoutTotalForChannels(allowedMidtransChannels());
+    if (subtotal + shippingFee > maxCheckoutTotal) {
+      return res.status(400).json({ error: `Total termasuk ongkir melebihi batas transaksi Rp${maxCheckoutTotal.toLocaleString('id-ID')}. Kurangi isi keranjang.` });
     }
     const paymentDetails: Order['paymentDetails'] = {};
     const orderId = 'TRX-' + crypto.randomBytes(8).toString('hex').toUpperCase();
@@ -1535,15 +1745,19 @@ app.post('/api/orders/payment-status', requireStoreOrigin, (req, res, next) => s
 app.post('/api/orders/:id/payment-link', authenticateAdmin, async (req, res) => {
   const config = midtransConfig();
   if (!config) return res.status(503).json({ error: 'Konfigurasi Midtrans belum tersedia.' });
+  const enabledChannels = allowedMidtransChannels();
   const { shippingFee, channel } = req.body ?? {};
-  if (!Number.isSafeInteger(shippingFee) || shippingFee < 0 || (channel !== undefined && channel !== 'other_qris')) {
-    return res.status(400).json({ error: 'Masukkan ongkir final dalam rupiah. Metode yang didukung hanya QRIS.' });
+  const selectedChannel = channel === undefined
+    ? (enabledChannels.includes('other_qris') ? 'other_qris' : enabledChannels[0])
+    : channel;
+  if (!Number.isSafeInteger(shippingFee) || shippingFee < 0 || !isSupportedMidtransChannel(selectedChannel) || !enabledChannels.includes(selectedChannel)) {
+    return res.status(400).json({ error: `Masukkan ongkir final dalam rupiah. Kanal yang diizinkan: ${enabledChannels.join(', ')}.` });
   }
 
   try {
     const order = await prisma.order.findUnique({ where: { id: req.params.id } });
     if (!order) return res.sendStatus(404);
-    // Pre-reservation WhatsApp orders had no deadline. Start their first QRIS window on admin confirmation.
+    // Pre-reservation WhatsApp orders had no deadline. Start their first payment window on admin confirmation.
     const firstWindow = order.paymentMethod === 'WhatsApp' && !order.paymentDueAt;
     const due = firstWindow ? new Date(Date.now() + PAYMENT_WINDOW_MS) : order.paymentDueAt;
     if (order.status !== 'Pending' || !due || +due <= Date.now()) {
@@ -1555,26 +1769,35 @@ app.post('/api/orders/:id/payment-link', authenticateAdmin, async (req, res) => 
     const total = Math.round(order.subtotal) + shippingFee;
     if (!Number.isSafeInteger(total) || total < 1) return res.status(400).json({ error: 'Total pembayaran tidak valid.' });
 
-    if (total > QRIS_MAX_IDR) return res.status(400).json({ error: 'Total termasuk ongkir melebihi batas QRIS Rp10.000.000.' });
+    const channelLimit = channelMaxAmount(selectedChannel);
+    if (total > channelLimit) {
+      return res.status(400).json({ error: `Total termasuk ongkir melebihi batas ${midtransChannelLabel(selectedChannel)} Rp${channelLimit.toLocaleString('id-ID')}.` });
+    }
     let link = details.midtrans;
     let savedDetails = order.paymentDetails;
     const qrCutoff = qrisLinkCutoff(due);
     if (link) {
-      if (link.environment !== config.mode || link.channel !== 'other_qris' || Date.parse(link.expiresAt) !== +qrCutoff) {
-        return res.status(409).json({ error: 'Tautan lama berbeda dari konfigurasi QRIS saat ini.' });
+      if (link.environment !== config.mode || link.channel !== selectedChannel || Date.parse(link.expiresAt) !== +qrCutoff) {
+        return res.status(409).json({ error: 'Tautan lama berbeda dari konfigurasi kanal pembayaran saat ini.' });
       }
       if (shippingFee !== order.shippingFee) return res.status(409).json({ error: 'Ongkir sudah dikunci untuk tautan ini.' });
     }
     if (+qrCutoff <= Date.now()) {
-      return res.status(409).json({ error: 'Waktu tersisa tidak cukup untuk membuka QRIS baru.' });
+      return res.status(409).json({ error: 'Waktu tersisa tidak cukup untuk membuka tautan pembayaran baru.' });
     }
     if (link?.url) return res.json(formatOrder(order));
     if (!link) {
-      link = { id: crypto.randomUUID(), environment: config.mode, channel: 'other_qris', expiresAt: qrCutoff.toISOString() };
+      link = { id: crypto.randomUUID(), environment: config.mode, channel: selectedChannel, expiresAt: qrCutoff.toISOString() };
       savedDetails = JSON.stringify({ ...details, midtrans: link });
       const claim = await prisma.order.updateMany({
         where: { ...pending, paymentDetails: order.paymentDetails },
-        data: { paymentMethod: 'QRIS', paymentDueAt: due, shippingFee, total, paymentDetails: savedDetails },
+        data: {
+          paymentMethod: orderPaymentMethodForChannel(selectedChannel),
+          paymentDueAt: due,
+          shippingFee,
+          total,
+          paymentDetails: savedDetails,
+        },
       });
       if (!claim.count) return res.status(409).json({ error: 'Pesanan sudah berubah. Muat ulang detail pesanan.' });
     }
@@ -1590,16 +1813,17 @@ app.post('/api/orders/:id/payment-link', authenticateAdmin, async (req, res) => 
       return res.status(409).json({ error: 'Pesanan tidak lagi menunggu pembayaran.' });
     }
     if (process.env.RESEND_API_KEY?.trim()) {
+      const channelLabel = midtransChannelLabel(link.channel);
       await sendEmail(
         updated.customerEmail,
-        `Tautan QRIS Siap untuk Pesanan ${updated.id} — NakulaGarage`,
-        `<p>Halo ${escapeHtml(updated.customerName)},</p><p>Ongkir final pesanan <strong>${escapeHtml(updated.id)}</strong> telah dikonfirmasi (Rp ${shippingFee.toLocaleString('id-ID')}). Total akhir: <strong>Rp ${total.toLocaleString('id-ID')}</strong>.</p><p><a href="${escapeHtml(url)}">Bayar sekarang dengan QRIS</a> sebelum ${escapeHtml(formatPaymentDeadline(qrCutoff))} (batas bayar ${escapeHtml(formatPaymentDeadline(updated.paymentDueAt))}).</p>`
+        `Tautan ${channelLabel} Siap untuk Pesanan ${updated.id} — NakulaGarage`,
+        `<p>Halo ${escapeHtml(updated.customerName)},</p><p>Ongkir final pesanan <strong>${escapeHtml(updated.id)}</strong> telah dikonfirmasi (Rp ${shippingFee.toLocaleString('id-ID')}). Total akhir: <strong>Rp ${total.toLocaleString('id-ID')}</strong>.</p><p><a href="${escapeHtml(url)}">Bayar sekarang dengan ${escapeHtml(channelLabel)}</a> sebelum ${escapeHtml(formatPaymentDeadline(qrCutoff))} (batas bayar ${escapeHtml(formatPaymentDeadline(updated.paymentDueAt))}).</p>`
       ).catch(() => {});
     }
     return res.json(formatOrder(updated));
   } catch (error) {
     console.error('Gagal membuat tautan Midtrans:', error instanceof Error ? error.name : 'unknown');
-    return res.status(502).json({ error: 'Tautan QRIS belum tersedia. Periksa konfigurasi Midtrans, lalu coba lagi dengan ongkir yang sama.' });
+    return res.status(502).json({ error: 'Tautan pembayaran belum tersedia. Periksa konfigurasi Midtrans, lalu coba lagi dengan ongkir yang sama.' });
   }
 });
 
@@ -1611,17 +1835,23 @@ app.post(['/api/webhooks/midtrans', '/api/webhooks/midtrans-sandbox'], async (re
   if (!signedNotification(body, config.signatureKey)) return res.sendStatus(403);
   const { custom_field1: orderId, order_id: purchaseId } = body;
   const expired = body.transaction_status === 'expire';
-  if (!expired && body.transaction_status !== 'settlement') return res.sendStatus(204);
+  const capturedCard = body.transaction_status === 'capture' && body.payment_type === 'credit_card' && body.fraud_status === 'accept';
+  if (!expired && body.transaction_status !== 'settlement' && !capturedCard) return res.sendStatus(204);
   if (typeof orderId !== 'string' || !/^TRX-[A-F0-9]{8}(?:[A-F0-9]{8})?$/.test(orderId)) return res.sendStatus(400);
-  if (body.payment_type !== 'qris' || (body.currency && body.currency !== 'IDR')) return res.sendStatus(409);
+  const enabledChannels = allowedMidtransChannels();
+  if (!enabledChannels.some((ch) => matchesWebhookPaymentType(ch, body.payment_type)) || (body.currency && body.currency !== 'IDR')) {
+    return res.sendStatus(409);
+  }
   if (!expired && (body.status_code !== '200' || (body.fraud_status && body.fraud_status !== 'accept'))) return res.sendStatus(409);
   try {
     const order = await prisma.order.findUnique({ where: { id: orderId } });
     if (!order || order.status !== 'Pending') return res.sendStatus(204);
+    const link = readPaymentDetails(order.paymentDetails).midtrans;
+    if (!link || !matchesWebhookPaymentType(link.channel, body.payment_type)) return res.sendStatus(409);
     if (Number(body.gross_amount) !== order.total) return res.sendStatus(409);
     if (expired) {
       const now = new Date();
-      if (order.paymentDueAt && order.paymentDueAt <= now && readPaymentDetails(order.paymentDetails).midtrans) {
+      if (order.paymentDueAt && order.paymentDueAt <= now && link) {
         await releaseOrderStock(order, 'Expired', now);
       }
       return res.sendStatus(204);
@@ -1670,11 +1900,11 @@ app.post('/api/orders/:id/update-status', authenticateAdmin, async (req, res) =>
       }
       return res.json(formatOrder(await prisma.order.findUniqueOrThrow({ where: { id } })));
     }
-    if (order.status === 'Pending' && (['QRIS', 'WhatsApp'].includes(order.paymentMethod ?? '') || readPaymentDetails(order.paymentDetails).midtrans)) {
+    if (order.status === 'Pending' && (['QRIS', 'Virtual Account', 'Credit Card', 'WhatsApp'].includes(order.paymentMethod ?? '') || readPaymentDetails(order.paymentDetails).midtrans)) {
       return res.status(409).json({ error: 'Status pesanan menunggu konfirmasi pembayaran dari Midtrans.' });
     }
 
-    if (order.paymentMethod === 'QRIS' && status === 'Paid') {
+    if (['QRIS', 'Virtual Account', 'Credit Card'].includes(order.paymentMethod ?? '') && status === 'Paid') {
       return order.status === 'Paid' ? res.json(formatOrder(order)) : res.status(409).json({ error: 'Pembayaran sudah tercatat.' });
     }
     const finalTrackingNumber = trackingNumber || order.trackingNumber.trim();

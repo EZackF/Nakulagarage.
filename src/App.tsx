@@ -5,7 +5,7 @@ import { toStorefrontImageUrl } from './lib/media-url';
 import logoMark from './assets/logo-mark.png';
 import React, { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { ShoppingCart, LayoutDashboard, MessageSquare, Heart, Trash2, Plus, Minus, MapPin, ChevronRight, CheckCircle, Lock, ShieldAlert, User as UserIcon, LogOut, Grid3x3, Home, ClipboardList, X } from 'lucide-react';
+import { ShoppingCart, LayoutDashboard, MessageSquare, Heart, Trash2, Plus, Minus, MapPin, ChevronRight, CheckCircle, Lock, ShieldAlert, User as UserIcon, LogOut, Grid3x3, Home, ClipboardList, X, Settings } from 'lucide-react';
 import { Product, CartItem, Order, OrderStatus } from './types';
 import ProductCatalog from './components/ProductCatalog';
 import CategoryPanel from './components/CategoryPanel';
@@ -13,6 +13,10 @@ import BrandMenu from './components/BrandMenu';
 import SearchBar from './components/SearchBar';
 import AuthScreen from './components/AuthScreen';
 import Footer from './components/Footer';
+import PolicyModal from './components/PolicyModal';
+import type { SettingsSection } from './components/SettingsPage';
+import { useLocale } from './lib/LocaleContext';
+import type { PolicyTabId } from './data/policies';
 import { calculateSubtotal, getUnitPrice, MEMBER_DISCOUNT_RATE } from './lib/pricing';
 import PaymentStatus from './components/PaymentStatus';
 import { betterAuthClient } from './lib/better-auth-client';
@@ -22,17 +26,23 @@ import type { CourierLabel, ShippingOption } from './lib/shipping';
 
 const AdminDashboard = lazy(() => import('./components/AdminDashboard'));
 const OrderHistory = lazy(() => import('./components/OrderHistory'));
-const UserProfile = lazy(() => import('./components/UserProfile'));
+const SettingsPage = lazy(() => import('./components/SettingsPage'));
+const InternationalCheckoutForm = lazy(() => import('./components/InternationalCheckoutForm'));
 const SHIPPING_CONFIRMATION = 'Setelah admin mengonfirmasi ongkir, buka Pesanan untuk membayar dengan QRIS Midtrans.';
 const WHATSAPP_ICON_PATH = 'M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.297-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z';
 
 const initialQuery = new URLSearchParams(location.search);
 export default function App() {
+  const { isEn, formatPrice, idrPerUsd } = useLocale();
   const reduceMotion = useReducedMotion();
+  const startsOnFaq = location.pathname === '/faq' || location.pathname === '/faq/';
   // DIPERBARUI: Menambahkan tab 'wishlist' ke daftar tipe tab yang valid
-  const [activeTab, updateActiveTab] = useState<'catalog' | 'cart' | 'admin' | 'history' | 'profile' | 'wishlist' | 'auth'>('catalog');
-  const [lastVisibleTab, setLastVisibleTab] = useState<'catalog' | 'cart' | 'admin' | 'history' | 'profile' | 'wishlist'>('catalog');
+  const [activeTab, updateActiveTab] = useState<'catalog' | 'cart' | 'admin' | 'history' | 'profile' | 'wishlist' | 'auth'>(startsOnFaq ? 'profile' : 'catalog');
+  const [lastVisibleTab, setLastVisibleTab] = useState<'catalog' | 'cart' | 'admin' | 'history' | 'profile' | 'wishlist'>(startsOnFaq ? 'profile' : 'catalog');
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>(startsOnFaq ? 'faq' : 'account');
   const [authReason, setAuthReason] = useState<'default' | 'wishlist'>('default');
+  const [checkoutRegion, setCheckoutRegion] = useState<'domestic' | 'international'>('domestic');
+  const [activePolicy, setActivePolicy] = useState<PolicyTabId | null>(null);
   const [activeProductId, setActiveProductId] = useState<string | null>(() => document.getElementById('root')?.dataset.product || null);
   const setActiveTab = (tab: typeof activeTab) => {
     const onProductPage = !!activeProductId || !!document.getElementById('root')?.dataset.product;
@@ -40,12 +50,12 @@ export default function App() {
       if (tab !== 'auth') setLastVisibleTab(tab);
       if (onProductPage && tab !== 'auth') {
         setActiveProductId(null);
-        leaveProduct();
-        const root = document.getElementById('root');
-        if (root?.dataset.product) delete root.dataset.product;
+        leaveProduct(false);
         if (location.pathname.startsWith('/produk/')) {
           window.history.pushState(null, '', '/');
         }
+      } else if (tab !== 'profile' && (location.pathname === '/faq' || location.pathname === '/faq/')) {
+        window.history.replaceState(null, '', '/');
       }
       updateActiveTab(tab);
     };
@@ -70,6 +80,13 @@ export default function App() {
       update();
     }, () => {});
   };
+  const openSettings = (section: SettingsSection = 'account') => {
+    setShowCatPanel(false);
+    setSettingsSection(section);
+    setActiveTab('profile');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const openProductDetail = (product: Pick<Product, 'id' | 'slug' | 'name'>) => {
     leaveProduct(false);
     const root = document.getElementById('root');
@@ -522,10 +539,15 @@ export default function App() {
         if (root) root.dataset.product = id;
         setActiveProductId(id);
         updateActiveTab('catalog');
+      } else if (location.pathname === '/faq' || location.pathname === '/faq/') {
+        setActiveProductId(null);
+        leaveProduct(false);
+        setSettingsSection('faq');
+        updateActiveTab('profile');
       } else {
         setActiveProductId(null);
-        leaveProduct();
-        if (root?.dataset.product) delete root.dataset.product;
+        leaveProduct(false);
+        updateActiveTab('catalog');
         const q = new URLSearchParams(location.search);
         setSelectedCategoryGlobal(catalogCategory(location.pathname)?.label || q.get('kategori') || 'Semua');
         setSelectedBrandGlobal(q.get('merek') || '');
@@ -650,7 +672,14 @@ export default function App() {
           setPagination({ key: filterKey, page: data.page });
           if (activeTab === 'catalog') {
             const url = pageUrl(data.page);
-            if (url !== location.pathname + location.search) window.history.replaceState(null, '', url);
+            const currentLang = new URLSearchParams(location.search).get('lang');
+            let browserUrl = url;
+            if (currentLang === 'en' || currentLang === 'id') {
+              const parsed = new URL(url, window.location.origin);
+              parsed.searchParams.set('lang', currentLang);
+              browserUrl = parsed.pathname + parsed.search;
+            }
+            if (browserUrl !== location.pathname + location.search) window.history.replaceState(null, '', browserUrl);
             const canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
             if (canonical) canonical.href = new URL(url, canonical.href).href;
             document.title = url === '/' ? 'NakulaGarage | Toko Suku Cadang Mobil Baru, OEM, NOS & Bekas'
@@ -1263,8 +1292,8 @@ export default function App() {
               data-category-trigger="true"
               onClick={() => setShowCatPanel(open => !open)}
               aria-expanded={showCatPanel}
-              aria-label="Kategori suku cadang"
-              title="Kategori suku cadang"
+              aria-label={isEn ? 'Spare parts categories' : 'Kategori suku cadang'}
+              title={isEn ? 'Spare parts categories' : 'Kategori suku cadang'}
               className={`button-feedback hidden md:inline-flex h-10 items-center gap-1.5 px-2.5 lg:px-3 rounded-lg text-[13px] font-medium cursor-pointer ${
                 showCatPanel || selectedCategoryGlobal !== 'Semua'
                   ? 'bg-brand text-white font-semibold'
@@ -1272,7 +1301,7 @@ export default function App() {
               }`}
             >
               <Grid3x3 className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span className="hidden lg:inline">Kategori</span>
+              <span className="hidden lg:inline">{isEn ? 'Categories' : 'Kategori'}</span>
             </button>
           </div>
 
@@ -1294,17 +1323,17 @@ export default function App() {
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
             onSelectProduct={(p) => openProductDetail({ id: p.id, slug: p.slug ?? undefined, name: p.name })}
-            ariaLabel="Cari dari header"
+            ariaLabel={isEn ? 'Search from header' : 'Cari dari header'}
             className="flex-1 max-w-2xl hidden md:block"
           />
 
-          {/* Controls Keranjang Belanja, Profil Customer, & Status */}
+          {/* Controls Keranjang Belanja, Profil/Pengaturan, & Status */}
           <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             {role === 'admin' && (
               <span className="md:hidden text-[9px] bg-slate-900 text-white font-mono font-bold px-2 py-1 rounded-md border border-white/20">ADMIN</span>
             )}
             <a
-              href={whatsappLink('Halo NakulaGarage, saya butuh bantuan.')}
+              href={whatsappLink(isEn ? 'Hi NakulaGarage, I need help with a spare part.' : 'Halo NakulaGarage, saya butuh bantuan.')}
               target="_blank"
               rel="noopener noreferrer"
               className="button-feedback inline-flex md:hidden min-h-9 items-center gap-1.5 rounded-lg bg-[#31634c] hover:bg-[#264e3c] px-3 text-xs font-bold text-white cursor-pointer"
@@ -1323,7 +1352,7 @@ export default function App() {
                 onClick={() => { setActiveTab('catalog'); resetCatalogFilters(); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
                 className="button-feedback hidden xl:inline-flex h-10 items-center px-2.5 rounded-lg text-[13px] font-medium cursor-pointer text-white/80 hover:text-white hover:bg-white/10"
               >
-                ← Katalog
+                {isEn ? '← Catalog' : '← Katalog'}
               </button>
             )}
 
@@ -1349,7 +1378,7 @@ export default function App() {
                   : 'text-white/85 hover:text-white hover:bg-white/10'
               }`}
             >
-              {currentUser ? 'Riwayat' : 'Pesanan'}
+              {currentUser ? (isEn ? 'History' : 'Riwayat') : (isEn ? 'Orders' : 'Pesanan')}
             </button>
 
             {/* Wishlist Button (desktop; di HP ada di navigasi bawah) */}
@@ -1367,7 +1396,7 @@ export default function App() {
                   ? 'bg-white/15 text-white'
                   : 'text-white/85 hover:text-white hover:bg-white/10'
               }`}
-              title="Lihat produk yang disukai"
+              title={isEn ? 'View saved wishlist' : 'Lihat produk yang disukai'}
               aria-label="Wishlist"
             >
               <Heart className={`w-[18px] h-[18px] ${activeTab === 'wishlist' ? 'fill-white text-white' : ''}`} />
@@ -1381,8 +1410,8 @@ export default function App() {
             <button
               type="button"
               onClick={() => setActiveTab('cart')}
-              aria-label="Keranjang belanja"
-              title="Keranjang belanja"
+              aria-label={isEn ? 'Shopping cart' : 'Keranjang belanja'}
+              title={isEn ? 'Shopping cart' : 'Keranjang belanja'}
               className={`button-feedback relative hidden md:grid size-10 place-items-center rounded-lg cursor-pointer ${
                 activeTab === 'cart'
                   ? 'bg-white/15 text-white'
@@ -1399,32 +1428,26 @@ export default function App() {
 
             <div className="hidden lg:block h-5 w-px bg-white/15 mx-1" aria-hidden="true" />
 
-            {/* Kontrol Tombol Login / Info Akun Customer */}
-            {currentUser ? (
-              <button
-                type="button"
-                onClick={() => setActiveTab('profile')}
-                title="Klik untuk ubah profil & alamat pengiriman Anda"
-                className={`button-feedback hidden md:inline-flex h-10 items-center gap-1.5 text-[13px] font-semibold px-3.5 rounded-lg cursor-pointer ${
-                  activeTab === 'profile'
-                    ? 'bg-white text-ink shadow-xs'
-                    : 'bg-white/12 hover:bg-white/20 text-white border border-white/15'
-                }`}
-              >
-                <UserIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span className="max-w-24 truncate">Hi, {currentUser.name.split(' ')[0]}</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => openAuth('default')}
-                aria-label="Masuk"
-                className="button-feedback hidden md:inline-flex h-10 items-center gap-1.5 px-3.5 rounded-lg bg-white hover:bg-[#f7f6f2] text-ink shadow-xs cursor-pointer text-[13px] font-semibold"
-              >
-                <UserIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>Masuk</span>
-              </button>
-            )}
+            {/* Kontrol Tombol Pengaturan & Akun (terbuka untuk tamu & member) */}
+            <button
+              type="button"
+              onClick={() => openSettings('account')}
+              data-settings-trigger="true"
+              aria-label={isEn ? 'Settings and account' : 'Pengaturan dan akun'}
+              title={isEn ? 'Settings: Account, Language & Currency, FAQ' : 'Pengaturan: Akun, Bahasa & Kurs, FAQ'}
+              className={`button-feedback hidden md:inline-flex h-10 items-center gap-1.5 text-[13px] font-semibold px-3.5 rounded-lg cursor-pointer ${
+                activeTab === 'profile'
+                  ? 'bg-white text-ink shadow-xs'
+                  : currentUser
+                    ? 'bg-white/12 hover:bg-white/20 text-white border border-white/15'
+                    : 'bg-white hover:bg-[#f7f6f2] text-ink shadow-xs'
+              }`}
+            >
+              <Settings className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span className="max-w-24 truncate">
+                {currentUser ? `Hi, ${currentUser.name.split(' ')[0]}` : (isEn ? 'Settings' : 'Pengaturan')}
+              </span>
+            </button>
           </div>
           </div>
 
@@ -1518,6 +1541,8 @@ export default function App() {
                 catalogSort={catalogSort}
                 setCatalogSort={setCatalogSort}
                 activeProductId={detailId || null}
+                onOpenPolicy={setActivePolicy}
+                onOpenFaq={() => openSettings('faq')}
               />
             )}
 
@@ -1557,11 +1582,13 @@ export default function App() {
               <OrderHistory key={guestOrderToken ? 'guest-link' : 'history'} isMember={isMember} defaultEmail={customerEmail} guestOrderToken={guestOrderToken} />
             )}
 
-            {/* Render Komponen Edit Profil & Alamat */}
-            {displayTab === 'profile' && currentUser && (
-              <UserProfile 
-                currentUser={currentUser} 
-                onProfileUpdate={setCurrentUser} 
+            {/* Render Halaman Pengaturan (Akun, Bahasa & Kurs, FAQ & Bantuan) */}
+            {displayTab === 'profile' && (
+              <SettingsPage
+                section={settingsSection}
+                onChangeSection={setSettingsSection}
+                currentUser={currentUser}
+                onProfileUpdate={setCurrentUser}
                 onLogout={handleUserLogout}
                 onLogoutAll={() => openLogoutConfirmation('all-devices')}
                 onPasswordChanged={(message) => {
@@ -1573,8 +1600,22 @@ export default function App() {
                 }}
                 onForgotPassword={() => {
                   switchAuthMode('forgot', { clearForm: true });
-                  setAuthEmail(currentUser.email);
+                  setAuthEmail(currentUser?.email || '');
                   setActiveTab('auth');
+                }}
+                onOpenLogin={() => {
+                  switchAuthMode('login', { clearForm: true });
+                  openAuth('default');
+                }}
+                onOpenRegister={() => {
+                  switchAuthMode('register', { clearForm: true });
+                  openAuth('default');
+                }}
+                onOpenOrders={openOrderHistory}
+                onOpenPolicy={setActivePolicy}
+                onBackToCatalog={() => {
+                  setActiveTab('catalog');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
               />
             )}
@@ -1672,12 +1713,12 @@ export default function App() {
                               </div>
 
                               <div className="text-right sm:min-w-[120px]">
-                                <p className="text-brand font-bold">Rp {(getUnitPrice(item.product, false) * item.quantity).toLocaleString('id-ID')}</p>
+                                <p className="text-brand font-bold">{formatPrice(getUnitPrice(item.product, false) * item.quantity)}</p>
                                 <p className="text-[10px] text-slate-400 mt-0.5">
                                   {item.product.discountPercent > 0 && (
-                                    <span className="line-through mr-1">Rp {item.product.price.toLocaleString('id-ID')}</span>
+                                    <span className="line-through mr-1">{formatPrice(item.product.price)}</span>
                                   )}
-                                  Rp {getUnitPrice(item.product, false).toLocaleString('id-ID')} / unit
+                                  {formatPrice(getUnitPrice(item.product, false))} / unit
                                 </p>
                               </div>
 
@@ -1700,10 +1741,52 @@ export default function App() {
                 <div className="flex flex-col gap-6">
                   {cart.length > 0 && (
                     <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 flex flex-col gap-4 shadow-sm">
-                      <h3 className="text-sm font-bold text-slate-900 font-sans uppercase tracking-wider pb-2 border-b border-slate-200">
-                        Formulir Pengiriman & Pemesanan
-                      </h3>
+                      <div className="pb-2 border-b border-slate-200 space-y-3">
+                        <h3 className="text-sm font-bold text-slate-900 font-sans uppercase tracking-wider">
+                          {isEn ? 'Shipping & Checkout' : 'Formulir Pengiriman & Pemesanan'}
+                        </h3>
+                        <div
+                          role="tablist"
+                          aria-label={isEn ? 'Select shipping destination region' : 'Pilih wilayah tujuan pengiriman'}
+                          className="grid grid-cols-2 gap-1.5 rounded-xl bg-[#f3f0e8] p-1 border border-[#ded9cd]"
+                        >
+                          <button
+                            type="button"
+                            role="tab"
+                            aria-selected={checkoutRegion === 'domestic'}
+                            onClick={() => setCheckoutRegion('domestic')}
+                            className={`min-h-9 rounded-lg px-2.5 py-1.5 text-xs font-bold font-sans transition-colors cursor-pointer ${
+                              checkoutRegion === 'domestic'
+                                ? 'bg-white text-ink shadow-xs'
+                                : 'text-slate-600 hover:text-ink'
+                            }`}
+                          >
+                            {isEn ? 'Indonesia (Domestic)' : 'Indonesia (Domestik)'}
+                          </button>
+                          <button
+                            type="button"
+                            role="tab"
+                            aria-selected={checkoutRegion === 'international'}
+                            onClick={() => setCheckoutRegion('international')}
+                            className={`min-h-9 rounded-lg px-2.5 py-1.5 text-xs font-bold font-sans transition-colors cursor-pointer ${
+                              checkoutRegion === 'international'
+                                ? 'bg-white text-brand shadow-xs'
+                                : 'text-slate-600 hover:text-ink'
+                            }`}
+                          >
+                            {isEn ? 'Worldwide Export' : 'Luar Negeri (Global)'}
+                          </button>
+                        </div>
+                      </div>
 
+                      {checkoutRegion === 'international' ? (
+                        <InternationalCheckoutForm
+                          cart={cart}
+                          isMember={isMember}
+                          defaultName={customerName}
+                          defaultEmail={customerEmail}
+                        />
+                      ) : (
                       <form onSubmit={handlePlaceOrder} className="flex flex-col gap-3 text-sm font-mono">
                         <div className="flex flex-col gap-1">
                           <label htmlFor="checkout-name" className="text-slate-600 font-bold">Nama Lengkap Penerima *</label>
@@ -1913,31 +1996,36 @@ export default function App() {
                           </div>
                           {memberDiscount > 0 && (
                             <div className="flex justify-between text-emerald-700">
-                              <span>Diskon Member {MEMBER_DISCOUNT_RATE * 100}%:</span>
-                              <span className="font-bold">− Rp {memberDiscount.toLocaleString('id-ID')}</span>
+                              <span>{isEn ? `Member Discount ${MEMBER_DISCOUNT_RATE * 100}%:` : `Diskon Member ${MEMBER_DISCOUNT_RATE * 100}%:`}</span>
+                              <span className="font-bold">− {formatPrice(memberDiscount)}</span>
                             </div>
                           )}
                           <div className="flex justify-between text-slate-500">
                             <span>
-                              Estimasi ongkir ({selectedShippingCourier ? `${selectedShippingCourier}, ` : ''}{Math.max(1, Math.ceil(cartWeightGrams / 1000))} kg):
+                              {isEn ? 'Estimated shipping' : 'Estimasi ongkir'} ({selectedShippingCourier ? `${selectedShippingCourier}, ` : ''}{Math.max(1, Math.ceil(cartWeightGrams / 1000))} kg):
                             </span>
                             {isLoadingShipping ? (
                               <span className="text-slate-400 font-bold flex items-center gap-1">
-                                <span className="w-3 h-3 border-2 border-green-600 border-t-transparent rounded-full animate-spin" /> Menghitung...
+                                <span className="w-3 h-3 border-2 border-green-600 border-t-transparent rounded-full animate-spin" /> {isEn ? 'Calculating...' : 'Menghitung...'}
                               </span>
                             ) : (
                               <span className="text-slate-800 font-bold">
-                                Rp {(realShippingCost ?? calculatedShippingFee ?? 0).toLocaleString('id-ID')}
+                                {formatPrice(realShippingCost ?? calculatedShippingFee ?? 0)}
                               </span>
                             )}
                           </div>
                           <div className="h-px bg-slate-200 my-1" />
                           <div className="flex justify-between items-center text-sm text-slate-800">
-                            <span className="font-bold">Estimasi total:</span>
+                            <span className="font-bold">{isEn ? 'Estimated total:' : 'Estimasi total:'}</span>
                             <span className="text-green-600 font-black">
-                              Rp {(cartTotal ?? 0).toLocaleString('id-ID')}
+                              {formatPrice(cartTotal ?? 0, { prefixEst: isEn })}
                             </span>
                           </div>
+                          {isEn && (
+                            <p className="font-sans text-[11px] text-slate-500">
+                              USD display is an estimate (1 USD ≈ Rp {idrPerUsd.toLocaleString('id-ID')}); canonical checkout settles in IDR (Rp {(cartTotal ?? 0).toLocaleString('id-ID')}). International buyers may request a DHL/FedEx/EMS quote via WhatsApp.
+                            </p>
+                          )}
                           <p className="font-sans text-slate-600">{SHIPPING_CONFIRMATION}</p>
                         </div>
 
@@ -1959,10 +2047,11 @@ export default function App() {
                               Memproses Pesanan...
                             </>
                           ) : (
-                            'Buat pesanan QRIS'
+                            isEn ? 'Create QRIS Order' : 'Buat pesanan QRIS'
                           )}
                         </button>
                       </form>
+                      )}
                     </div>
                   )}
                 </div>
@@ -1983,13 +2072,13 @@ export default function App() {
       >
         <div className="flex justify-around items-stretch gap-0.5">
           {([
-            { key: 'catalog', label: 'Beranda', icon: Home, onClick: () => { setShowCatPanel(false); setActiveTab('catalog'); window.scrollTo({ top: 0, behavior: 'smooth' }); }, show: true },
-            { key: 'category', label: 'Kategori', icon: Grid3x3, onClick: () => setShowCatPanel(open => !open), show: true },
-            { key: 'cart', label: 'Keranjang', icon: ShoppingCart, onClick: () => { setShowCatPanel(false); setActiveTab('cart'); }, show: true, badge: cartItemCount },
+            { key: 'catalog', label: isEn ? 'Home' : 'Beranda', icon: Home, onClick: () => { setShowCatPanel(false); setActiveTab('catalog'); window.scrollTo({ top: 0, behavior: 'smooth' }); }, show: true },
+            { key: 'category', label: isEn ? 'Categories' : 'Kategori', icon: Grid3x3, onClick: () => setShowCatPanel(open => !open), show: true },
+            { key: 'cart', label: isEn ? 'Cart' : 'Keranjang', icon: ShoppingCart, onClick: () => { setShowCatPanel(false); setActiveTab('cart'); }, show: true, badge: cartItemCount },
             { key: 'wishlist', label: 'Wishlist', icon: Heart, onClick: () => { if (currentUser) { setShowCatPanel(false); setActiveTab('wishlist'); } else { openAuth('wishlist'); } }, show: true, badge: currentUser ? wishlistIds.length : 0 },
-            { key: 'history', label: 'Pesanan', icon: ClipboardList, onClick: () => { setShowCatPanel(false); openOrderHistory(); }, show: true },
+            { key: 'history', label: isEn ? 'Orders' : 'Pesanan', icon: ClipboardList, onClick: () => { setShowCatPanel(false); openOrderHistory(); }, show: true },
             { key: 'admin', label: 'Admin', icon: LayoutDashboard, onClick: () => { setShowCatPanel(false); setActiveTab('admin'); }, show: role === 'admin' },
-            { key: currentUser ? 'profile' : 'auth', label: currentUser ? 'Akun' : 'Masuk', icon: UserIcon, onClick: () => { if (currentUser) { setShowCatPanel(false); setActiveTab('profile'); } else { openAuth('default'); } }, show: true },
+            { key: 'profile', label: isEn ? 'Settings' : 'Pengaturan', icon: Settings, onClick: () => openSettings('account'), show: true },
           ] as Array<{ key: string; label: string; icon: React.ComponentType<{ className?: string; strokeWidth?: number }>; onClick: () => void; show: boolean; badge?: number }>)
             .filter((item) => item.show)
             .map(({ key, label, icon: Icon, onClick, badge }) => {
@@ -2165,6 +2254,14 @@ export default function App() {
           setActiveTab('cart');
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
+        onOpenPolicy={setActivePolicy}
+        onOpenFaq={() => openSettings('faq')}
+      />
+
+      <PolicyModal
+        activePolicy={activePolicy}
+        onChangePolicy={setActivePolicy}
+        onClose={() => setActivePolicy(null)}
       />
 
       {/* FLOATING WHATSAPP BUTTON — desktop/tablet (di HP pindah ke header agar tidak menutupi kolom cari/konten) */}

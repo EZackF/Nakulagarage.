@@ -2,6 +2,7 @@ import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { ArrowUpRight, Clock, Search, TrendingUp, X } from 'lucide-react';
 import { getUnitPrice } from '../lib/pricing';
+import { useLocale } from '../lib/LocaleContext';
 import { tokenizeSearch, type SearchSuggestionResponse, type SuggestProduct } from '../lib/search-suggest';
 
 const RECENT_STORAGE_KEY = 'ng-recent-searches';
@@ -89,10 +90,13 @@ export default function SearchBar({
   onSelectProduct,
   onSubmitQuery,
   variant = 'header',
-  placeholder = 'Cari suku cadang atau kode OEM',
-  ariaLabel = 'Cari suku cadang',
+  placeholder,
+  ariaLabel,
   className = '',
 }: SearchBarProps) {
+  const { isEn, formatPrice, formatCategory } = useLocale();
+  const resolvedPlaceholder = placeholder ?? (isEn ? 'Search spare parts or OEM part no.' : 'Cari suku cadang atau kode OEM');
+  const resolvedAriaLabel = ariaLabel ?? (isEn ? 'Search spare parts' : 'Cari suku cadang');
   const reduceMotion = useReducedMotion();
   const listboxId = useId();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -301,7 +305,7 @@ export default function SearchBar({
         aria-expanded={isOpen}
         aria-controls={isOpen ? listboxId : undefined}
         aria-activedescendant={isOpen && activeIndex >= 0 ? `${listboxId}-opt-${activeIndex}` : undefined}
-        aria-label={ariaLabel}
+        aria-label={resolvedAriaLabel}
         value={value}
         onFocus={() => {
           setIsOpen(true);
@@ -314,7 +318,7 @@ export default function SearchBar({
           if (!isOpen) setIsOpen(true);
         }}
         onKeyDown={handleKeyDown}
-        placeholder={placeholder}
+        placeholder={resolvedPlaceholder}
         className={
           isHeader
             ? (value ? 'search-input pr-9' : 'search-input')
@@ -329,7 +333,7 @@ export default function SearchBar({
             inputRef.current?.focus();
             setIsOpen(true);
           }}
-          aria-label="Hapus pencarian"
+          aria-label={isEn ? 'Clear search' : 'Hapus pencarian'}
           className={
             isHeader
               ? 'absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-md text-slate-400 hover:text-slate-700 cursor-pointer'
@@ -346,7 +350,7 @@ export default function SearchBar({
             key="search-dropdown"
             id={listboxId}
             role="listbox"
-            aria-label="Saran pencarian"
+            aria-label={isEn ? 'Search suggestions' : 'Saran pencarian'}
             initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -8, scale: 0.99 }}
             animate={reduceMotion
               ? { opacity: 1, transition: { duration: 0.08 } }
@@ -369,14 +373,14 @@ export default function SearchBar({
                       <div className="flex items-center justify-between gap-2 mb-2">
                         <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
                           <Clock className="w-3.5 h-3.5" aria-hidden="true" />
-                          Pencarian terakhir
+                          {isEn ? 'Recent searches' : 'Pencarian terakhir'}
                         </span>
                         <button
                           type="button"
                           onClick={clearAllRecent}
                           className="text-[11px] font-medium text-slate-400 hover:text-brand cursor-pointer transition-colors"
                         >
-                          Hapus semua
+                          {isEn ? 'Clear all' : 'Hapus semua'}
                         </button>
                       </div>
                       <div className="flex flex-col gap-0.5">
@@ -417,7 +421,7 @@ export default function SearchBar({
                   <div>
                     <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400 mb-2">
                       <TrendingUp className="w-3.5 h-3.5 text-brand" aria-hidden="true" />
-                      Pencarian populer
+                      {isEn ? 'Popular searches' : 'Pencarian populer'}
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       {(data?.popular ?? []).map((term, idx) => {
@@ -443,7 +447,7 @@ export default function SearchBar({
                         );
                       })}
                       {isLoading && !(data?.popular?.length) && (
-                        <span className="text-xs text-slate-400 py-1">Memuat saran…</span>
+                        <span className="text-xs text-slate-400 py-1">{isEn ? 'Loading suggestions…' : 'Memuat saran…'}</span>
                       )}
                     </div>
                   </div>
@@ -465,7 +469,7 @@ export default function SearchBar({
                         }`}
                       >
                         <span className="min-w-0">
-                          <span className="text-slate-600">Maksud kamu: </span>
+                          <span className="text-slate-600">{isEn ? 'Did you mean: ' : 'Maksud kamu: '}</span>
                           <span className="font-bold text-brand underline decoration-brand/40 underline-offset-2">
                             {data.didYouMean}
                           </span>
@@ -478,7 +482,7 @@ export default function SearchBar({
                   {hasSuggestions && (
                     <div className="p-2 sm:p-2.5">
                       <p className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-                        Saran pencarian
+                        {isEn ? 'Search suggestions' : 'Saran pencarian'}
                       </p>
                       <div className="flex flex-col gap-0.5">
                         {data!.suggestions.map((suggestion, idx) => {
@@ -512,9 +516,11 @@ export default function SearchBar({
                     <div className="p-2 sm:p-2.5">
                       <div className="flex items-center justify-between px-2.5 pb-1">
                         <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-                          {hasExactMatch ? 'Produk terkait' : 'Produk yang mirip'}
+                          {hasExactMatch
+                            ? (isEn ? 'Matching parts' : 'Produk terkait')
+                            : (isEn ? 'Similar parts' : 'Produk yang mirip')}
                         </span>
-                        {isLoading && <span className="text-[10px] text-slate-400">Memperbarui…</span>}
+                        {isLoading && <span className="text-[10px] text-slate-400">{isEn ? 'Updating…' : 'Memperbarui…'}</span>}
                       </div>
                       <div className="flex flex-col gap-1">
                         {data!.products.map((product, idx) => {
@@ -550,12 +556,12 @@ export default function SearchBar({
                                   </span>
                                   {product.matchType === 'similar' && (
                                     <span className="shrink-0 rounded bg-[#f7f6f2] border border-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">
-                                      Mirip
+                                      {isEn ? 'Similar' : 'Mirip'}
                                     </span>
                                   )}
                                 </div>
                                 <p className="text-[11px] text-slate-500 truncate mt-0.5">
-                                  {product.compatibility || product.category}
+                                  {product.compatibility || formatCategory(product.category)}
                                   {product.partNumber && !/^(n\/a|-|ng-local-)/i.test(product.partNumber.trim())
                                     ? ` · ${product.partNumber}`
                                     : ''}
@@ -563,16 +569,16 @@ export default function SearchBar({
                               </div>
                               <div className="shrink-0 text-right">
                                 <p className="text-xs font-bold font-mono text-slate-900">
-                                  Rp {unitPrice.toLocaleString('id-ID')}
+                                  {formatPrice(unitPrice)}
                                 </p>
                                 {hasDiscount && (
                                   <p className="text-[10px] font-mono text-slate-400 line-through">
-                                    Rp {product.price.toLocaleString('id-ID')}
+                                    {formatPrice(product.price)}
                                   </p>
                                 )}
                                 {product.stock <= 0 && (
                                   <span className="inline-block mt-0.5 text-[10px] font-semibold text-slate-400">
-                                    Stok habis
+                                    {isEn ? 'Out of stock' : 'Stok habis'}
                                   </span>
                                 )}
                               </div>
@@ -586,10 +592,14 @@ export default function SearchBar({
                   {!hasAnyTypedResult && !isLoading && (
                     <div className="px-4 py-5 text-center">
                       <p className="text-xs font-medium text-slate-600">
-                        Belum ada saran cocok untuk &ldquo;{trimmed}&rdquo;.
+                        {isEn
+                          ? <>No matching suggestions for &ldquo;{trimmed}&rdquo;.</>
+                          : <>Belum ada saran cocok untuk &ldquo;{trimmed}&rdquo;.</>}
                       </p>
                       <p className="text-[11px] text-slate-400 mt-1">
-                        Tekan Enter untuk cari di katalog atau ajukan request part.
+                        {isEn
+                          ? 'Press Enter to search the catalog or submit a part request.'
+                          : 'Tekan Enter untuk cari di katalog atau ajukan request part.'}
                       </p>
                     </div>
                   )}
@@ -600,7 +610,11 @@ export default function SearchBar({
                       onClick={() => applyQuery(trimmed)}
                       className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-semibold text-brand hover:bg-brand-tint/60 cursor-pointer transition-colors"
                     >
-                      <span className="truncate">Lihat semua hasil untuk &ldquo;{trimmed}&rdquo;</span>
+                      <span className="truncate">
+                        {isEn
+                          ? <>View all results for &ldquo;{trimmed}&rdquo;</>
+                          : <>Lihat semua hasil untuk &ldquo;{trimmed}&rdquo;</>}
+                      </span>
                       <ArrowUpRight className="w-3.5 h-3.5 shrink-0 ml-2" aria-hidden="true" />
                     </button>
                   </div>

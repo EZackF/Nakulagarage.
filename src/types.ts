@@ -37,9 +37,18 @@ export interface TrackingMilestone {
   description: string;
 }
 
+export type MidtransChannel =
+  | 'other_qris'
+  | 'bca_va'
+  | 'bni_va'
+  | 'bri_va'
+  | 'echannel'
+  | 'permata_va'
+  | 'credit_card';
+
 export interface PaymentLink {
   id: string;
-  channel: 'other_qris';
+  channel: MidtransChannel;
   environment: 'sandbox' | 'production';
   expiresAt: string;
   url?: string;
@@ -63,7 +72,7 @@ export interface Order {
   status: OrderStatus;
   paymentDueAt?: string | null;
   paymentToken?: string;
-  paymentMethod: 'Virtual Account' | 'QRIS' | 'WhatsApp'; // Older invoices retain their original method.
+  paymentMethod: 'Virtual Account' | 'QRIS' | 'Credit Card' | 'WhatsApp'; // Older invoices retain their original method.
   paymentDetails: {
     bankCode?: string;
     vaNumber?: string;

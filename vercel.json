@@ -41,7 +41,7 @@
       "continue": true
     },
     {
-      "src": "/(|produk/[^/]+/?|kategori/[^/]+/?|katalog/?|robots\\.txt|sitemap\\.xml|llms\\.txt)",
+      "src": "/(|produk/[^/]+/?|kategori/[^/]+/?|katalog/?|faq/?|robots\\.txt|sitemap\\.xml|llms\\.txt)",
       "dest": "/dist/api.mjs"
     },
     {

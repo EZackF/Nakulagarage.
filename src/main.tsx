@@ -1,6 +1,7 @@
 import { Component, StrictMode, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MotionConfig } from 'motion/react';
+import { LocaleProvider } from './lib/LocaleContext';
 import App from './App.tsx';
 import './index.css';
 
@@ -28,7 +29,9 @@ function StorefrontMotion() {
   return (
     <MotionConfig reducedMotion="user">
       <StorefrontErrorBoundary>
-        <App />
+        <LocaleProvider>
+          <App />
+        </LocaleProvider>
       </StorefrontErrorBoundary>
     </MotionConfig>
   );

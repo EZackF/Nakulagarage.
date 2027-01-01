@@ -1,5 +1,84 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
-import type { Order, PaymentLink } from '../types.js';
+import type { MidtransChannel, Order, PaymentLink } from '../types.js';
+import { QRIS_MAX_IDR } from './orders.js';
+
+export const NON_QRIS_MAX_IDR = 100_000_000;
+
+export const MIDTRANS_SUPPORTED_CHANNELS: readonly MidtransChannel[] = [
+  'other_qris',
+  'bca_va',
+  'bni_va',
+  'bri_va',
+  'echannel',
+  'permata_va',
+  'credit_card',
+] as const;
+
+const CHANNEL_LABELS: Record<MidtransChannel, string> = {
+  other_qris: 'QRIS',
+  bca_va: 'BCA Virtual Account',
+  bni_va: 'BNI Virtual Account',
+  bri_va: 'BRI Virtual Account',
+  echannel: 'Mandiri Bill / VA',
+  permata_va: 'Permata Virtual Account',
+  credit_card: 'Kartu Kredit (Visa/Mastercard/JCB)',
+};
+
+export function isSupportedMidtransChannel(value: unknown): value is MidtransChannel {
+  return typeof value === 'string' && (MIDTRANS_SUPPORTED_CHANNELS as readonly string[]).includes(value);
+}
+
+export function allowedMidtransChannels(): MidtransChannel[] {
+  const raw = process.env.MIDTRANS_ENABLED_CHANNELS?.trim();
+  if (!raw) return ['other_qris'];
+  const parsed = raw
+    .split(',')
+    .map((part) => part.trim().toLowerCase())
+    .filter((part): part is MidtransChannel => isSupportedMidtransChannel(part));
+  const unique = Array.from(new Set(parsed));
+  return unique.length > 0 ? unique : ['other_qris'];
+}
+
+export function channelMaxAmount(channel: MidtransChannel): number {
+  return channel === 'other_qris' ? QRIS_MAX_IDR : NON_QRIS_MAX_IDR;
+}
+
+export function maxCheckoutTotalForChannels(channels: readonly MidtransChannel[]): number {
+  return channels.some((c) => c !== 'other_qris') ? NON_QRIS_MAX_IDR : QRIS_MAX_IDR;
+}
+
+export function midtransChannelLabel(channel: MidtransChannel): string {
+  return CHANNEL_LABELS[channel] ?? 'QRIS';
+}
+
+export function orderPaymentMethodForChannel(channel: MidtransChannel): 'QRIS' | 'Virtual Account' | 'Credit Card' {
+  if (channel === 'other_qris') return 'QRIS';
+  if (channel === 'credit_card') return 'Credit Card';
+  return 'Virtual Account';
+}
+
+export function matchesWebhookPaymentType(channel: MidtransChannel, paymentType: unknown): boolean {
+  if (typeof paymentType !== 'string') return false;
+  const normalized = paymentType.trim().toLowerCase();
+  if (channel === 'other_qris') return normalized === 'qris';
+  if (channel === 'credit_card') return normalized === 'credit_card';
+  if (channel === 'echannel') return normalized === 'echannel';
+  return normalized === 'bank_transfer';
+}
+
+export function matchesPurchasePaymentMethod(channel: MidtransChannel, paymentMethod: unknown): boolean {
+  if (typeof paymentMethod !== 'string') return false;
+  const upper = paymentMethod.trim().toUpperCase();
+  if (!upper) return false;
+  if (channel === 'other_qris') return upper === 'QRIS';
+  if (channel === 'credit_card') return upper === 'CREDIT_CARD' || upper === 'CREDIT CARD' || upper === 'CARD';
+  if (channel === 'bca_va') return upper === 'BCA_VA' || upper === 'BCA' || upper === 'BANK_TRANSFER';
+  if (channel === 'bni_va') return upper === 'BNI_VA' || upper === 'BNI' || upper === 'BANK_TRANSFER';
+  if (channel === 'bri_va') return upper === 'BRI_VA' || upper === 'BRI' || upper === 'BANK_TRANSFER';
+  if (channel === 'permata_va') return upper === 'PERMATA_VA' || upper === 'PERMATA' || upper === 'BANK_TRANSFER';
+  if (channel === 'echannel') return upper === 'ECHANNEL' || upper === 'MANDIRI_BILL' || upper === 'MANDIRI';
+  return false;
+}
 
 export function midtransConfig() {
   const hosted = process.env.NODE_ENV === 'production' || !!process.env.VERCEL;
@@ -65,7 +144,9 @@ interface LinkDetails {
 }
 
 export async function getPaymentLink(link: PaymentLink, config: Config): Promise<LinkDetails | null> {
-  if (config.mode !== link.environment || link.channel !== 'other_qris') throw new Error('Unexpected payment environment');
+  if (config.mode !== link.environment || !allowedMidtransChannels().includes(link.channel)) {
+    throw new Error('Unexpected payment environment');
+  }
   const response = await fetch(`${config.endpoint}/${encodeURIComponent(link.id)}`, {
     headers: headers(config), signal: AbortSignal.timeout(5_000), redirect: 'error',
   });
@@ -73,14 +154,16 @@ export async function getPaymentLink(link: PaymentLink, config: Config): Promise
   if (!response.ok) throw new Error(`Midtrans detail returned ${response.status}`);
   const detail = await response.json();
   if (detail.order_id !== link.id || detail.payment_link_type !== 'FIXED_AMOUNT'
-    || detail.enabled_payments?.length !== 1 || detail.enabled_payments[0] !== 'other_qris'
+    || detail.enabled_payments?.length !== 1 || detail.enabled_payments[0] !== link.channel
     || detail.usage_limit !== 1 || detail.currency !== 'IDR' || !Array.isArray(detail.purchases)
     || !Number.isFinite(Date.parse(detail.expires_at))) throw new Error('Unexpected Midtrans link');
   return detail;
 }
 
 export async function createPaymentLink(link: PaymentLink, total: number, orderId: string, config: Config) {
-  if (link.environment !== config.mode) throw new Error('Unexpected payment environment');
+  if (link.environment !== config.mode || !allowedMidtransChannels().includes(link.channel)) {
+    throw new Error('Unexpected payment environment');
+  }
   const deadline = Date.parse(link.expiresAt);
   const duration = Math.ceil((deadline - Date.now()) / 60_000);
   if (duration < 1) throw new Error('Payment deadline passed');
@@ -94,7 +177,7 @@ export async function createPaymentLink(link: PaymentLink, total: number, orderI
       title: `Nakula Garage ${orderId}`.slice(0, 40),
       custom_field1: orderId,
       usage_limit: 1,
-      enabled_payments: ['other_qris'],
+      enabled_payments: [link.channel],
       expiry: { start_time: startTime, duration, unit: 'minutes' },
     }),
   });
@@ -134,7 +217,7 @@ export function visiblePaymentDetails(raw: string | null, pending: boolean) {
   const link = details.midtrans;
   if (!link?.url) return details;
   const config = midtransConfig();
-  if (!pending || !config || link.environment !== config.mode || link.channel !== 'other_qris'
+  if (!pending || !config || link.environment !== config.mode || !allowedMidtransChannels().includes(link.channel)
     || !validPaymentUrl(link.url, config.origin)) delete link.url;
   return details;
 }

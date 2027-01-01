@@ -55,6 +55,11 @@ export default function PaymentStatus({ order, token, onUpdate, admin }: Props) 
   }, [summary, token]);
 
   const link = summary?.paymentDetails?.midtrans;
+  const channelLabel = link?.channel === 'credit_card'
+    ? 'Kartu Kredit'
+    : link?.channel && link.channel !== 'other_qris'
+      ? 'Virtual Account'
+      : 'QRIS';
   const openUntil = summary?.paymentDueAt && qrisLinkCutoff(summary.paymentDueAt);
   const closed = openUntil && +openUntil <= Date.now();
   const pending = summary?.status === 'Pending';
@@ -66,12 +71,12 @@ export default function PaymentStatus({ order, token, onUpdate, admin }: Props) 
         {pending ? <>
           <p>{link?.url ? 'Total akhir' : 'Estimasi total'} <strong>Rp {summary.total.toLocaleString('id-ID')}</strong></p>
           {link?.url && <p>Ongkir Rp {summary.shippingFee.toLocaleString('id-ID')}</p>}
-          {closed ? <p>Waktu membuka QRIS baru sudah habis. Cek status jika kamu sudah membayar.</p>
+          {closed ? <p>Waktu membuka tautan pembayaran baru sudah habis. Cek status jika kamu sudah membayar.</p>
             : link?.url ? <>
-              {openUntil && <p>Buka QRIS sebelum {formatPaymentDeadline(openUntil)}.</p>}
+              {openUntil && <p>Buka tautan {channelLabel} sebelum {formatPaymentDeadline(openUntil)}.</p>}
               <a href={link.url} target="_blank" rel="noopener noreferrer"
                 className="inline-block rounded-lg bg-brand px-4 py-3 font-bold text-white">
-                {admin ? 'Buka halaman QRIS' : 'Bayar dengan QRIS'}{link.environment === 'sandbox' && ' (Sandbox)'}
+                {admin ? `Buka halaman ${channelLabel}` : `Bayar dengan ${channelLabel}`}{link.environment === 'sandbox' && ' (Sandbox)'}
               </a>
               {admin && <button type="button" className="ml-3 min-h-11 underline" onClick={async () => {
                 try {

@@ -14,6 +14,8 @@ import { STORE_FAQS } from './src/data/faq.js';
 
 const fallbackOrigin = 'https://nakulagarage-ezackfs-projects.vercel.app';
 const CONDITION_LABELS: Record<string, string> = { New: 'Baru', Used: 'Bekas', NOS: 'NOS (New Old Stock)' };
+const GLOBAL_AREA_SERVED = ['ID', 'US', 'GB', 'DE', 'NL', 'AU', 'JP', 'SG', 'MY'];
+const SHOPEE_OFFICIAL_URL = 'https://shopee.co.id/nakulagarage';
 
 function inferVehicleBrand(text: string): string | undefined {
   const lower = text.toLowerCase();
@@ -44,36 +46,90 @@ export function installStorefrontSeo(app: Express, prisma: PrismaClient, escape:
       const devTemplate = app.get('seoDevTemplate');
       const template: string = devTemplate ? await devTemplate('/') : await readFile('dist/index.html', 'utf8');
       const featured = await prisma.product.findMany({ orderBy: { createdAt: 'desc' }, take: 12 }).catch(() => []);
-      const faqSchema = {
-        '@context': 'https://schema.org',
-        '@type': 'FAQPage',
-        mainEntity: STORE_FAQS.map(f => ({
-          '@type': 'Question',
-          name: f.question,
-          acceptedAnswer: { '@type': 'Answer', text: f.answer },
-        })),
-      };
-      const faqScript = '<script type="application/ld+json">' + safeJsonLd(faqSchema) + '</script>';
       const categoryLinks = SPAREPART_CATEGORIES
         .map(c => '<li><a href="/kategori/' + escape(c.id) + '">' + escape(c.label) + ' (' + escape(c.en) + ')</a></li>')
         .join('');
       const productLinks = featured
         .map(p => '<li><a href="' + escape(productPath(p)) + '">' + escape(p.name) + '</a> — Rp ' + getUnitPrice(p, false).toLocaleString('id-ID') + '</li>')
         .join('');
-      const faqHtml = STORE_FAQS
-        .map(f => '<details><summary>' + escape(f.question) + '</summary><p>' + escape(f.answer) + '</p></details>')
-        .join('');
       const content = '<main>'
         + '<h1>Suku cadang mobil dari mesin sampai bodi | NakulaGarage</h1>'
-        + '<p>Jual suku cadang mobil untuk Toyota, Honda, Daihatsu, Suzuki, Mitsubishi, Nissan, BMW, Mercedes-Benz, dan merek lainnya. Tersedia part baru, OEM, NOS, dan copotan layak pakai dengan pengiriman ke seluruh Indonesia.</p>'
+        + '<p>Jual suku cadang mobil baru, OEM, NOS, dan copotan layak pakai untuk Toyota Corolla klasik (KE20/KE30/KE70/AE86), Land Cruiser FJ40, Starlet, Kijang, Honda, Daihatsu, Suzuki, Mitsubishi, Nissan, hingga BMW &amp; Mercedes-Benz. Pengiriman ke seluruh Indonesia serta ekspor internasional (US, Europe, Australia, Asia via DHL, FedEx, dan Pos EMS).</p>'
         + '<section><h2>Kategori Suku Cadang</h2><ul>' + categoryLinks + '</ul></section>'
         + (productLinks ? '<section><h2>Suku Cadang Terbaru</h2><ul>' + productLinks + '</ul></section>' : '')
-        + '<section><h2>Pertanyaan Umum</h2>' + faqHtml + '</section>'
+        + '<p><a href="/faq">FAQ &amp; Bantuan Pengiriman Domestik &amp; Internasional</a></p>'
         + '</main>';
+      const rendered = origin === fallbackOrigin ? template : template.replaceAll(fallbackOrigin, origin);
+      res.set('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=3600');
+      res.type('html').send(
+        rendered.replace('<div id="root"></div>', () => '<div id="root">' + content + '</div>')
+      );
+    } catch {
+      res.sendStatus(503);
+    }
+  });
+
+  app.get('/faq', async (_req, res) => {
+    try {
+      const devTemplate = app.get('seoDevTemplate');
+      const template: string = devTemplate ? await devTemplate('/faq') : await readFile('dist/index.html', 'utf8');
+      const canonical = origin + '/faq';
+      const title = 'FAQ & Bantuan Pengiriman | NakulaGarage';
+      const description = 'Pertanyaan umum tentang suku cadang OEM/NOS, cek kecocokan kendaraan, pengiriman domestik Indonesia & internasional (DHL/FedEx/EMS), dan kebijakan retur NakulaGarage.';
+      const faqSchema = {
+        '@context': 'https://schema.org',
+        '@graph': [
+          {
+            '@type': 'FAQPage',
+            name: title,
+            url: canonical,
+            inLanguage: ['id-ID', 'en-US'],
+            mainEntity: STORE_FAQS.map(f => ({
+              '@type': 'Question',
+              name: f.question,
+              acceptedAnswer: { '@type': 'Answer', text: f.answer },
+            })),
+          },
+          {
+            '@type': 'BreadcrumbList',
+            itemListElement: [
+              { '@type': 'ListItem', position: 1, name: 'Beranda', item: origin + '/' },
+              { '@type': 'ListItem', position: 2, name: 'FAQ & Bantuan', item: canonical },
+            ],
+          },
+        ],
+      };
+      const head = [
+        '<title>' + escape(title) + '</title>',
+        '<meta name="description" content="' + escape(description) + '">',
+        '<meta name="robots" content="index, follow, max-image-preview:large">',
+        '<meta name="theme-color" content="#252724">',
+        '<link rel="canonical" href="' + escape(canonical) + '">',
+        '<meta property="og:type" content="website">',
+        '<meta property="og:site_name" content="NakulaGarage">',
+        '<meta property="og:locale" content="id_ID">',
+        '<meta property="og:locale:alternate" content="en_US">',
+        '<meta property="og:title" content="' + escape(title) + '">',
+        '<meta property="og:description" content="' + escape(description) + '">',
+        '<meta property="og:url" content="' + escape(canonical) + '">',
+        '<meta property="og:image" content="' + escape(ogBannerUrl) + '">',
+        '<meta name="twitter:card" content="summary_large_image">',
+        '<meta name="twitter:title" content="' + escape(title) + '">',
+        '<meta name="twitter:description" content="' + escape(description) + '">',
+        '<meta name="twitter:image" content="' + escape(ogBannerUrl) + '">',
+        '<script type="application/ld+json">' + safeJsonLd(faqSchema) + '</script>',
+      ].join('\n');
+      const faqHtml = STORE_FAQS
+        .map(f => '<details open><summary>' + escape(f.question) + '</summary><p>' + escape(f.answer) + '</p></details>')
+        .join('');
+      const content = '<main><h1>Pertanyaan Umum &amp; Bantuan | NakulaGarage</h1>'
+        + '<p>' + escape(description) + '</p>'
+        + '<section>' + faqHtml + '</section>'
+        + '<p><a href="/katalog">Kembali ke Katalog</a></p></main>';
       res.set('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=3600');
       res.type('html').send(
         template
-          .replace('<!-- seo:end -->', () => faqScript + '\n    <!-- seo:end -->')
+          .replace(/<!-- seo:start -->([\s\S]*?)<!-- seo:end -->/, () => head)
           .replace('<div id="root"></div>', () => '<div id="root">' + content + '</div>')
       );
     } catch {
@@ -92,19 +148,29 @@ export function installStorefrontSeo(app: Express, prisma: PrismaClient, escape:
     res.type('text/plain; charset=utf-8').send([
       '# NakulaGarage',
       '',
-      '> Toko online suku cadang mobil di Indonesia untuk berbagai merek harian maupun klasik (Toyota, Honda, Daihatsu, Suzuki, Mitsubishi, Nissan, Mazda, Isuzu, BMW, Mercedes-Benz, dan lainnya).',
+      '> Indonesian automotive spare-parts specialist supplying genuine New (OEM/Aftermarket), NOS (New Old Stock), and curated Used parts for classic Japanese and daily-driver cars — shipping nationwide across Indonesia and worldwide (US, Europe, UK, Australia, Japan, Singapore, Malaysia).',
       '',
-      '## Informasi Utama',
-      `- Website: ${origin}/`,
-      `- Katalog lengkap: ${origin}/katalog`,
+      '## Key Facts & Coverage',
+      `- Website (Indonesian / IDR): ${origin}/`,
+      `- Website (English / Estimated USD): ${origin}/?lang=en`,
+      `- Full Catalog: ${origin}/katalog`,
+      `- FAQ & Shipping Help: ${origin}/faq`,
       `- Sitemap XML: ${origin}/sitemap.xml`,
-      '- Kondisi suku cadang: Baru (New), Bekas (Used), dan NOS (New Old Stock).',
-      '- Mata uang: Rupiah (IDR).',
-      '- Pengiriman: Seluruh Indonesia via kurir reguler & kargo (JNE/JTR, POS Indonesia/POS Kargo, Lion Parcel, J&T, SiCepat via RajaOngkir; konfirmasi ongkir final sebelum pembayaran QRIS Midtrans).',
-      `- WhatsApp resmi: ${WHATSAPP_DISPLAY} (https://wa.me/${WHATSAPP_NUMBER})`,
+      `- Official Shopee Store: ${SHOPEE_OFFICIAL_URL}`,
+      '- Vehicle focus: Classic & daily Japanese and European cars including Toyota Corolla (KE20, KE30, KE70 DX, AE86), Land Cruiser FJ40, Starlet KP61, Kijang, Hilux, Crown, Honda Civic/Accord, Daihatsu Taft, Suzuki Jimny/Katana, Mitsubishi Galant/Lancer, Nissan/Datsun, Mazda, Isuzu, BMW, and Mercedes-Benz.',
+      '- Part conditions: New (Baru), NOS (New Old Stock), and Used (Bekas / curated serviceable pull-offs). Actual multi-angle photos and OEM part numbers are listed on every item.',
+      '- Canonical currency: Indonesian Rupiah (IDR), with live estimated USD display in English mode (?lang=en).',
+      '',
+      '## Shipping & Fulfillment (Indonesia & Worldwide)',
+      '- Domestic Indonesia: JNE (Regular & JTR Cargo), POS Indonesia (Regular & POS Cargo), and Lion Parcel via RajaOngkir; Midtrans QRIS checkout after final volumetric weight & shipping verification.',
+      '- Worldwide Export (US, Europe, UK, Australia, Japan, Asia): Dispatched from Indonesia via DHL Express, FedEx, or Pos Indonesia EMS / Pos Ekspor (3–14 business days) for dry spare parts (non-liquid, non-battery). International shipping quotes for standard or oversized items (bumpers, fenders, exhausts, body panels) are provided via WhatsApp or Email. Destination customs duties and import taxes are borne by the buyer.',
+      '- Returns & Warranty: Claims for wrong items or transit damage within 48 hours (domestic) / 5 days (international) with an uncut unboxing video.',
+      '',
+      '## Official Contact Channels',
+      `- WhatsApp Admin: ${WHATSAPP_DISPLAY} (https://wa.me/${WHATSAPP_NUMBER})`,
       '- Email: nakulagarage8@gmail.com',
       '',
-      '## Kategori Suku Cadang',
+      '## Spare Parts Categories (Kategori Suku Cadang)',
       categories,
       '',
     ].join('\n'));
@@ -116,6 +182,7 @@ export function installStorefrontSeo(app: Express, prisma: PrismaClient, escape:
       const staticUrls = [
         '<url><loc>' + escape(origin) + '/</loc></url>',
         '<url><loc>' + escape(origin) + '/katalog</loc></url>',
+        '<url><loc>' + escape(origin) + '/faq</loc></url>',
         ...SPAREPART_CATEGORIES.map(c => '<url><loc>' + escape(origin + '/kategori/' + c.id) + '</loc></url>'),
       ];
       const entries = products.map(p => '<url><loc>' + escape(origin + productPath(p)) + '</loc><lastmod>' + p.updatedAt.toISOString() + '</lastmod></url>');
@@ -161,7 +228,7 @@ export function installStorefrontSeo(app: Express, prisma: PrismaClient, escape:
             name: title,
             description,
             url: canonical,
-            inLanguage: 'id-ID',
+            inLanguage: ['id-ID', 'en-US'],
             mainEntity: {
               '@type': 'ItemList',
               numberOfItems: result.items.length,
@@ -185,6 +252,7 @@ export function installStorefrontSeo(app: Express, prisma: PrismaClient, escape:
         '<meta property="og:type" content="website">',
         '<meta property="og:site_name" content="NakulaGarage">',
         '<meta property="og:locale" content="id_ID">',
+        '<meta property="og:locale:alternate" content="en_US">',
         '<meta property="og:title" content="' + escape(title) + '">',
         '<meta property="og:description" content="' + escape(description) + '">',
         '<meta property="og:url" content="' + escape(canonical) + '">',
@@ -261,6 +329,7 @@ export function installStorefrontSeo(app: Express, prisma: PrismaClient, escape:
           url: canonical,
           price,
           priceCurrency: 'IDR',
+          areaServed: GLOBAL_AREA_SERVED,
           availability: 'https://schema.org/' + (p.stock > 0 ? 'InStock' : 'OutOfStock'),
           itemCondition: 'https://schema.org/' + (p.condition === 'Used' ? 'UsedCondition' : 'NewCondition'),
         },
@@ -285,6 +354,7 @@ export function installStorefrontSeo(app: Express, prisma: PrismaClient, escape:
         '<meta property="og:type" content="product">',
         '<meta property="og:site_name" content="NakulaGarage">',
         '<meta property="og:locale" content="id_ID">',
+        '<meta property="og:locale:alternate" content="en_US">',
         ...Object.entries({ 'og:title': title, 'og:description': description, 'og:url': canonical, 'og:image': image || ogBannerUrl })
           .map(([key, value]) => '<meta property="' + key + '" content="' + escape(value) + '">'),
         '<meta name="twitter:card" content="summary_large_image">',

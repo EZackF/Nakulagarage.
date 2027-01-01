@@ -890,6 +890,9 @@ describe('storefront SEO and AIO routes', () => {
     expect(llms.text).toContain('# NakulaGarage');
     expect(llms.text).toContain('/kategori/engine');
     expect(llms.text).toContain('0821-1277-0776');
+    expect(llms.text).toContain('Worldwide Export');
+    expect(llms.text).toContain('https://shopee.co.id/nakulagarage');
+    expect(llms.text).toContain('?lang=en');
   });
 
   it('includes home, /katalog, all 13 categories, and products in /sitemap.xml', async () => {
@@ -897,6 +900,7 @@ describe('storefront SEO and AIO routes', () => {
     const res = await request(app).get('/sitemap.xml').expect(200);
     expect(res.headers['cache-control']).toContain('s-maxage=300');
     expect(res.text).toContain('/katalog</loc>');
+    expect(res.text).toContain('/faq</loc>');
     expect(res.text).toContain('/kategori/engine</loc>');
     expect(res.text).toContain('/kategori/fluids</loc>');
     expect(res.text).toContain('/produk/seal-kit-toyota-ae86-04111</loc>');
@@ -926,6 +930,8 @@ describe('storefront SEO and AIO routes', () => {
     expect(res.headers['cache-control']).toContain('s-maxage=300');
     expect(res.text).toContain('meta name="robots" content="index, follow, max-image-preview:large"');
     expect(res.text).toContain('meta name="twitter:card" content="summary_large_image"');
+    expect(res.text).toContain('property="og:locale:alternate" content="en_US"');
+    expect(res.text).toContain('"areaServed":["ID","US","GB","DE","NL","AU","JP","SG","MY"]');
     expect(res.text).toContain('"mpn":"04111-16040"');
     expect(res.text).toContain('"BreadcrumbList"');
     expect(res.text).toContain('"@type":"Brand","name":"Toyota"');
@@ -947,13 +953,22 @@ describe('storefront SEO and AIO routes', () => {
     expect(res.text).toContain('Seal Kit AE86');
   });
 
-  it('serves SSR homepage / with FAQPage JSON-LD, categories, and latest products', async () => {
+  it('serves SSR homepage / with categories, latest products, and /faq link without hidden FAQPage markup', async () => {
     db.product.findMany.mockResolvedValueOnce([product({ id: 'p-ke70', name: 'Lampu Depan KE70', price: 350000 })]);
     const res = await request(app).get('/').expect(200);
     expect(res.headers['cache-control']).toContain('s-maxage=300');
-    expect(res.text).toContain('"@type":"FAQPage"');
+    expect(res.text).not.toContain('"@type":"FAQPage"');
     expect(res.text).toContain('/kategori/engine');
+    expect(res.text).toContain('/faq');
     expect(res.text).toContain('Lampu Depan KE70');
+  });
+
+  it('serves dedicated SSR /faq route with visible FAQ items and FAQPage JSON-LD', async () => {
+    const res = await request(app).get('/faq').expect(200);
+    expect(res.headers['cache-control']).toContain('s-maxage=300');
+    expect(res.text).toContain('"@type":"FAQPage"');
+    expect(res.text).toContain('pengiriman ke luar negeri');
+    expect(res.text).toContain('BreadcrumbList');
   });
 
   it('attaches AggregateRating to /produk/:id JSON-LD when reviews exist', async () => {
@@ -1189,5 +1204,223 @@ describe('P2 catalog filter, reviews, part requests, and transactional emails', 
       image: '/api/media/products/cover-ke70.jpg',
     });
     expect(res.body.popular.length).toBeGreaterThan(0);
+  });
+});
+
+describe('Phase 3 international shipping quotes and Midtrans multi-method channels', () => {
+  it('computes canonical DB subtotal and air volumetric metrics on POST /api/shipping/international-quote and blocks restricted fluids', async () => {
+    // Reject missing customs acceptance and Indonesian local phone without +country code
+    await request(app)
+      .post('/api/shipping/international-quote')
+      .set(adminOrigin)
+      .send({
+        customerName: 'Alex Miller',
+        customerEmail: 'alex@example.com',
+        customerPhone: '081234567890',
+        countryCode: 'US',
+        cityPostal: 'Los Angeles, CA 90210',
+        customerAddress: '123 Sunset Blvd',
+        preferredCarrier: 'DHL Express',
+        acceptedCustomsTerms: true,
+        items: [{ product: { id: 'p-lens' }, quantity: 1 }],
+      })
+      .expect(400);
+
+    // Block restricted export fluid category
+    db.product.findMany.mockResolvedValueOnce([
+      product({ id: 'p-oil', name: 'Toyota Engine Oil 10W-40', category: 'Cairan & Pelumas', price: 250000, stock: 5 }),
+    ]);
+    const restricted = await request(app)
+      .post('/api/shipping/international-quote')
+      .set(adminOrigin)
+      .send({
+        customerName: 'Alex Miller',
+        customerEmail: 'alex@example.com',
+        customerPhone: '+1 (310) 555-0199',
+        countryCode: 'US',
+        cityPostal: 'Los Angeles, CA 90210',
+        customerAddress: '123 Sunset Blvd',
+        preferredCarrier: 'DHL Express',
+        acceptedCustomsTerms: true,
+        items: [{ product: { id: 'p-oil' }, quantity: 1 }],
+      })
+      .expect(400);
+    expect(restricted.body.error).toMatch(/cairan\/aki/i);
+
+    // Verify unauthenticated request never relays email to unverified third-party customerEmail (anti-spam relay)
+    vi.stubEnv('RESEND_API_KEY', 're_test_key');
+    vi.stubEnv('EMAIL_FROM', 'NakulaGarage <noreply@nakulagarage.com>');
+    vi.stubEnv('ADMIN_EMAIL', 'admin@nakulagarage.com');
+    sendMail.mockClear();
+    sendMail.mockResolvedValue({ data: { id: 'msg-1' }, error: null });
+
+    // Canonical server pricing & volumetric weight calculation for dry vintage part
+    db.product.findMany.mockResolvedValueOnce([
+      product({
+        id: 'p-lens',
+        name: 'Amber Turn Signal Lens Corolla KE70',
+        partNumber: '81510-12340',
+        category: 'Eksterior',
+        price: 300000,
+        discountPercent: 10,
+        stock: 4,
+        weight: 600,
+        length: 20,
+        width: 15,
+        height: 10,
+      }),
+    ]);
+    try {
+      const res = await request(app)
+        .post('/api/shipping/international-quote')
+        .set(adminOrigin)
+        .send({
+          customerName: 'Alex Miller',
+          customerEmail: 'victim@example.com',
+          customerPhone: '+1 (310) 555-0199',
+          countryCode: 'US',
+          cityPostal: 'Los Angeles, CA 90210',
+          customerAddress: '123 Sunset Blvd',
+          preferredCarrier: 'DHL Express',
+          acceptedCustomsTerms: true,
+          items: [{ product: { id: 'p-lens', price: 1 }, quantity: 2 }],
+        })
+        .expect(201);
+
+      expect(res.body.quoteId).toMatch(/^INTL-[A-F0-9]{8}$/);
+      // Canonical discounted unit price = 270,000 * 2 = 540,000 (ignores client price: 1)
+      expect(res.body.subtotalIdr).toBe(540000);
+      expect(res.body.countryName).toBe('United States');
+      expect(res.body.carrier).toBe('DHL Express');
+      expect(res.body.metrics.chargeableWeightKg).toBe(1.5);
+      expect(res.body.whatsappUrl).toMatch(/^https:\/\/wa\.me\/62\d+\?text=/);
+      expect(res.body.mailtoUrl).toMatch(/^mailto:nakulagarage8@gmail\.com\?subject=/);
+      // Only adminEmail received notification; unauthenticated victim@example.com was NOT emailed
+      expect(sendMail).toHaveBeenCalledTimes(1);
+      expect(sendMail.mock.calls[0][0].to).toBe('admin@nakulagarage.com');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('enables Midtrans Virtual Account and Credit Card channels strictly via MIDTRANS_ENABLED_CHANNELS allowlist', async () => {
+    vi.stubEnv('MIDTRANS_SANDBOX_SERVER_KEY', 'SB-Mid-server-test');
+    vi.stubEnv('MIDTRANS_SANDBOX_SIGNATURE_KEY', 'SB-Mid-server-test');
+    vi.stubEnv('MIDTRANS_ENABLED_CHANNELS', 'other_qris,bca_va,credit_card');
+    const paymentDueAt = new Date(Date.now() + 2 * 3_600_000);
+    let stored: Record<string, any> = order({
+      id: 'TRX-ABCD1234',
+      subtotal: 12_000_000,
+      shippingFee: 0,
+      total: 12_000_000,
+      paymentDueAt,
+    });
+    db.order.findUnique.mockImplementation(async () => stored);
+    db.order.findUniqueOrThrow.mockImplementation(async () => stored);
+    db.order.updateMany.mockImplementation(async ({ data }: any) => {
+      stored = { ...stored, ...data };
+      return { count: 1 };
+    });
+
+    const provider = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      const body = JSON.parse(String(init?.body));
+      expect(body.enabled_payments).toEqual(['credit_card']);
+      const id = body.transaction_details.order_id;
+      return Response.json({ order_id: id, payment_url: `https://app.sandbox.midtrans.com/payment-links/${id}` });
+    });
+
+    try {
+      const channels = await request(app).get('/api/admin/payment-channels').set(adminCookie).expect(200);
+      expect(channels.body.channels.map((c: any) => c.id)).toEqual(['other_qris', 'bca_va', 'credit_card']);
+
+      // Unenabled VA channel (bni_va) is still rejected
+      await request(app)
+        .post('/api/orders/TRX-ABCD1234/payment-link')
+        .set(adminCookie)
+        .send({ shippingFee: 500_000, channel: 'bni_va' })
+        .expect(400);
+
+      // QRIS still enforces Rp 10.000.000 cap
+      await request(app)
+        .post('/api/orders/TRX-ABCD1234/payment-link')
+        .set(adminCookie)
+        .send({ shippingFee: 500_000, channel: 'other_qris' })
+        .expect(400);
+
+      // Credit Card allows > Rp 10.000.000 and binds exact channel
+      const created = await request(app)
+        .post('/api/orders/TRX-ABCD1234/payment-link')
+        .set(adminCookie)
+        .send({ shippingFee: 500_000, channel: 'credit_card' })
+        .expect(200);
+      expect(created.body.paymentMethod).toBe('Credit Card');
+      expect(created.body.total).toBe(12_500_000);
+      expect(created.body.paymentDetails.midtrans.channel).toBe('credit_card');
+
+      // Mismatched webhook payment_type ('qris' for a 'credit_card' order) is rejected with 409
+      const badSignature = createHash('sha512')
+        .update('purchase-cc-1' + '200' + '12500000.00' + 'SB-Mid-server-test')
+        .digest('hex');
+      await request(app)
+        .post('/api/webhooks/midtrans')
+        .send({
+          order_id: 'purchase-cc-1',
+          custom_field1: 'TRX-ABCD1234',
+          status_code: '200',
+          gross_amount: '12500000.00',
+          payment_type: 'qris',
+          transaction_status: 'settlement',
+          fraud_status: 'accept',
+          currency: 'IDR',
+          signature_key: badSignature,
+        })
+        .expect(409);
+
+      // Valid credit_card capture (fraud_status: 'accept') settles the order via Midtrans verification
+      const linkId = created.body.paymentDetails.midtrans.id;
+      const linkExpires = created.body.paymentDetails.midtrans.expiresAt;
+      provider.mockImplementationOnce(async () =>
+        Response.json({
+          order_id: linkId,
+          payment_link_type: 'FIXED_AMOUNT',
+          enabled_payments: ['credit_card'],
+          usage_limit: 1,
+          usage: 1,
+          currency: 'IDR',
+          gross_amount: 12_500_000,
+          custom_field1: 'TRX-ABCD1234',
+          expires_at: linkExpires,
+          payment_link_url: created.body.paymentDetails.midtrans.url,
+          purchases: [
+            {
+              order_id: 'purchase-cc-1',
+              payment_status: 'CAPTURE',
+              payment_method: 'CREDIT_CARD',
+              amount_value: 12_500_000,
+              amount_currency: 'IDR',
+            },
+          ],
+        }),
+      );
+      await request(app)
+        .post('/api/webhooks/midtrans')
+        .send({
+          order_id: 'purchase-cc-1',
+          custom_field1: 'TRX-ABCD1234',
+          status_code: '200',
+          gross_amount: '12500000.00',
+          payment_type: 'credit_card',
+          transaction_status: 'capture',
+          fraud_status: 'accept',
+          currency: 'IDR',
+          signature_key: badSignature,
+        })
+        .expect(204);
+      expect(stored.status).toBe('Paid');
+      expect(stored.paymentMethod).toBe('Credit Card');
+    } finally {
+      provider.mockRestore();
+      vi.unstubAllEnvs();
+    }
   });
 });
